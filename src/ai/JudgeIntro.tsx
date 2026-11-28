@@ -138,7 +138,7 @@ export const JudgeIntroDialogue: FC<DialogueProps> = ({
   const { judge, prompt } = intro;
   // The Grinch has stolen the day: the lights go out and he makes an entrance
   const stolen = !!judge.scoresBackwards;
-  const labels = PLEDGE_LABELS[intro.history ?? 'first'] ?? PLEDGE_LABELS.first;
+  const labels = PLEDGE_LABELS[intro.history ?? 'first'];
   // His reply to your answer, once you've given it: one more page
   const [reply, setReply] = useState<string | null>(null);
   const lines = reply === null ? intro.lines : [...intro.lines, reply];
