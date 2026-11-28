@@ -33,6 +33,8 @@ func newDailyRig(t *testing.T) *dailyRig {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	repo := dbtest.NewEventsDB(t)
+	// No event countdown handing out free redos, whatever the date; tests that need one add it
+	dbtest.Exec(t, repo, `DELETE FROM events`)
 	now := time.Now()
 	var days []string
 	for i := 0; i < 30; i++ {

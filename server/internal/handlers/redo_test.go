@@ -13,8 +13,6 @@ import (
 func TestRedos(t *testing.T) {
 	rig := newDailyRig(t)
 	d := rig.days // d[0] is today, d[i] is i days ago; bo joined on d[14]
-	// No event countdown handing out free redos, whatever the date
-	dbtest.Exec(t, rig.repo, `DELETE FROM events`)
 	as := func(who, method, path string, body any) (int, map[string]any) {
 		t.Helper()
 		return requestAs(t, rig.router, who, method, path, body)
@@ -220,8 +218,7 @@ func TestAdminPlayerDays(t *testing.T) {
 func TestFreeEventRedos(t *testing.T) {
 	rig := newDailyRig(t)
 	d := rig.days
-	// A 5-day countdown, d[10] to d[6], still going, in place of the seeded one
-	dbtest.Exec(t, rig.repo, `DELETE FROM events`)
+	// A 5-day countdown, d[10] to d[6], still going
 	dbtest.Exec(t, rig.repo, `INSERT INTO events (id, slug, name, theme, starts_at, ends_at, countdown_days)
 		VALUES ('xmas', 'doodlemas', 'Doodlemas', 'christmas', ?, '2999-01-01T00:00:00Z', 5)`, d[10]+"T00:00:00Z")
 	redos := func() (grants, prompts, free []any) {
@@ -298,7 +295,6 @@ func TestRedoResets(t *testing.T) {
 	d := rig.days
 	ctx := context.Background()
 	// A Doodlemas countdown d[10]..d[6]: its free redos are for missed days only
-	dbtest.Exec(t, rig.repo, `DELETE FROM events`)
 	dbtest.Exec(t, rig.repo, `INSERT INTO events (id, slug, name, theme, starts_at, ends_at, countdown_days)
 		VALUES ('xmas', 'doodlemas', 'Doodlemas', 'christmas', ?, '2999-01-01T00:00:00Z', 5)`, d[10]+"T00:00:00Z")
 	type redoList struct{ grants, prompts, resets []any }

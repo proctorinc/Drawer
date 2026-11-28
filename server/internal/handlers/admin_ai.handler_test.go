@@ -65,6 +65,8 @@ func aiSettingsWithKey(key string) ai.Settings { return ai.Settings{APIKey: key,
 func TestTodaysJudge(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	repo := dbtest.NewEventsDB(t)
+	// The seeded Doodlemas prompts schedule judges for real dates, which can be today
+	dbtest.Exec(t, repo, `DELETE FROM daily_prompts`)
 
 	get := func(fakeNow string) (int, string) {
 		cfg := &config.Config{Env: "development", EventsFakeNow: fakeNow}
@@ -101,6 +103,8 @@ func TestTodaysJudge(t *testing.T) {
 func TestTodaysJudgeIntro(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	repo := dbtest.NewEventsDB(t)
+	// The seeded Doodlemas prompts schedule judges for real dates, which can be today
+	dbtest.Exec(t, repo, `DELETE FROM daily_prompts`)
 	cfg := &config.Config{Env: "development", EventsFakeNow: "2026-06-01"}
 
 	get := func() (int, string) {
