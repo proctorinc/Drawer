@@ -101,7 +101,7 @@ func TestGetAIReviewTips(t *testing.T) {
 			('mine', 'ai-sir-doodleton', 'done', 6, 'Hm.', 'run'),
 			('old', 'ai-sir-doodleton', 'done', 6, 'Hm.', 'old-run');`)
 
-	got, err := GetAIReviewTips(db, ctx, "mine", "me")
+	got, err := GetAIReviewTips(db, ctx, "mine", models.User{ID: "me"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,10 +113,13 @@ func TestGetAIReviewTips(t *testing.T) {
 		t.Errorf("extra quality = %v, bonus %v, extras %+v, tip %q", got.ExtraQuality, got.ExtraBonus, got.Extras, got.Tips.Quality)
 	}
 
-	if _, err := GetAIReviewTips(db, ctx, "mine", "pal"); !errors.Is(err, sql.ErrNoRows) {
+	if _, err := GetAIReviewTips(db, ctx, "mine", models.User{ID: "pal"}); !errors.Is(err, sql.ErrNoRows) {
 		t.Errorf("someone else's tips: err = %v, want ErrNoRows", err)
 	}
-	if _, err := GetAIReviewTips(db, ctx, "old", "me"); !errors.Is(err, sql.ErrNoRows) {
+	if got, err := GetAIReviewTips(db, ctx, "mine", models.User{ID: "pal", Role: "admin"}); err != nil || got.Prompt != "partial" {
+		t.Errorf("an admin reading someone else's tips: got %+v, err = %v", got, err)
+	}
+	if _, err := GetAIReviewTips(db, ctx, "old", models.User{ID: "me"}); !errors.Is(err, sql.ErrNoRows) {
 		t.Errorf("a review from before tips: err = %v, want ErrNoRows", err)
 	}
 }

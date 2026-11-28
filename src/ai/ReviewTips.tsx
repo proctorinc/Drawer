@@ -81,13 +81,16 @@ export function shouldOfferTips(review: AIReview): boolean {
 }
 
 /**
- * "How to improve my drawing", under the judge's comment on your own doodle.
- * Tapping it opens the judge's tips. Shows nothing when there are none.
+ * "How to improve my drawing", under the judge's comment on your own doodle
+ * (or anyone's, for an admin). Tapping it opens the judge's tips. Shows
+ * nothing when there are none.
  */
 export const ReviewTipsButton: FC<{
   submissionId: string;
   judge: AIJudge;
-}> = ({ submissionId, judge }) => {
+  /** Your own doodle, not someone else's an admin is looking over */
+  mine?: boolean;
+}> = ({ submissionId, judge, mine = true }) => {
   const { data: tips } = useReviewTips(submissionId);
   const { enqueue } = useAnimationQueue();
   if (!tips) return null;
@@ -109,9 +112,9 @@ export const ReviewTipsButton: FC<{
       <InfoIcon size={16} className={cn('flex-none', missed && 'text-coral')} />
       <span>
         <span className="font-semibold text-ink">
-          How to improve my drawing
+          How to improve {mine ? 'my' : 'this'} drawing
         </span>
-        {missed && ' · you missed part of the prompt'}
+        {missed && ` · ${mine ? 'you' : 'they'} missed part of the prompt`}
       </span>
     </button>
   );

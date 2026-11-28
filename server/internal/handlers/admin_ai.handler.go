@@ -743,11 +743,12 @@ func HandleMarkAIReviewHeard(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
-// HandleGetAIReviewTips returns how you could draw your doodle better, from its judge's
-// review. 404 when it isn't your doodle, isn't judged yet, or was judged before tips.
+// HandleGetAIReviewTips returns how the artist could draw their doodle better, from its
+// judge's review. Admins can read any doodle's. 404 when it isn't yours (and you're not an
+// admin), isn't judged yet, or was judged before tips.
 func HandleGetAIReviewTips(c *gin.Context) {
 	appCtx := requestContext.GetCtx(c)
-	tips, err := queries.GetAIReviewTips(appCtx.DB, c.Request.Context(), c.Param("submissionId"), middleware.GetUserID(c))
+	tips, err := queries.GetAIReviewTips(appCtx.DB, c.Request.Context(), c.Param("submissionId"), middleware.GetUser(c))
 	if errors.Is(err, sql.ErrNoRows) {
 		c.AbortWithStatusJSON(http.StatusNotFound, Error("No tips for this doodle"))
 		return

@@ -68,7 +68,13 @@ export const CriterionChip: FC<{ criterion: AICriterionScore }> = ({
   </span>
 );
 
-type Props = { review: AIReview; mine?: boolean; className?: string };
+type Props = {
+  review: AIReview;
+  mine?: boolean;
+  /** Offer the judge's tips: to the artist, and to admins reviewing anyone's */
+  showTips?: boolean;
+  className?: string;
+};
 
 /**
  * The judge's comment, in a speech box like a friend's, carrying its
@@ -77,6 +83,7 @@ type Props = { review: AIReview; mine?: boolean; className?: string };
 export const AIReviewComment: FC<Props> = ({
   review,
   mine = false,
+  showTips = mine,
   className,
 }) => {
   const { judge } = review;
@@ -135,8 +142,12 @@ export const AIReviewComment: FC<Props> = ({
           ))}
         </div>
       )}
-      {mine && (
-        <ReviewTipsButton submissionId={review.submissionId} judge={judge} />
+      {showTips && (
+        <ReviewTipsButton
+          submissionId={review.submissionId}
+          judge={judge}
+          mine={mine}
+        />
       )}
       {drawer}
     </SpeechBox>

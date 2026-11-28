@@ -245,6 +245,9 @@ const SubmissionSheet: FC<Props> = ({ doodle }) => {
           <AIReviewComment
             review={submission.aiReview}
             mine={submission.user.id === currentUser.id}
+            showTips={
+              submission.user.id === currentUser.id || currentUser.isAdmin
+            }
             className="mt-3"
           />
         )}

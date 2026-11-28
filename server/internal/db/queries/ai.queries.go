@@ -549,10 +549,10 @@ type AIReviewTips struct {
 	Tips         models.AITips    `json:"tips"`
 }
 
-// GetAIReviewTips returns the tips from the review of a doodle of userID's, read from the run
-// that wrote it. sql.ErrNoRows when the doodle isn't theirs, isn't judged yet, or was judged
-// before tips were asked for.
-func GetAIReviewTips(repo *sql.DB, ctx context.Context, submissionID, userID string) (AIReviewTips, error) {
+// GetAIReviewTips returns the tips from the review of a doodle, read from the run that wrote
+// it, for its artist or an admin. sql.ErrNoRows when the viewer is neither, it isn't judged
+// yet, or it was judged before tips were asked for.
+func GetAIReviewTips(repo *sql.DB, ctx context.Context, submissionID string, viewer models.User) (AIReviewTips, error) {
 	var (
 		result                               AIReviewTips
 		tips, prompt, missing, parts, extras sql.NullString
@@ -566,8 +566,8 @@ func GetAIReviewTips(repo *sql.DB, ctx context.Context, submissionID, userID str
 		FROM ai_reviews r
 		JOIN user_submissions s ON s.id = r.submission_id
 		JOIN ai_runs run ON run.id = r.run_id
-		WHERE r.submission_id = ? AND s.user_id = ? AND r.status = 'done'`,
-		submissionID, userID).Scan(&tips, &prompt, &missing, &parts, &extras, &quality, &bonus)
+		WHERE r.submission_id = ? AND (s.user_id = ? OR ? = 'admin') AND r.status = 'done'`,
+		submissionID, viewer.ID, viewer.Role).Scan(&tips, &prompt, &missing, &parts, &extras, &quality, &bonus)
 	if err != nil {
 		return result, err
 	}
