@@ -95,10 +95,11 @@ export const Toolbar: FC<Props> = ({
         className,
       )}
     >
+      {/* Six fat pencils on a very narrow screen wrap rather than run off */}
       <div
         className={cn(
-          'flex items-center',
-          compact ? 'gap-2 max-[359px]:gap-1.5' : 'gap-3',
+          'flex flex-wrap items-center gap-y-2',
+          compact ? 'gap-x-2 max-[359px]:gap-x-1.5' : 'gap-x-3',
         )}
       >
         {pencils.map((pencil, index) => {

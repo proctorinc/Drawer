@@ -60,9 +60,10 @@ export const TodaysJudgeChip: FC<{
           className,
         )}
       >
-        <span className="inline-flex items-center gap-1 h-5 group-hover:text-ink">
-          <AIJudgeAvatar judge={judge} size="xs" />
-          <span>
+        {/* One line, however long the name, so it never runs into the canvas */}
+        <span className="inline-flex items-center gap-1 h-5 max-w-full group-hover:text-ink">
+          <AIJudgeAvatar judge={judge} size="xs" className="flex-none" />
+          <span className="truncate">
             judged by <span className="underline">{judge.name}</span>
             {/* Your mission for the day, by the side you took in his intro */}
             {judge.scoresBackwards &&
