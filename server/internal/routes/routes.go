@@ -112,6 +112,7 @@ func InitRouter(cfg *config.Config, repo *sql.DB) *gin.Engine {
 			submissionGroup.POST("/daily/start", handlers.HandleStartDailyDrawing)
 			submissionGroup.GET("/daily/unfinished", handlers.HandleGetUnfinishedPrompt)
 			submissionGroup.GET("/redos", handlers.HandleGetRedos)
+			submissionGroup.POST("/redos/:id/reset", handlers.HandleResetRedoDay)
 			submissionGroup.GET("/:id", handlers.HandleGetSubmissionByID)
 			submissionGroup.POST("/:id/comment", handlers.HandleAddCommentToSubmission)
 			submissionGroup.POST("/:id/reaction", handlers.HandleSubmissionToggleReaction)

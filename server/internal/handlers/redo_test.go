@@ -4,6 +4,7 @@ import (
 	"context"
 	"drawer-service-backend/internal/db/dbtest"
 	"drawer-service-backend/internal/db/queries"
+	"fmt"
 	"net/http"
 	"testing"
 )
@@ -12,6 +13,8 @@ import (
 func TestRedos(t *testing.T) {
 	rig := newDailyRig(t)
 	d := rig.days // d[0] is today, d[i] is i days ago; bo joined on d[14]
+	// No event countdown handing out free redos, whatever the date
+	dbtest.Exec(t, rig.repo, `DELETE FROM events`)
 	as := func(who, method, path string, body any) (int, map[string]any) {
 		t.Helper()
 		return requestAs(t, rig.router, who, method, path, body)
@@ -194,16 +197,16 @@ func TestAdminPlayerDays(t *testing.T) {
 		t.Errorf("today is %v, want %s", body["today"], d[0])
 	}
 	days := body["days"].([]any)
-	// d[1]..d[14]: today is still open, and nothing before bo joined
-	if len(days) != 14 {
-		t.Fatalf("bo has %d days, want 14", len(days))
+	// d[0]..d[14]: today's because bo drew it, and nothing before bo joined
+	if len(days) != 15 {
+		t.Fatalf("bo has %d days, want 15", len(days))
 	}
 	status := map[string]any{}
 	for _, day := range days {
 		day := day.(map[string]any)
 		status[day["day"].(string)] = day["status"]
 	}
-	if days[0].(map[string]any)["day"] != d[1] || status[d[3]] != "redo" || status[d[2]] != "missed" {
+	if days[0].(map[string]any)["day"] != d[0] || status[d[3]] != "redo" || status[d[2]] != "missed" {
 		t.Errorf("bo's days: newest %v, d[3] %v, d[2] %v", days[0], status[d[3]], status[d[2]])
 	}
 
@@ -286,5 +289,149 @@ func TestFreeEventRedos(t *testing.T) {
 	}
 	if code, _ := requestAs(t, rig.router, "amy", "POST", bos+"/comment", map[string]any{"text": "nice"}); code != http.StatusCreated && code != http.StatusOK {
 		t.Errorf("commenting once unlocked: %d", code)
+	}
+}
+
+// A redo for a day the player drew lets them wipe that drawing, for good, and draw it again.
+func TestRedoResets(t *testing.T) {
+	rig := newDailyRig(t)
+	d := rig.days
+	ctx := context.Background()
+	// A Doodlemas countdown d[10]..d[6]: its free redos are for missed days only
+	dbtest.Exec(t, rig.repo, `DELETE FROM events`)
+	dbtest.Exec(t, rig.repo, `INSERT INTO events (id, slug, name, theme, starts_at, ends_at, countdown_days)
+		VALUES ('xmas', 'doodlemas', 'Doodlemas', 'christmas', ?, '2999-01-01T00:00:00Z', 5)`, d[10]+"T00:00:00Z")
+	type redoList struct{ grants, prompts, resets []any }
+	redos := func(who string) redoList {
+		t.Helper()
+		code, body := requestAs(t, rig.router, who, "GET", "/submission/redos", nil)
+		if code != http.StatusOK {
+			t.Fatalf("redos for %s: %d %v", who, code, body)
+		}
+		return redoList{body["grants"].([]any), body["prompts"].([]any), body["resets"].([]any)}
+	}
+	offers := func(who string, day string) bool {
+		for _, p := range redos(who).prompts {
+			if p.(map[string]any)["day"] == day {
+				return true
+			}
+		}
+		return false
+	}
+	grant := func(day string) {
+		t.Helper()
+		if code, body := requestAs(t, rig.router, "admin", "POST", "/admin/redos", map[string]any{"userId": "amy", "day": day}); code != http.StatusCreated {
+			t.Fatalf("granting amy %s: %d %v", day, code, body)
+		}
+	}
+	reset := func(who string, grantID any) (int, map[string]any) {
+		t.Helper()
+		return requestAs(t, rig.router, who, "POST", fmt.Sprintf("/submission/redos/%v/reset", grantID), nil)
+	}
+	count := func(query string, args ...any) int {
+		t.Helper()
+		var n int
+		if err := rig.repo.QueryRow(query, args...).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+
+	// amy drew d[8], a countdown day, and it picked up a comment, reactions and a pin
+	code, body := rig.submit(t, "bo", d[8])
+	if code != http.StatusCreated {
+		t.Fatalf("bo's free redo of d[8]: %d %v", code, body)
+	}
+	dbtest.Exec(t, rig.repo, `INSERT INTO user_submissions (id, user_id, day) VALUES ('amy8', 'amy', ?)`, d[8])
+	dbtest.Exec(t, rig.repo, `INSERT INTO comments (id, submission_id, user_id, text) VALUES (77, 'amy8', 'bo', 'nice')`)
+	dbtest.Exec(t, rig.repo, `INSERT INTO reactions (user_id, content_type, content_id, reaction_id) VALUES
+		('bo', 'submission', 'amy8', 'heart'), ('amy', 'comment', '77', 'heart'), ('amy', 'submission', ?, 'heart')`, body["id"])
+	dbtest.Exec(t, rig.repo, `INSERT INTO user_favorite_submissions (id, user_id, submission_id, order_num) VALUES ('f', 'amy', 'amy8', 1)`)
+	dbtest.Exec(t, rig.repo, `INSERT INTO drawing_starts (user_id, day) VALUES ('amy', ?)`, d[8])
+
+	// Being a countdown day doesn't make it redoable: that's only for missed ones
+	if r := redos("amy"); len(r.resets) != 0 || offers("amy", d[8]) {
+		t.Fatalf("amy's drawn countdown day is on offer: %v", r)
+	}
+
+	grant(d[8])
+	r := redos("amy")
+	if len(r.resets) != 1 || len(r.grants) != 0 {
+		t.Fatalf("after a redo for d[8]: resets %v, grants %v; want just the reset", r.resets, r.grants)
+	}
+	offer := r.resets[0].(map[string]any)
+	if offer["day"] != d[8] || offer["submissionId"] != "amy8" || offer["prompt"] != "prompt "+d[8] {
+		t.Errorf("the reset on offer: %v", offer)
+	}
+
+	if code, _ := reset("bo", offer["grantId"]); code != http.StatusNotFound {
+		t.Errorf("bo wiping amy's drawing: %d, want 404", code)
+	}
+	if code, body := reset("amy", offer["grantId"]); code != http.StatusOK || body["day"] != d[8] || body["today"] != false {
+		t.Fatalf("amy wiping d[8]: %d %v", code, body)
+	}
+	if code, _ := reset("amy", offer["grantId"]); code != http.StatusNotFound {
+		t.Errorf("wiping twice: %d, want 404", code)
+	}
+	for query, want := range map[string]int{
+		`SELECT COUNT(*) FROM user_submissions WHERE user_id = 'amy'`:                     0,
+		`SELECT COUNT(*) FROM comments`:                                                   0,
+		`SELECT COUNT(*) FROM reactions WHERE content_id IN ('amy8', '77')`:               0,
+		`SELECT COUNT(*) FROM reactions`:                                                  1, // amy's on bo's drawing stays
+		`SELECT COUNT(*) FROM user_favorite_submissions`:                                  0,
+		`SELECT COUNT(*) FROM drawing_starts WHERE user_id = 'amy'`:                       0,
+		`SELECT COUNT(*) FROM redo_grants WHERE reset_at IS NOT NULL AND used_at IS NULL`: 1,
+	} {
+		if n := count(query); n != want {
+			t.Errorf("%s: %d, want %d", query, n, want)
+		}
+	}
+	if !offers("amy", d[8]) {
+		t.Errorf("d[8] isn't on offer after wiping it")
+	}
+	// Taking the redo back now would strand the wiped day
+	if code, _ := requestAs(t, rig.router, "admin", "DELETE", "/admin/redos/"+offer["grantId"].(string), nil); code != http.StatusConflict {
+		t.Errorf("revoking a redo after its reset: %d, want 409", code)
+	}
+
+	// Drawing it again spends that redo, not the countdown's free one, and isn't a redo for
+	// streaks: the wiped drawing wasn't
+	code, body = rig.submit(t, "amy", d[8])
+	if code != http.StatusCreated {
+		t.Fatalf("drawing d[8] again: %d %v", code, body)
+	}
+	if n := count(`SELECT COUNT(*) FROM user_submissions WHERE id = ? AND redo = 0`, body["id"]); n != 1 {
+		t.Errorf("the redrawn d[8] is marked a redo")
+	}
+	if r := redos("amy"); len(r.grants) != 0 || len(r.resets) != 0 {
+		t.Errorf("after redrawing: grants %v, resets %v", r.grants, r.resets)
+	}
+
+	// Today's: once wiped it's drawn the usual way, which spends the redo
+	if code, body := requestAs(t, rig.router, "admin", "POST", "/admin/redos", map[string]any{"userId": "amy", "day": d[0]}); code != http.StatusBadRequest {
+		t.Errorf("a redo for today before amy drew it: %d %v, want 400", code, body)
+	}
+	if code, _ := rig.submit(t, "amy", ""); code != http.StatusCreated {
+		t.Fatalf("today's drawing: %d", code)
+	}
+	grant(d[0])
+	if code, body := reset("amy", redos("amy").resets[0].(map[string]any)["grantId"]); code != http.StatusOK || body["day"] != d[0] || body["today"] != true {
+		t.Fatalf("amy wiping today's: %d %v", code, body)
+	}
+	if _, body := requestAs(t, rig.router, "amy", "GET", "/submission/daily", nil); body["isCompleted"] != false {
+		t.Errorf("today's prompt after wiping it: isCompleted=%v", body["isCompleted"])
+	}
+	// It isn't a redo for a missed day: drawing today is how it's spent
+	if r := redos("amy"); len(r.grants) != 0 || len(r.resets) != 0 {
+		t.Errorf("after wiping today's: grants %v, resets %v", r.grants, r.resets)
+	}
+	if code, body := rig.submit(t, "amy", ""); code != http.StatusCreated || body["redo"] != false {
+		t.Fatalf("drawing today again: %d %v", code, body)
+	}
+	if n := count(`SELECT COUNT(*) FROM redo_grants WHERE used_at IS NULL`); n != 0 {
+		t.Errorf("%d redos still unused after drawing today again", n)
+	}
+	if n, err := queries.CalculateSubmissionActiveStreak(rig.repo, ctx, "amy"); err != nil || n != 1 {
+		t.Errorf("amy's streak: %d %v, want 1", n, err)
 	}
 }

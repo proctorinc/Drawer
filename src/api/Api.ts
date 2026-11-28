@@ -198,6 +198,19 @@ export interface RedoGrant {
   day: string | null;
   note: string;
   createdAt: string;
+  /** When you wiped your drawing of its day to draw it again */
+  resetAt: string | null;
+}
+
+/** A redo for a day you already drew: wipe that drawing to draw the day again */
+export interface RedoReset {
+  grantId: string;
+  day: string;
+  note: string;
+  submissionId: string;
+  imageUrl: string;
+  prompt: string;
+  colors: Array<string>;
 }
 
 /** Your unused redos, and the missed prompts they cover, newest first */
@@ -206,6 +219,8 @@ export interface Redos {
   prompts: Array<Omit<DailyPrompt, 'isCompleted'>>;
   /** Missed days of the live event's countdown: everyone gets these redos free */
   freeDays: Array<string>;
+  /** Redos for days you drew, newest day first; not among grants */
+  resets: Array<RedoReset>;
 }
 
 /** An AI judge as players see it: never a real user, so it has no profile */
@@ -537,6 +552,19 @@ export function useSubmitDailyPrompt() {
     mutationFn: apiClient.submitDailyPrompt,
   });
 }
+/**
+ * Wipes your drawing of a reset's day for good, so you can draw it again.
+ * Resolves once everything that showed the drawing has been refreshed.
+ */
+export function useResetRedoDay() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: apiClient.resetRedoDay,
+    // The drawing was on the feed, your profile, friends' activity and more
+    onSuccess: () => queryClient.invalidateQueries(),
+  });
+}
+
 
 export function useUploadCustomAvatar() {
   return useMutation({

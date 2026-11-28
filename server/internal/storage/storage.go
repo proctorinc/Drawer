@@ -55,6 +55,15 @@ func (s *StorageService) UploadSubmission(userId string, submissionId string, im
 	return s.uploadImage(filename, imageData)
 }
 
+// DeleteSubmission removes a drawing's image for good.
+func (s *StorageService) DeleteSubmission(userId string, submissionId string) error {
+	_, err := s.client.DeleteObject(context.TODO(), &s3.DeleteObjectInput{
+		Bucket: aws.String(s.bucketName),
+		Key:    aws.String(getSubmissionImageFilename(userId, submissionId)),
+	})
+	return err
+}
+
 func (s *StorageService) UploadProfilePicture(userId string, slot int, imageData []byte) (string, error) {
 	url, err := s.uploadImage(getProfileImageFilename(userId, slot), imageData)
 	if err != nil {

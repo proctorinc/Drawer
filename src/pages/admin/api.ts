@@ -187,6 +187,8 @@ export interface AdminRedoGrant {
   grantedBy: string | null;
   usedAt: string | null;
   usedDay: string | null;
+  /** When the player wiped their drawing of day to draw it again */
+  resetAt: string | null;
 }
 
 export const useAdminRedos = () =>
@@ -204,7 +206,7 @@ export interface PlayerDay {
 export interface PlayerDays {
   /** The prompt day it is now, on the server's clock */
   today: string;
-  /** Before today and since they joined, newest first */
+  /** Since they joined, newest first: before today, and today once drawn */
   days: Array<PlayerDay>;
 }
 

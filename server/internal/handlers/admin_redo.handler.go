@@ -28,7 +28,7 @@ func HandleAdminListRedos(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"grants": grants})
 }
 
-// HandleAdminPlayerDays lists a player's past prompts since they joined, newest first, each
+// HandleAdminPlayerDays lists a player's prompts since they joined (today's once drawn), newest first, each
 // with whether and how they drew it, plus the prompt day it is now on the server's clock.
 func HandleAdminPlayerDays(c *gin.Context) {
 	appCtx := requestContext.GetCtx(c)
@@ -48,7 +48,8 @@ func HandleAdminPlayerDays(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"today": today, "days": days})
 }
 
-// HandleAdminGrantRedos gives a player redos: for one day, or for any day they missed.
+// HandleAdminGrantRedos gives a player redos: for one day, or for any day they missed. A redo for
+// a day they drew (today's included) lets them wipe that drawing and draw the day again.
 func HandleAdminGrantRedos(c *gin.Context) {
 	appCtx := requestContext.GetCtx(c)
 	ctx := c.Request.Context()
@@ -71,26 +72,38 @@ func HandleAdminGrantRedos(c *gin.Context) {
 		c.AbortWithStatusJSON(http.StatusBadRequest, Error("Give between 1 and 10 redos"))
 		return
 	}
-	if body.Day != nil {
-		day := strings.TrimSpace(*body.Day)
-		if day == "" {
-			body.Day = nil
-		} else if !isPastDay(day, utils.GetFormattedDate(time.Now())) {
-			c.AbortWithStatusJSON(http.StatusBadRequest, Error("A redo is for a day that's already over"))
-			return
-		} else {
-			body.Day = &day
-		}
-	}
-	if body.Day != nil {
-		if _, err := queries.GetDailyPrompt(appCtx.DB, ctx, *body.Day); err != nil {
-			c.AbortWithStatusJSON(http.StatusBadRequest, Error("There was no prompt that day"))
-			return
-		}
+	if body.Day != nil && strings.TrimSpace(*body.Day) == "" {
+		body.Day = nil
 	}
 	if _, err := queries.GetUserByID(appCtx.DB, ctx, body.UserID); err != nil {
 		c.AbortWithStatusJSON(http.StatusNotFound, Error("No such player"))
 		return
+	}
+	if body.Day != nil {
+		day := strings.TrimSpace(*body.Day)
+		today := utils.GetFormattedDate(time.Now())
+		if day != today && !isPastDay(day, today) {
+			c.AbortWithStatusJSON(http.StatusBadRequest, Error("A redo is for a day that's already over"))
+			return
+		}
+		if _, err := queries.GetDailyPrompt(appCtx.DB, ctx, day); err != nil {
+			c.AbortWithStatusJSON(http.StatusBadRequest, Error("There was no prompt that day"))
+			return
+		}
+		if day == today {
+			// Today's prompt is still open: a redo only helps once they've pinned a drawing
+			drew, err := queries.CheckUserSubmittedOn(appCtx.DB, ctx, body.UserID, day)
+			if err != nil {
+				log.Printf("HandleAdminGrantRedos: %v", err)
+				c.AbortWithStatusJSON(http.StatusInternalServerError, Error("Couldn't give the redo"))
+				return
+			}
+			if !drew {
+				c.AbortWithStatusJSON(http.StatusBadRequest, Error("They haven't drawn today's prompt yet, so there's nothing to redo"))
+				return
+			}
+		}
+		body.Day = &day
 	}
 
 	ids := []string{}

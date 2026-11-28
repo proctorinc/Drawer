@@ -15,6 +15,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -154,6 +155,12 @@ func HandleSubmitDailyPrompt(c *gin.Context) {
 			Day:    day,
 			Late:   late,
 		})
+		// Drawn again after wiping it: the redo that wiped it is done
+		if err == nil {
+			if err := queries.SpendResetGrant(appCtx.DB, ctx, requester.ID, day); err != nil {
+				log.Printf("Couldn't use up %s's reset of %s: %v", utils.MaskEmail(requester.Email), day, err)
+			}
+		}
 	}
 
 	if err != nil {
@@ -275,11 +282,14 @@ func isPastDay(day, today string) bool {
 }
 
 // RedosResponse is what a player can redo: how many redos they hold, what each is for, the
-// missed prompts those cover, newest first, and which of those are free (cost no redo).
+// missed prompts those cover, newest first, and which of those are free (cost no redo). Resets
+// are redos for days they already drew, which first need them to wipe that drawing; they're
+// not among Grants.
 type RedosResponse struct {
 	Grants   []queries.RedoGrant   `json:"grants"`
 	Prompts  []DailyPromptResponse `json:"prompts"`
 	FreeDays []string              `json:"freeDays"`
+	Resets   []queries.ResetOffer  `json:"resets"`
 }
 
 // HandleGetRedos lists the player's unused redos and the missed prompts they can spend them on.
@@ -296,7 +306,21 @@ func HandleGetRedos(c *gin.Context) {
 		c.AbortWithStatusJSON(http.StatusInternalServerError, Error("Couldn't load your redos"))
 		return
 	}
-	response := RedosResponse{Grants: grants, Prompts: []DailyPromptResponse{}, FreeDays: []string{}}
+	resets, err := queries.ResetOffers(appCtx.DB, ctx, user.ID)
+	if err != nil {
+		log.Printf("HandleGetRedos: %v", err)
+		c.AbortWithStatusJSON(http.StatusInternalServerError, Error("Couldn't load your redos"))
+		return
+	}
+	for i, r := range resets {
+		resets[i].ImageURL = utils.GetImageUrl(appCtx.Config, utils.GetSubmissionFilename(user.ID, r.SubmissionID))
+	}
+	// Neither is for a missed day: a reset's, nor today's once wiped (drawing today spends it)
+	grants = slices.DeleteFunc(grants, func(g queries.RedoGrant) bool {
+		return (g.Day != nil && *g.Day == today) ||
+			slices.ContainsFunc(resets, func(r queries.ResetOffer) bool { return r.GrantID == g.ID })
+	})
+	response := RedosResponse{Grants: grants, Prompts: []DailyPromptResponse{}, FreeDays: []string{}, Resets: resets}
 	free := queries.FreeRedoDaysAt(appCtx.DB, ctx, now)
 	if len(grants) == 0 && free.First == "" {
 		c.JSON(http.StatusOK, response)
@@ -326,4 +350,32 @@ func HandleGetRedos(c *gin.Context) {
 		}
 	}
 	c.JSON(http.StatusOK, response)
+}
+
+// HandleResetRedoDay wipes the player's drawing of the day one of their redos is for, for good,
+// so they can draw it again: today's the usual way, an older one with that redo.
+func HandleResetRedoDay(c *gin.Context) {
+	appCtx := requestContext.GetCtx(c)
+	ctx := c.Request.Context()
+	user := middleware.GetUser(c)
+
+	day, submissionID, err := queries.ResetDay(appCtx.DB, ctx, user.ID, c.Param("id"))
+	if errors.Is(err, queries.ErrNoReset) {
+		c.AbortWithStatusJSON(http.StatusNotFound, Error("That redo has been used or is gone"))
+		return
+	}
+	if err != nil {
+		log.Printf("HandleResetRedoDay: %v", err)
+		c.AbortWithStatusJSON(http.StatusInternalServerError, Error("Couldn't wipe your drawing"))
+		return
+	}
+	log.Printf("User %s wiped their drawing of %s to redo it", utils.MaskEmail(user.Email), day)
+
+	if appCtx.Config.Env != "development" {
+		if err := storage.NewStorageService(appCtx.Config).DeleteSubmission(user.ID, submissionID); err != nil {
+			log.Printf("HandleResetRedoDay: couldn't delete the image of %s: %v", submissionID, err)
+		}
+	}
+	// Today's is drawn again on the usual page, an older one on its redo page
+	c.JSON(http.StatusOK, gin.H{"day": day, "today": day == utils.GetFormattedDate(time.Now())})
 }

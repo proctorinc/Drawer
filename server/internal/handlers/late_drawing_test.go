@@ -62,6 +62,7 @@ func newDailyRig(t *testing.T) *dailyRig {
 	router.POST("/submission/daily/start", HandleStartDailyDrawing)
 	router.GET("/submission/daily/unfinished", HandleGetUnfinishedPrompt)
 	router.GET("/submission/redos", HandleGetRedos)
+	router.POST("/submission/redos/:id/reset", HandleResetRedoDay)
 	router.GET("/submission/:id", HandleGetSubmissionByID)
 	router.POST("/submission/:id/comment", HandleAddCommentToSubmission)
 	router.POST("/submission/:id/reaction", HandleSubmissionToggleReaction)

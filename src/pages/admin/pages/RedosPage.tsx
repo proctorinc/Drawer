@@ -40,13 +40,6 @@ const STATUS: Record<
   missed: { label: 'missed', className: 'bg-coral/20' },
 };
 
-/** The day before `day`, both YYYY-MM-DD */
-const dayBefore = (day: string) => {
-  const date = new Date(`${day}T00:00:00Z`);
-  date.setUTCDate(date.getUTCDate() - 1);
-  return date.toISOString().slice(0, 10);
-};
-
 /** Whose redos the page is about; everyone's when none is picked */
 const PlayerPicker: FC<{
   users: Array<AdminUser>;
@@ -83,6 +76,10 @@ const PromptLink: FC<{ day: string }> = ({ day }) => (
   </Link>
 );
 
+/** What a redo does for a day they drew, so the admin knows before giving it */
+const RESET_EXPLAINER =
+  "They'll be asked, with their drawing in front of them, whether to delete it for good and start the day over.";
+
 /** One past prompt for a player: tap it to give or take back a redo for it */
 const DayRow: FC<{
   userId: string;
@@ -96,6 +93,7 @@ const DayRow: FC<{
   const revoke = useRevokeRedo();
   const [note, setNote] = useState('');
   const status = STATUS[day.status];
+  const drawn = day.status !== 'missed';
 
   function give(event: FormEvent) {
     event.preventDefault();
@@ -133,42 +131,54 @@ const DayRow: FC<{
           </span>
           <span className="flex flex-wrap gap-1">
             <Tag className={status.className}>{status.label}</Tag>
-            {waiting && <Tag className="bg-butter">redo waiting</Tag>}
+            {waiting && (
+              <Tag className="bg-butter">
+                {waiting.resetAt ? 'wiped, redo waiting' : 'redo waiting'}
+              </Tag>
+            )}
           </span>
         </button>
 
         {open && (
           <div className="flex flex-col gap-3 px-4 pb-4 border-t border-line pt-3">
-            {day.status !== 'missed' ? (
-              <p className="text-pencil">
-                They drew this one, so there's nothing to redo.{' '}
-                <PromptLink day={day.day} />
-              </p>
-            ) : waiting ? (
+            {waiting ? (
               <div className="flex flex-wrap items-center gap-3">
                 <span className="text-pencil">
-                  A redo is waiting for this prompt
-                  {waiting.note && `: ${waiting.note}`}.
+                  {waiting.resetAt
+                    ? "They deleted their drawing and haven't drawn this prompt again yet"
+                    : drawn
+                      ? 'A redo is waiting: they can delete their drawing and start over'
+                      : 'A redo is waiting for this prompt'}
+                  {waiting.note && ` (${waiting.note})`}.
                 </span>
-                <Button
-                  size="sm"
-                  variant="base"
-                  disableLoad
-                  disabled={revoke.isPending}
-                  onClick={() => revoke.mutate(waiting.id)}
-                >
-                  take back
-                </Button>
+                {!waiting.resetAt && (
+                  <Button
+                    size="sm"
+                    variant="base"
+                    disableLoad
+                    disabled={revoke.isPending}
+                    onClick={() => revoke.mutate(waiting.id)}
+                  >
+                    take back
+                  </Button>
+                )}
                 <PromptLink day={day.day} />
               </div>
             ) : (
               <form onSubmit={give} className="flex flex-wrap items-end gap-3">
+                {drawn && (
+                  <p className="w-full text-pencil">{RESET_EXPLAINER}</p>
+                )}
                 <label className="flex flex-col gap-1 flex-1 min-w-56">
                   <span className="font-bold">note</span>
                   <input
                     type="text"
                     className={inputClass}
-                    placeholder="why, e.g. the app ate it"
+                    placeholder={
+                      drawn
+                        ? 'why, e.g. pinned it by accident'
+                        : 'why, e.g. the app ate it'
+                    }
                     value={note}
                     maxLength={120}
                     onChange={(e) => setNote(e.target.value)}
@@ -238,13 +248,13 @@ const PlayerDays: FC<{ player: AdminUser; unused: Array<AdminRedoGrant> }> = ({
                   </button>
                 ))}
                 <span className="text-sm text-pencil">
-                  tap a prompt to give a redo for it
+                  tap a prompt to give a redo for it, drawn or missed
                 </span>
               </div>
               {shown.length === 0 ? (
                 <p className="text-pencil">
                   {list.length === 0
-                    ? 'No prompts have closed since they joined.'
+                    ? 'No prompts since they joined.'
                     : "They haven't missed a prompt since joining."}
                 </p>
               ) : (
@@ -296,8 +306,8 @@ const PickedPrompt: FC<{ userId: string; day: string }> = ({ userId, day }) => {
         live {promptWindow(prompt.day)} · <PromptLink day={prompt.day} />
       </span>
       {status && status !== 'missed' && (
-        <span className="text-coral">
-          They already drew this one, so a redo for it won't show up.
+        <span className="text-pencil">
+          They drew this one. {RESET_EXPLAINER}
         </span>
       )}
     </p>
@@ -315,8 +325,6 @@ const GrantForm: FC<{ userId: string }> = ({ userId }) => {
   const [sent, setSent] = useState<string | null>(null);
 
   const ready = kind === 'any' || day;
-  // The newest prompt that has closed, on the server's clock
-  const latest = days.data && dayBefore(days.data.today);
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -368,7 +376,8 @@ const GrantForm: FC<{ userId: string }> = ({ userId }) => {
               type="date"
               className={inputClass}
               value={day}
-              max={latest}
+              // Today's too, for a drawing pinned by accident
+              max={days.data?.today}
               onChange={(e) => setDay(e.target.value)}
             />
           </label>
@@ -495,12 +504,14 @@ const GivenTable: FC<{ list: Array<AdminRedoGrant> }> = ({ list }) => {
           <td className={td}>
             {redo.usedAt ? (
               <Tag>used on {redo.usedDay ? formatDay(redo.usedDay) : '?'}</Tag>
+            ) : redo.resetAt ? (
+              <Tag className="bg-butter">drawing deleted, not redrawn yet</Tag>
             ) : (
               <Tag className="bg-butter">unused</Tag>
             )}
           </td>
           <td className={td}>
-            {!redo.usedAt && (
+            {!redo.usedAt && !redo.resetAt && (
               <Button
                 size="sm"
                 variant="base"
@@ -532,7 +543,7 @@ const RedosPage = () => {
   return (
     <AdminPage
       title="redos"
-      subtitle="Let a player draw a prompt they missed. Each redo is good for one drawing."
+      subtitle="Let a player draw a prompt they missed, or start over on one they drew. Each redo is good for one drawing."
     >
       <PlayerPicker
         users={users.data ?? []}
@@ -555,7 +566,7 @@ const RedosPage = () => {
         </>
       ) : (
         <p className="text-pencil">
-          Pick a player to see the prompts they missed and give them redos.
+          Pick a player to see their prompts and give them redos.
         </p>
       )}
 

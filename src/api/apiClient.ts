@@ -88,6 +88,21 @@ export const apiClient = {
     return response.json();
   },
 
+  /** Wipes your drawing of a reset's day; resolves to that day, and whether it's today's */
+  resetRedoDay: async (
+    grantId: string,
+  ): Promise<{ day: string; today: boolean }> => {
+    const response = await fetchAPI(
+      'POST',
+      `/submission/redos/${grantId}/reset`,
+    );
+    if (!response.ok) {
+      const body = await response.json().catch(() => null);
+      throw new Error(body?.message ?? "Couldn't wipe your drawing");
+    }
+    return response.json();
+  },
+
   // User endpoints
   getMe: async (): Promise<User> => {
     const response = await fetchAPI('GET', '/user/me');
