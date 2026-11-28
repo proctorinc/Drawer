@@ -142,6 +142,7 @@ const EventPage = () => {
           />
           <EventBadge
             days={event.countdownDays}
+            flyIn
             className="absolute top-1 left-0 scale-[0.65] origin-top-left"
           />
           <div className="absolute top-0 right-0 flex flex-col items-end gap-1.5 max-w-[34%] text-right text-sm text-pencil leading-tight">
