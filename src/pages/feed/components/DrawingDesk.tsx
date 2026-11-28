@@ -250,13 +250,19 @@ type DrawingDeskProps = {
    * tally don't apply, and the header leads back
    */
   past?: PastDesk;
+  /** Where the sticker's kept until pinning; the day's draft unless given (an admin preview) */
+  stickerStorageKey?: string;
+  /** On the outermost box: an admin preview sizes it to its frame instead of the screen */
+  className?: string;
 };
 
 /** Nothing but the prompt and the canvas, sized to fit any screen without scrolling */
 const DrawingDesk: FC<DrawingDeskProps> = (props) => (
   <StickerProvider
     sticker={props.dailyPrompt.sticker}
-    storageKey={stickerDraftKey(props.dailyPrompt.day)}
+    storageKey={
+      props.stickerStorageKey ?? stickerDraftKey(props.dailyPrompt.day)
+    }
   >
     <Desk {...props} />
   </StickerProvider>
@@ -268,6 +274,7 @@ const Desk: FC<DrawingDeskProps> = ({
   onSubmit,
   pinning,
   past,
+  className,
 }) => {
   const christmas = useChristmas();
   const { data: todaysJudge } = useTodaysJudge();
@@ -344,7 +351,10 @@ const Desk: FC<DrawingDeskProps> = ({
   return (
     <div
       ref={deskRef}
-      className="flex justify-center h-dvh overflow-hidden overscroll-none touch-none"
+      className={cn(
+        'flex justify-center h-dvh overflow-hidden overscroll-none touch-none',
+        className,
+      )}
     >
       <main
         ref={mainRef}

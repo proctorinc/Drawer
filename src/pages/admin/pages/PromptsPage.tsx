@@ -31,6 +31,9 @@ import {
   td,
   th,
 } from '../components/ui';
+import { StickerChip, StickerModal } from '../components/StickerEditor';
+import { useAdminStickers } from '../stickerApi';
+import type { DaySticker } from '../stickerApi';
 import type { AIPersonality, AdminEvent, AdminPrompt } from '../api';
 import type { Calendar } from '../components/PromptDraft';
 import type { User } from '@/api/Api';
@@ -83,6 +86,9 @@ const PromptsPage = () => {
   const judges = useAIPersonalities().data ?? [];
   const [editing, setEditing] = useState<Editing | null>(null);
   const [pickingJudge, setPickingJudge] = useState<AdminPrompt | null>(null);
+  const [stickerDay, setStickerDay] = useState<string | null>(null);
+  const stickers = useAdminStickers().data ?? [];
+  const stickerOn = (day: string) => stickers.find((s) => s.day === day);
   const today = format(new Date(), 'yyyy-MM-dd');
   const eventList = events.data ?? [];
   const event = eventList.find((e) => e.slug === eventSlug);
@@ -104,8 +110,10 @@ const PromptsPage = () => {
           autoJudge={autoJudgeFor(judges, eventOnDay(eventList, day))}
           isToday={day === today}
           judges={judges}
+          sticker={stickerOn(day)}
           onEdit={setEditing}
           onPickJudge={setPickingJudge}
+          onPickSticker={setStickerDay}
         />
       ))}
     </ul>
@@ -273,6 +281,13 @@ const PromptsPage = () => {
           onClose={() => setPickingJudge(null)}
         />
       )}
+      {stickerDay && (
+        <StickerModal
+          day={stickerDay}
+          saved={stickerOn(stickerDay)}
+          onClose={() => setStickerDay(null)}
+        />
+      )}
     </AdminPage>
   );
 };
@@ -378,8 +393,10 @@ const ScheduleDay = ({
   isToday,
   judges,
   autoJudge,
+  sticker,
   onEdit,
   onPickJudge,
+  onPickSticker,
 }: {
   day: string;
   prompt?: AdminPrompt;
@@ -388,8 +405,10 @@ const ScheduleDay = ({
   judges: Array<AIPersonality>;
   /** Who judges the day when no one was picked */
   autoJudge?: AIPersonality;
+  sticker?: DaySticker;
   onEdit: (editing: Editing) => void;
   onPickJudge: (picked: AdminPrompt) => void;
+  onPickSticker: (stickerDay: string) => void;
 }) => (
   <li
     className={cn(
@@ -423,8 +442,8 @@ const ScheduleDay = ({
             )}
             <TryIt day={day} />
           </span>
-          {judges.length > 0 && (
-            <span className="flex min-w-0">
+          <span className="flex flex-wrap gap-1.5 min-w-0">
+            {judges.length > 0 && (
               <JudgeChip
                 judge={
                   prompt.judgeId
@@ -434,8 +453,9 @@ const ScheduleDay = ({
                 picked={!!prompt.judgeId}
                 onClick={() => onPickJudge(prompt)}
               />
-            </span>
-          )}
+            )}
+            <StickerChip sticker={sticker} onClick={() => onPickSticker(day)} />
+          </span>
         </>
       ) : (
         <span className="text-coral">no prompt yet</span>

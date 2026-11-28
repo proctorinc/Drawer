@@ -1,23 +1,32 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
-import { faShuffle } from '@fortawesome/free-solid-svg-icons';
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
+import {
+  faCompress,
+  faExpand,
+  faNoteSticky,
+  faShuffle,
+} from '@fortawesome/free-solid-svg-icons';
 import { eventOnDay, useAdminEvents, useAdminPrompts } from '../api';
+import { useAdminStickers } from '../stickerApi';
 import { generateRandomColors } from '../utils';
 import { AdminPage, Loaded, Panel, formatDay } from '../components/ui';
+import { describeSticker } from '../components/StickerEditor';
 import type { AdminPrompt } from '../api';
 import type { FC } from 'react';
+import type { PromptSticker } from '@/stickers/stickers';
+import type { Pinning } from '@/pages/feed/components/DrawingDesk';
 import Button from '@/components/Button';
 import { DrawingProvider } from '@/drawing/DrawingContext';
 import EventIcon from '@/events/EventIcon';
 import Snowfall from '@/events/christmas/Snowfall';
-import { TreeIcon } from '@/events/christmas/Decorations';
 import { PinCeremony } from '@/drawing/components/PinCeremony';
 import { PIN_COLORS } from '@/components/PushPin';
 import { cn } from '@/utils';
 import useUser from '@/auth/hooks/useUser';
 import useLocalStorage from '@/hooks/useLocalStorage';
 import DrawingCanvas from '@/pages/feed/components/DrawingCanvas';
-import { PromptTitle } from '@/pages/feed/components/PromptTitle';
+import DrawingDesk from '@/pages/feed/components/DrawingDesk';
 
 const ColorInput: FC<{
   label: string;
@@ -105,48 +114,78 @@ const toPalette = (colors: Array<string>): Palette => ({
 
 const colorsOf = (palette: Palette) => [...palette.colors, palette.paper];
 
-/** The draw screen as a player sees it on that day, inside a phone-sized frame */
-const PromptPreview: FC<{ prompt: AdminPrompt }> = ({ prompt }) => {
+/** Leaves the real browser fullscreen when the preview closes, and the preview when the browser leaves it */
+function useFullscreen() {
+  const [on, setOn] = useState(false);
+
+  useEffect(() => {
+    if (!on) return;
+    const onChange = () => {
+      if (!document.fullscreenElement) setOn(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOn(false);
+    };
+    document.addEventListener('fullscreenchange', onChange);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('fullscreenchange', onChange);
+      window.removeEventListener('keydown', onKey);
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    };
+  }, [on]);
+
+  const enter = () => {
+    setOn(true);
+    // Not every browser allows it (iPhone Safari has none); the preview still
+    // fills the window
+    const root = document.documentElement;
+    if ('requestFullscreen' in root) root.requestFullscreen().catch(() => {});
+  };
+
+  return { on, enter, exit: () => setOn(false) };
+}
+
+/**
+ * The real draw screen as a player sees it on that day, sticker and all: in a
+ * phone-sized frame, or filling the whole screen
+ */
+const PromptPreview: FC<{
+  prompt: AdminPrompt;
+  sticker?: PromptSticker;
+}> = ({ prompt, sticker }) => {
   const event = eventOnDay(useAdminEvents().data ?? [], prompt.day);
   const christmas = event?.theme === 'christmas';
   const original = toPalette(prompt.colors);
   const [palette, setPalette] = useState(original);
   const changed = colorsOf(palette).join() !== colorsOf(original).join();
   const user = useUser();
+  const fullscreen = useFullscreen();
   // Pinning plays the real animation; nothing is uploaded
-  const [pinning, setPinning] = useState<{
-    imageUrl: string;
-    from: DOMRect;
-  } | null>(null);
+  const [pinning, setPinning] = useState<Pinning | null>(null);
 
   return (
     <div className="grid grid-cols-1 xl:grid-cols-[auto_1fr] gap-8 overflow-x-auto pb-2 items-start">
-      {/* translate-z keeps the snow's position:fixed inside the phone */}
-      <div className="paper relative flex flex-col gap-4 w-[390px] shrink-0 h-[780px] px-5 py-4 overflow-hidden border-[3px] border-ink rounded-[36px] [transform:translateZ(0)]">
+      {/* translate-z keeps the snow's and pin's position:fixed inside the frame */}
+      <div
+        className={cn(
+          'paper relative overflow-hidden [transform:translateZ(0)]',
+          fullscreen.on
+            ? 'fixed inset-0 z-50'
+            : 'w-[390px] shrink-0 h-[780px] border-[3px] border-ink rounded-[36px]',
+        )}
+      >
         {christmas && <Snowfall />}
-        <header
-          className={cn(
-            'relative flex flex-col gap-1 transition-opacity duration-300',
-            pinning && 'opacity-0',
-          )}
-        >
-          <span className="text-sm text-pencil">
-            {prompt.createdBy
-              ? `prompt by ${prompt.createdBy.username}`
-              : 'a prompt by drawer'}
-          </span>
-          <PromptTitle prompt={prompt.prompt} colors={colorsOf(palette)} />
-        </header>
         <DrawingProvider localStorageKey="ADMIN_PROMPT_PREVIEW">
-          <DrawingCanvas
-            fit
-            className={cn(
-              'relative flex-1 min-h-0 transition-opacity duration-300',
-              pinning && 'opacity-0 pointer-events-none',
-            )}
-            colors={palette.colors}
-            backgroundColor={palette.paper}
-            downloadEnabled
+          <DrawingDesk
+            dailyPrompt={{
+              ...prompt,
+              colors: colorsOf(palette),
+              sticker,
+              isCompleted: false,
+            }}
+            error={null}
+            pinning={pinning}
             onSubmit={(png, canvas) => {
               if (!canvas) return;
               setPinning({
@@ -154,14 +193,8 @@ const PromptPreview: FC<{ prompt: AdminPrompt }> = ({ prompt }) => {
                 from: canvas.getBoundingClientRect(),
               });
             }}
-            submitLabel={
-              christmas ? (
-                <>
-                  hang it on the tree
-                  <TreeIcon />
-                </>
-              ) : undefined
-            }
+            stickerStorageKey="ADMIN_PROMPT_PREVIEW_STICKER"
+            className="h-full"
           />
         </DrawingProvider>
         {pinning && (
@@ -176,6 +209,18 @@ const PromptPreview: FC<{ prompt: AdminPrompt }> = ({ prompt }) => {
             }}
           />
         )}
+        {fullscreen.on && (
+          <Button
+            size="sm"
+            variant="base"
+            icon={faCompress}
+            disableLoad
+            onClick={fullscreen.exit}
+            className="absolute bottom-4 right-4"
+          >
+            exit preview
+          </Button>
+        )}
       </div>
 
       <Panel className="flex flex-col gap-4 p-5 max-w-sm">
@@ -185,6 +230,16 @@ const PromptPreview: FC<{ prompt: AdminPrompt }> = ({ prompt }) => {
           </h2>
           {event && <EventIcon theme={event.theme} name={event.name} />}
         </div>
+        <Button icon={faExpand} disableLoad onClick={fullscreen.enter}>
+          fill the screen
+        </Button>
+        <p className="flex flex-wrap items-center gap-2 text-pencil">
+          <FontAwesomeIcon icon={faNoteSticky} />
+          {sticker ? describeSticker(sticker) : 'no sticker'}
+          <Link to="/draw/admin/prompts" search={{}} className="underline">
+            change it on prompts
+          </Link>
+        </p>
         <p className="text-pencil">
           {prompt.submissions} people drew this. Tweak the colors here to try
           them out; nothing is saved
@@ -274,6 +329,7 @@ const FreePlay = () => {
 const DrawingDemoPage = () => {
   const { day } = useSearch({ from: '/draw/admin/drawing' });
   const prompts = useAdminPrompts();
+  const stickers = useAdminStickers().data ?? [];
 
   return (
     <Loaded query={prompts}>
@@ -291,7 +347,11 @@ const DrawingDemoPage = () => {
           >
             {prompt ? (
               // Keyed so switching prompts resets the colors
-              <PromptPreview key={prompt.day} prompt={prompt} />
+              <PromptPreview
+                key={prompt.day}
+                prompt={prompt}
+                sticker={stickers.find((s) => s.day === prompt.day)}
+              />
             ) : day ? (
               <p className="text-coral">
                 no prompt on {day}.{' '}
