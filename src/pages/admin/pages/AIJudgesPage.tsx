@@ -30,6 +30,7 @@ import {
   CriteriaEditor,
   ErrorText,
   Field,
+  MAX_SCORE_FLOOR,
   inputClass,
 } from '../components/aiJudgeForm';
 import { RerunAIButton } from '../components/RerunAIButton';
@@ -180,6 +181,7 @@ const blankPersonality = (): AIPersonality => ({
   eventId: null,
   enabled: true,
   scoresBackwards: false,
+  scoreFloor: 1,
   criteria: [],
 });
 
@@ -404,7 +406,7 @@ const JudgeEditor: FC<{
         </label>
         <label
           className="flex items-center gap-2 pt-8"
-          title="Criteria measure faults, scored 0 (none) to 10, so the better the doodle, the lower the score. No prompt bonus: rate the prompt as a fault. Players aren't told."
+          title="Criteria measure faults, scored 0 (none) to 10, so the better the doodle, the lower the score. The prompt counts as a fault too (spoiled). Players aren't told."
         >
           <input
             type="checkbox"
@@ -415,6 +417,20 @@ const JudgeEditor: FC<{
           scores backwards
         </label>
       </div>
+      <Field
+        label="kindness"
+        hint={`The lowest score a real attempt gets, 1 (fair) to ${MAX_SCORE_FLOOR}. Every score between stretches up to fit, so a ${AI_SCORE_MAX} stays as rare. Barely-tried doodles and judges that score backwards get none.`}
+      >
+        <input
+          type="number"
+          min={1}
+          max={MAX_SCORE_FLOOR}
+          step={0.5}
+          className={cn(inputClass, 'max-w-28')}
+          value={p.scoreFloor}
+          onChange={(e) => set({ scoreFloor: Number(e.target.value) })}
+        />
+      </Field>
       <CriteriaEditor
         criteria={p.criteria}
         onChange={(criteria) => set({ criteria })}

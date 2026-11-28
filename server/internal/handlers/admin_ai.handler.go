@@ -181,7 +181,9 @@ type PersonalityInput struct {
 	Enabled      bool    `json:"enabled"`
 	// Criteria measure faults, so the better the doodle, the lower the score
 	ScoresBackwards bool `json:"scoresBackwards"`
-	Criteria        []struct {
+	// The lowest score a real attempt gets (models.AIPersonality.ScoreFloor)
+	ScoreFloor float64 `json:"scoreFloor"`
+	Criteria   []struct {
 		ID          string `json:"id"`
 		Name        string `json:"name"`
 		Description string `json:"description"`
@@ -202,10 +204,15 @@ func (in PersonalityInput) ToPersonality() (models.AIPersonality, error) {
 		IsDefault:       in.IsDefault,
 		Enabled:         in.Enabled,
 		ScoresBackwards: in.ScoresBackwards,
+		ScoreFloor:      in.ScoreFloor,
 		Criteria:        []models.AICriterion{},
 	}
 	if in.EventID != nil && *in.EventID != "" {
 		p.EventID = in.EventID
+	}
+	if p.ScoreFloor == 0 {
+		// Left out: no kinder than fair
+		p.ScoreFloor = 1
 	}
 
 	slug := strings.TrimSpace(in.Slug)
@@ -226,7 +233,9 @@ func (in PersonalityInput) ToPersonality() (models.AIPersonality, error) {
 	case len(p.Bio) > 300:
 		return p, errors.New("the about text can be at most 300 characters")
 	case len(in.Criteria) > models.MaxAICriteria:
-		return p, fmt.Errorf("a judge can score at most %d criteria", models.MaxAICriteria)
+		return p, fmt.Errorf("a judge can score at most %d criteria besides the prompt", models.MaxAICriteria)
+	case p.ScoreFloor < 1 || p.ScoreFloor > models.MaxAIScoreFloor:
+		return p, fmt.Errorf("a judge's lowest score for a real attempt is 1 to %d", models.MaxAIScoreFloor)
 	case p.IsDefault && p.EventID != nil:
 		return p, errors.New("the default judge can't belong to an event")
 	}
@@ -272,10 +281,13 @@ type AdminAIVerdict struct {
 	Notable       string  `json:"notable"` // What it passed on for the comment to joke about
 	Effort        string  `json:"effort"`
 	EffortPenalty float64 `json:"effortPenalty"`
-	// How well it follows the prompt, what it's missing, and the bonus added to every score
-	Prompt        string  `json:"prompt"`
-	PromptMissing string  `json:"promptMissing"`
-	PromptBonus   float64 `json:"promptBonus"`
+	// How well it follows the prompt, part by part, and what it's missing
+	Prompt        string                `json:"prompt"`
+	PromptParts   []models.AIPromptPart `json:"promptParts"`
+	PromptMissing string                `json:"promptMissing"`
+	// The extra quality it pulled off, and the judge's 0..10 rating of it (a bonus on Score)
+	Extras       []models.AIExtra `json:"extras"`
+	ExtraQuality float64          `json:"extraQuality"`
 	// The rare love or hate swing added to every score, usually none
 	Swing ai.Swing `json:"swing"`
 }
@@ -288,7 +300,7 @@ func newAdminAIVerdict(v ai.Verdict, model string) AdminAIVerdict {
 	return AdminAIVerdict{
 		Score: v.Score, Criteria: criteria, Comment: v.Comment, Model: model,
 		Seen: v.Seen, Idea: v.Idea, Notable: v.Notable, Effort: v.Effort, EffortPenalty: v.EffortPenalty,
-		Prompt: v.Prompt, PromptMissing: v.PromptMissing, PromptBonus: v.PromptBonus, Swing: v.Swing,
+		Prompt: v.Prompt, PromptParts: v.PromptParts, PromptMissing: v.PromptMissing, Extras: v.Extras, ExtraQuality: v.ExtraQuality, Swing: v.Swing,
 	}
 }
 
@@ -623,7 +635,7 @@ func HandleGetTodaysJudge(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, TodaysJudge{
 		Judge:    p.Judge(),
-		Criteria: p.Criteria,
+		Criteria: p.ScoredCriteria(),
 		Pledge:   todaysPledge(c, p),
 	})
 }

@@ -7,7 +7,10 @@ import Button from '@/components/Button';
 
 // The pieces of a judge's form, shared by the judges page and the testing ground
 
-export const MAX_CRITERIA = 3;
+export const MAX_CRITERIA = 2;
+
+/** The kindest a judge can be: the lowest score a real attempt gets */
+export const MAX_SCORE_FLOOR = 6;
 
 export const inputClass =
   'w-full px-3 py-2 bg-white border-2 border-ink rounded-sketch-alt focus:outline-none focus:ring-2 focus:ring-butter';
@@ -40,9 +43,9 @@ export const CriteriaEditor: FC<{
       <div className="flex flex-wrap items-baseline justify-between gap-x-4">
         <span className="font-bold">criteria</span>
         <span className="text-sm text-pencil">
-          up to {MAX_CRITERIA}, each out of {AI_SCORE_MAX}. With none, the judge
-          gives one overall score out of {AI_SCORE_MAX}; with some, it's their
-          average to one decimal.
+          up to {MAX_CRITERIA}, each out of {AI_SCORE_MAX}, besides the prompt,
+          which every judge scores. With none, the judge gives one gut-feeling
+          score. The overall score is the average, to one decimal.
         </span>
       </div>
       {criteria.map((c, i) => (

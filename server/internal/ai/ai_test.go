@@ -18,6 +18,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -28,7 +29,7 @@ var realRollSwing = rollSwing
 
 // Judging runs in these tests never get a random swing, so their scores stay predictable
 func TestMain(m *testing.M) {
-	rollSwing = func() Swing { return Swing{} }
+	rollSwing = func(bool) Swing { return Swing{} }
 	os.Exit(m.Run())
 }
 
@@ -47,7 +48,7 @@ func critic() models.AIPersonality {
 }
 
 func TestParseVerdictOverallOnly(t *testing.T) {
-	v, err := ParseEvaluation(`{"seen": " a cat ", "idea": " a cat napping ", "notable": " the tail ", "score": 14}`, critic(), Swing{})
+	v, err := ParseEvaluation(`{"seen": " a cat ", "idea": " a cat napping ", "notable": " the tail ", "prompt": "nailed", "promptScore": 10, "score": 14}`, critic(), Swing{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,38 +61,38 @@ func TestParseVerdictOverallOnly(t *testing.T) {
 	if comment, err := ParseComment(`{"comment": "  A  triumph.  "}`); err != nil || comment != "A triumph." {
 		t.Errorf("comment = %q, %v", comment, err)
 	}
-	if len(v.Criteria) != 0 {
-		t.Errorf("criteria = %v, want none", v.Criteria)
+	if len(v.Criteria) != 2 || v.Criteria[0].ID != models.PromptCriterionID || v.Criteria[1].ID != models.GutCriterionID {
+		t.Errorf("criteria = %v, want the prompt and the gut feeling", v.Criteria)
 	}
 }
 
 func TestParseVerdictAveragesCriteria(t *testing.T) {
-	// 8 and 10 (clamped from 12) average to 9, whatever overall score the model gave
-	v, err := ParseEvaluation(`{"criteria": [{"id": "spirit", "score": 12}, {"id": "nice", "score": 8}], "score": 2, "comment": "Ho ho ho!"}`, santa(), Swing{})
+	// The prompt's 9, 8 and 10 (clamped from 12) average to 9, whatever overall score the model gave
+	v, err := ParseEvaluation(`{"promptScore": 9, "criteria": [{"id": "spirit", "score": 12}, {"id": "nice", "score": 8}], "score": 2}`, santa(), Swing{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if v.Score != 9 {
 		t.Errorf("score = %v, want 9", v.Score)
 	}
-	if len(v.Criteria) != 2 || v.Criteria[0].ID != "nice" || v.Criteria[0].Score != 8 || v.Criteria[1].Score != 10 {
-		t.Errorf("criteria = %+v, want nice=8 then spirit clamped to 10", v.Criteria)
+	if len(v.Criteria) != 3 || v.Criteria[1].ID != "nice" || v.Criteria[1].Score != 8 || v.Criteria[2].Score != 10 {
+		t.Errorf("criteria = %+v, want the prompt, nice=8 then spirit clamped to 10", v.Criteria)
 	}
-	if v.Criteria[1].Name != "christmas spirit" {
-		t.Errorf("criteria should snapshot their names, got %+v", v.Criteria[1])
+	if v.Criteria[2].Name != "christmas spirit" {
+		t.Errorf("criteria should snapshot their names, got %+v", v.Criteria[2])
 	}
 }
 
 func TestParseVerdictFillsSkippedCriteria(t *testing.T) {
-	v, err := ParseEvaluation(`{"criteria": [{"id": "nice", "score": 0}], "score": 5, "comment": "Hmm."}`, santa(), Swing{})
+	v, err := ParseEvaluation(`{"promptScore": 9, "criteria": [{"id": "nice", "score": 0}], "score": 5}`, santa(), Swing{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v.Criteria[0].Score != 1 || v.Criteria[1].Score != 5 {
+	if v.Criteria[1].Score != 1 || v.Criteria[2].Score != 5 {
 		t.Errorf("criteria = %+v, want nice clamped to 1 and spirit defaulted to 5", v.Criteria)
 	}
-	if v.Score != 3 {
-		t.Errorf("score = %v, want (1 + 5) / 2 = 3", v.Score)
+	if v.Score != 5 {
+		t.Errorf("score = %v, want (9 + 1 + 5) / 3 = 5", v.Score)
 	}
 }
 
@@ -152,12 +153,12 @@ func TestSystemPromptsSplitTheJobs(t *testing.T) {
 }
 
 func TestCommentMessageHandsOverTheEvaluation(t *testing.T) {
-	v, err := ParseEvaluation(`{"seen": "a sleeping sloth, a ringing clock", "idea": "the clock says it overslept", "missing": "", "prompt": "nailed", "effort": "real", "criteria": [{"id": "nice", "score": 7}, {"id": "spirit", "score": 8}], "score": 1, "notable": "the clock's wobbly legs"}`, santa(), Swing{})
+	v, err := ParseEvaluation(`{"seen": "a sleeping sloth, a ringing clock", "idea": "the clock says it overslept", "parts": [], "prompt": "nailed", "promptScore": 9, "effort": "real", "criteria": [{"id": "nice", "score": 7}, {"id": "spirit", "score": 8}], "score": 1, "notable": "the clock's wobbly legs"}`, santa(), Swing{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	got := CommentMessage("a sloth running late", v)
-	for _, want := range []string{`"a sloth running late"`, "a ringing clock", "the clock says it overslept", "Missing from the prompt: nothing", "Score: 8 out of 10 (nice list 7.5, christmas spirit 8.5)", "the clock's wobbly legs"} {
+	for _, want := range []string{`"a sloth running late"`, "a ringing clock", "the clock says it overslept", "Missing from the prompt: nothing", "Score: 8 out of 10 (the prompt 9, nice list 7, christmas spirit 8)", "the clock's wobbly legs"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("comment message is missing %q:\n%s", want, got)
 		}
@@ -213,11 +214,11 @@ func TestResponseSchema(t *testing.T) {
 		t.Errorf("comment required = %v", got)
 	}
 	schema := EvaluateSchema(critic())
-	if got := schema["required"]; strings.Join(got.([]string), ",") != "seen,idea,missing,prompt,effort,improve,score,notable,tips" {
+	if got := schema["required"]; strings.Join(got.([]string), ",") != "seen,idea,parts,prompt,promptScore,effort,improve,score,notable,tips" {
 		t.Errorf("required = %v", got)
 	}
 	schema = EvaluateSchema(santa())
-	if got := schema["required"]; strings.Join(got.([]string), ",") != "seen,idea,missing,prompt,effort,criteria,improve,score,notable,tips" {
+	if got := schema["required"]; strings.Join(got.([]string), ",") != "seen,idea,parts,prompt,promptScore,effort,criteria,improve,score,notable,tips" {
 		t.Errorf("required = %v", got)
 	}
 
@@ -226,7 +227,7 @@ func TestResponseSchema(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	order := []string{`"seen"`, `"idea"`, `"missing"`, `"prompt"`, `"effort"`, `"criteria"`, `"score"`, `"notable"`}
+	order := []string{`"seen"`, `"idea"`, `"parts"`, `"prompt"`, `"promptScore"`, `"effort"`, `"criteria"`, `"score"`, `"notable"`}
 	at := -1
 	for _, key := range order {
 		i := strings.Index(string(raw), key)
@@ -268,7 +269,7 @@ func TestParseVerdictEffortPenalty(t *testing.T) {
 		{"nonsense", 8, 0}, // Unknown answers count as a real attempt
 	}
 	for _, c := range cases {
-		v, err := ParseEvaluation(`{"seen": " a cat ", "effort": "`+c.text+`", "criteria": [{"id": "nice", "score": 7}, {"id": "spirit", "score": 9}], "score": 1, "comment": "Hm."}`, santa(), Swing{})
+		v, err := ParseEvaluation(`{"seen": " a cat ", "effort": "`+c.text+`", "promptScore": 8, "criteria": [{"id": "nice", "score": 7}, {"id": "spirit", "score": 9}], "score": 1}`, santa(), Swing{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -276,7 +277,7 @@ func TestParseVerdictEffortPenalty(t *testing.T) {
 			t.Errorf("text %q: score %v (penalty %v), want %v (%v)", c.text, v.Score, v.EffortPenalty, c.want, c.wantPenalty)
 		}
 		// The criteria stay as the judge gave them: the penalty is hidden
-		if v.Criteria[0].Score != 7 || v.Criteria[1].Score != 9 {
+		if v.Criteria[0].Score != 8 || v.Criteria[1].Score != 7 || v.Criteria[2].Score != 9 {
 			t.Errorf("text %q changed the criteria: %+v", c.text, v.Criteria)
 		}
 		if v.Seen != "a cat" {
@@ -285,61 +286,85 @@ func TestParseVerdictEffortPenalty(t *testing.T) {
 	}
 
 	// Never below 1
-	v, _ := ParseEvaluation(`{"effort": "none", "score": 1, "comment": "Blank."}`, critic(), Swing{})
+	v, _ := ParseEvaluation(`{"effort": "none", "prompt": "missed", "promptScore": 1, "score": 1}`, critic(), Swing{})
 	if v.Score != 0.5 {
 		t.Errorf("score = %v, want half of 1", v.Score)
 	}
 }
 
-func TestParseVerdictPromptBonus(t *testing.T) {
+func TestParseVerdictPromptScore(t *testing.T) {
 	cases := []struct {
-		prompt     string
-		wantNice   float64
-		wantSpirit float64
-		wantScore  float64
-		wantPrompt string
-		wantBonus  float64
+		prompt      string
+		promptScore string
+		want        float64 // The prompt's score
+		wantScore   float64 // The average of the prompt, 7.2 and 9
+		wantPrompt  string
 	}{
-		{"nailed", 7.7, 9.5, 8.6, PromptNailed, 0.5},
-		{"complete", 7.2, 9, 8.1, PromptComplete, 0},
-		{"partial", 5.7, 7.5, 6.6, PromptPartial, -1.5},
-		{"missed", 4.2, 6, 5.1, PromptMissed, -3},
-		{"nonsense", 7.2, 9, 8.1, PromptComplete, 0}, // Unknown answers count as complete
+		{"nailed", "6", 8.5, 8.2, PromptNailed},       // Raised to the nailed band
+		{"complete", "6", 7, 7.7, PromptComplete},     // Raised to the complete band
+		{"complete", "9.9", 9.5, 8.6, PromptComplete}, // Kept under nailed
+		{"partial", "6", 6, 7.4, PromptPartial},       // Within the band: as given
+		{"partial", "2", 4.5, 6.9, PromptPartial},     // Missing a bit only costs a little
+		{"missed", "6", 5, 7.1, PromptMissed},
+		{"nonsense", "8", 8, 8.1, PromptComplete}, // Unknown answers count as complete
 	}
 	for _, c := range cases {
-		v, err := ParseEvaluation(`{"missing": " the hat ", "prompt": "`+c.prompt+`", "effort": "real", "criteria": [{"id": "nice", "score": 7.24}, {"id": "spirit", "score": 9}], "score": 1, "comment": "Hm."}`, santa(), Swing{})
+		v, err := ParseEvaluation(`{"parts": [{"part": "a cat", "shown": true}, {"part": " the hat ", "lookingFor": "a hat on its head", "shown": false}], "prompt": "`+c.prompt+`", "promptScore": `+c.promptScore+`, "effort": "real", "criteria": [{"id": "nice", "score": 7.24}, {"id": "spirit", "score": 9}], "score": 1}`, santa(), Swing{})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if v.Criteria[0].Score != c.wantNice || v.Criteria[1].Score != c.wantSpirit || v.Score != c.wantScore {
-			t.Errorf("prompt %q: criteria %v, %v and score %v; want %v, %v and %v", c.prompt, v.Criteria[0].Score, v.Criteria[1].Score, v.Score, c.wantNice, c.wantSpirit, c.wantScore)
+		if len(v.Criteria) != 3 || v.Criteria[0].ID != models.PromptCriterionID || v.Criteria[0].Score != c.want || v.Criteria[1].Score != 7.2 || v.Score != c.wantScore {
+			t.Errorf("%s %s: criteria %+v and score %v; want the prompt first at %v, and %v", c.prompt, c.promptScore, v.Criteria, v.Score, c.want, c.wantScore)
 		}
-		if v.Prompt != c.wantPrompt || v.PromptBonus != c.wantBonus || v.PromptMissing != "the hat" {
-			t.Errorf("prompt %q: got %q (%v, missing %q)", c.prompt, v.Prompt, v.PromptBonus, v.PromptMissing)
+		if v.Prompt != c.wantPrompt || v.PromptMissing != "the hat" || len(v.PromptParts) != 2 || v.PromptParts[1].LookingFor != "a hat on its head" {
+			t.Errorf("%s: got %q (missing %q, parts %+v)", c.prompt, v.Prompt, v.PromptMissing, v.PromptParts)
 		}
 	}
 
-	// Without criteria the overall score moves, and scores stay within 1..10
-	if v, _ := ParseEvaluation(`{"prompt": "partial", "score": 6.66, "comment": "Hm."}`, critic(), Swing{}); v.Score != 5.2 {
-		t.Errorf("score = %v, want 6.7 - 1.5 = 5.2", v.Score)
+	// A judge without criteria of its own averages the prompt with its gut feeling
+	v, _ := ParseEvaluation(`{"prompt": "partial", "promptScore": 5, "score": 6.66}`, critic(), Swing{})
+	if v.Score != 5.9 || len(v.Criteria) != 2 || v.Criteria[1].ID != models.GutCriterionID || v.Criteria[1].Score != 6.7 {
+		t.Errorf("gut feeling: criteria %+v, score %v; want 5 and 6.7, averaging 5.9", v.Criteria, v.Score)
 	}
-	if v, _ := ParseEvaluation(`{"prompt": "nailed", "score": 9.8, "comment": "Wow."}`, critic(), Swing{}); v.Score != 10 {
-		t.Errorf("score = %v, want capped at 10", v.Score)
+}
+
+func TestAKindJudgeLiftsRealAttempts(t *testing.T) {
+	kind := santa()
+	kind.ScoreFloor = 5
+	// 1 stretches up to 5, 10 stays 10, and in between moves up in proportion
+	v, _ := ParseEvaluation(`{"prompt": "missed", "promptScore": 1, "effort": "real", "criteria": [{"id": "nice", "score": 1}, {"id": "spirit", "score": 7}], "score": 1}`, kind, Swing{})
+	if v.Criteria[0].Score != 5 || v.Criteria[1].Score != 5 || v.Criteria[2].Score != 8.3 || v.Score != 6.1 {
+		t.Errorf("kind: criteria %+v, score %v; want 5, 5, 8.3 and 6.1", v.Criteria, v.Score)
 	}
-	if v, _ := ParseEvaluation(`{"prompt": "missed", "score": 2, "comment": "Eh."}`, critic(), Swing{}); v.Score != 0 {
-		t.Errorf("score = %v, want 2 - 3 floored at 0, never negative", v.Score)
+	if v.Breakdown.ScoreFloor != 5 || v.Breakdown.Criteria[2].Curved != 8.3 {
+		t.Errorf("breakdown = %+v", v.Breakdown)
+	}
+	// Even a hated real attempt stays at the floor
+	v, _ = ParseEvaluation(`{"prompt": "missed", "promptScore": 1, "effort": "real", "criteria": [{"id": "nice", "score": 1}, {"id": "spirit", "score": 7}], "score": 1}`, kind, Swing{Kind: SwingSuper, Points: -4})
+	if v.Score != 5 {
+		t.Errorf("hated: score %v; want 5", v.Score)
+	}
+	// A 10 is as rare as ever
+	v, _ = ParseEvaluation(`{"prompt": "complete", "promptScore": 8, "effort": "real", "criteria": [{"id": "nice", "score": 9}, {"id": "spirit", "score": 9}], "score": 1}`, kind, Swing{})
+	if v.Score != 9.2 || v.Criteria[0].Score != 8.9 {
+		t.Errorf("great: criteria %+v, score %v; want the prompt's 8 at 8.9, and 9.2", v.Criteria, v.Score)
+	}
+	// Barely trying gets no kindness
+	v, _ = ParseEvaluation(`{"prompt": "missed", "promptScore": 1, "effort": "low", "criteria": [{"id": "nice", "score": 1}, {"id": "spirit", "score": 1}], "score": 1}`, kind, Swing{})
+	if v.Criteria[1].Score != 1 || v.Breakdown.ScoreFloor != 1 || v.Score != 0.8 {
+		t.Errorf("low effort: criteria %+v, score %v; want 1s, less a quarter", v.Criteria, v.Score)
 	}
 }
 
 func TestParseVerdictSwing(t *testing.T) {
-	// A loved doodle can reach the top; a hated one with a missed prompt bottoms out at 0
-	v, _ := ParseEvaluation(`{"prompt": "complete", "criteria": [{"id": "nice", "score": 8.5}, {"id": "spirit", "score": 9.2}], "score": 1, "comment": "Wow."}`, santa(), Swing{Kind: SwingBoost, Points: 1.8})
-	if v.Criteria[0].Score != 10 || v.Criteria[1].Score != 10 || v.Score != 10 || v.Swing.Points != 1.8 {
-		t.Errorf("loved: criteria %+v, score %v, swing %v; want 10, 10 and 10", v.Criteria, v.Score, v.Swing)
+	// A loved doodle can reach the top; a hated one with a missed prompt bottoms out at 1
+	v, _ := ParseEvaluation(`{"prompt": "complete", "promptScore": 9, "criteria": [{"id": "nice", "score": 8.5}, {"id": "spirit", "score": 9.2}], "score": 1}`, santa(), Swing{Kind: SwingBoost, Points: 1.8})
+	if v.Criteria[0].Score != 10 || v.Criteria[1].Score != 10 || v.Criteria[2].Score != 10 || v.Score != 10 || v.Swing.Points != 1.8 {
+		t.Errorf("loved: criteria %+v, score %v, swing %v; want all 10", v.Criteria, v.Score, v.Swing)
 	}
-	v, _ = ParseEvaluation(`{"prompt": "missed", "criteria": [{"id": "nice", "score": 4}, {"id": "spirit", "score": 6}], "score": 1, "comment": "Ugh."}`, santa(), Swing{Kind: SwingBoost, Points: -2})
-	if v.Criteria[0].Score != 0 || v.Criteria[1].Score != 1 || v.Score != 0.5 {
-		t.Errorf("hated: criteria %v, %v and score %v; want 0, 1 and 0.5", v.Criteria[0].Score, v.Criteria[1].Score, v.Score)
+	v, _ = ParseEvaluation(`{"prompt": "missed", "promptScore": 2, "criteria": [{"id": "nice", "score": 4}, {"id": "spirit", "score": 6}], "score": 1}`, santa(), Swing{Kind: SwingBoost, Points: -2})
+	if v.Criteria[0].Score != 1 || v.Criteria[1].Score != 2 || v.Criteria[2].Score != 4 || v.Score != 2.3 {
+		t.Errorf("hated: criteria %+v and score %v; want 1, 2, 4 and 2.3", v.Criteria, v.Score)
 	}
 }
 
@@ -373,17 +398,115 @@ func TestOnlyTheCommentHearsAboutASwing(t *testing.T) {
 	}
 }
 
+func TestABackwardsJudgesSwingTakesFaultsOff(t *testing.T) {
+	for range 10000 {
+		if s := realRollSwing(true); s.Kind != SwingNone && (s.Points >= 0 || !s.Roll.Hates) {
+			t.Fatalf("a backwards judge's swing should take faults off: %+v", s)
+		}
+	}
+}
+
+func TestExtraBonusScalesWithTheRating(t *testing.T) {
+	for quality, want := range map[float64]float64{0: 0, 2: 0, 3: 0, 4: 0.3, 6: 0.9, 7.5: 1.3, 8: 1.4, 10: 2} {
+		if got := ExtraBonus(quality); got != want {
+			t.Errorf("ExtraBonus(%v) = %v; want %v", quality, got, want)
+		}
+	}
+	if ExtraBonus(10) != MaxExtraBonus {
+		t.Errorf("a 10 adds %v; want %v", ExtraBonus(10), MaxExtraBonus)
+	}
+}
+
+func TestParseQuality(t *testing.T) {
+	q, err := ParseQuality(`{"extras": [{"id": "fills_canvas", "where": "sky"}, {"id": "nonsense", "where": "x"}, {"id": "shading", "where": " the shadow under the hat "}, {"id": "fills_canvas", "where": "again"}], "quality": 6.04, "tip": " Shade the other side too. "}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Known items, once each, in checklist order
+	if !q.Rated || q.Rating != 6 || q.Tip != "Shade the other side too." || len(q.Extras) != 2 ||
+		q.Extras[0].ID != "shading" || q.Extras[0].Where != "the shadow under the hat" || q.Extras[1].ID != "fills_canvas" {
+		t.Errorf("quality = %+v", q)
+	}
+	if q, _ := ParseQuality(`{"quality": 14}`); q.Rating != 10 {
+		t.Errorf("rating = %v; want kept to 10", q.Rating)
+	}
+	if _, err := ParseQuality(`nope`); err == nil {
+		t.Error("an answer that isn't JSON should fail")
+	}
+}
+
+func TestTheQualityCallNeverSeesThePrompt(t *testing.T) {
+	system := QualitySystemPrompt()
+	for _, want := range []string{"- shading:", "check for it first", "never solid fills", "0-3 nothing beyond the basics", "finer than the brush"} {
+		if !strings.Contains(system, want) {
+			t.Errorf("the quality call is missing %q:\n%s", want, system)
+		}
+	}
+	if strings.Contains(system+QualityMessage, "prompt was") || strings.Contains(EvaluateSystemPrompt(santa()), "- shading:") {
+		t.Error("only the quality call rates extra quality, and it never hears the prompt")
+	}
+}
+
+func TestExtraQualityAddsABonus(t *testing.T) {
+	q := Quality{Extras: []models.AIExtra{{ID: "shading", Where: "the shadow under the hat"}, {ID: "fills_canvas", Where: "sky"}}, Rating: 6, Tip: "Shade the gloves.", Rated: true}
+	v, err := ParseEvaluation(`{"promptScore": 7, "effort": "real", "criteria": [{"id": "nice", "score": 7}, {"id": "spirit", "score": 7}], "score": 1}`, santa(), Swing{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	v.AddQuality(q)
+	// Not a criterion of its own: the criteria stay at 7, the overall score gets 0.9 for a 6
+	if v.Score != 7.9 || v.Breakdown.ExtraBonus != 0.9 || *v.Breakdown.ExtraQuality != 6 || v.Breakdown.BeforeEffort != 7.9 || len(v.Criteria) != 3 || v.Criteria[1].Score != 7 {
+		t.Errorf("score %v, breakdown %+v, criteria %+v; want 7.9 with a bonus of 0.9", v.Score, v.Breakdown, v.Criteria)
+	}
+	if v.Tips.Quality != "Shade the gloves." || len(v.Extras) != 2 {
+		t.Errorf("tip %q, extras %+v", v.Tips.Quality, v.Extras)
+	}
+	if msg := CommentMessage("a cat", v); !strings.Contains(msg, "Extra craft they pulled off: shading (the shadow under the hat); fills the canvas (sky)") {
+		t.Errorf("the comment should hear about the extra craft: %s", msg)
+	}
+
+	// Never past 10
+	v, _ = ParseEvaluation(`{"promptScore": 9.5, "criteria": [{"id": "nice", "score": 9}, {"id": "spirit", "score": 9}], "score": 1}`, santa(), Swing{})
+	v.AddQuality(Quality{Rating: 10, Rated: true})
+	if v.Breakdown.ExtraBonus != MaxExtraBonus || v.Score != 10 {
+		t.Errorf("everything: bonus %v, score %v; want %v and 10", v.Breakdown.ExtraBonus, v.Score, MaxExtraBonus)
+	}
+
+	// Rated, but no bonus for barely trying or from a judge that scores backwards
+	v, _ = ParseEvaluation(`{"effort": "low", "promptScore": 7, "criteria": [{"id": "nice", "score": 7}, {"id": "spirit", "score": 7}], "score": 1}`, santa(), Swing{})
+	v.AddQuality(q)
+	if v.Breakdown.ExtraBonus != 0 || *v.Breakdown.ExtraQuality != 6 || v.Score != 5.3 {
+		t.Errorf("low effort: bonus %v, score %v; want none and 5.3", v.Breakdown.ExtraBonus, v.Score)
+	}
+	v, _ = ParseEvaluation(`{"promptScore": 7, "criteria": [{"id": "humbug", "score": 5}, {"id": "mess", "score": 5}], "score": 1}`, grinch(), Swing{})
+	v.AddQuality(q)
+	if v.Breakdown.ExtraBonus != 0 || v.Score != 4.3 {
+		t.Errorf("backwards: bonus %v, score %v; want none and 4.3", v.Breakdown.ExtraBonus, v.Score)
+	}
+
+	// A failed rating costs only the bonus
+	v, _ = ParseEvaluation(`{"promptScore": 7, "criteria": [{"id": "nice", "score": 7}, {"id": "spirit", "score": 7}], "score": 1}`, santa(), Swing{})
+	v.AddQuality(Quality{})
+	if v.Score != 7 || v.Breakdown.ExtraQuality != nil {
+		t.Errorf("unrated: score %v, breakdown %+v", v.Score, v.Breakdown)
+	}
+}
+
 func TestRollSwingIsRareAndInRange(t *testing.T) {
 	const rolls = 100000
 	counts := map[string]int{}
 	for range rolls {
-		s := realRollSwing()
+		s := realRollSwing(false)
 		counts[s.Kind]++
 		if s.Kind == SwingNone {
 			if s.Points != 0 {
 				t.Fatalf("no swing with %v points", s.Points)
 			}
 			continue
+		}
+		// Swings only ever help the artist
+		if s.Points <= 0 || s.Roll.Hates {
+			t.Fatalf("a swing took points off: %+v", s)
 		}
 		for _, tier := range SwingTiers {
 			if tier.Kind == s.Kind {
@@ -403,14 +526,18 @@ func TestRollSwingIsRareAndInRange(t *testing.T) {
 
 func TestRunLogsTheSwing(t *testing.T) {
 	repo := dbtest.NewEventsDB(t)
-	rollSwing = func() Swing { return Swing{Kind: SwingSuper, Points: -3.4} }
-	t.Cleanup(func() { rollSwing = func() Swing { return Swing{} } })
+	rollSwing = func(bool) Swing { return Swing{Kind: SwingSuper, Points: 3.4} }
+	t.Cleanup(func() { rollSwing = func(bool) Swing { return Swing{} } })
 
 	var asked []Call
 	provider := fakeProvider{ask: func(call Call) (string, error) {
+		// Rated at the same time as the evaluation, so it's answered without being recorded
+		if call.Step == StepQuality {
+			return `{"extras": [{"id": "solid_fills", "where": "the cat"}], "quality": 2, "tip": "Shade the hat."}`, nil
+		}
 		asked = append(asked, call)
 		if call.Step == StepEvaluate {
-			return `{"seen": "a cat", "idea": "a cat, no hat", "prompt": "partial", "missing": "the hat", "effort": "real", "score": 8, "notable": "the whiskers"}`, nil
+			return `{"seen": "a cat", "idea": "a cat, no hat", "parts": [{"part": "a cat", "lookingFor": "a cat", "found": "the whiskers", "shown": true}, {"part": "the hat", "lookingFor": "a hat on it", "found": "", "shown": false}], "prompt": "partial", "promptScore": 6, "effort": "real", "score": 8, "notable": "the whiskers"}`, nil
 		}
 		return `{"comment": "Hm."}`, nil
 	}}
@@ -421,14 +548,14 @@ func TestRunLogsTheSwing(t *testing.T) {
 	if len(asked) != 2 || asked[0].Step != StepEvaluate || asked[1].Step != StepComment {
 		t.Fatalf("calls = %+v; want evaluate then comment", asked)
 	}
-	if strings.Contains(asked[0].User, "WORST") || !strings.Contains(asked[1].User, "WORST") {
-		t.Errorf("only the comment should be told it hates it: %q / %q", asked[0].User, asked[1].User)
+	if strings.Contains(asked[0].User, "OBSESSED") || !strings.Contains(asked[1].User, "OBSESSED") {
+		t.Errorf("only the comment should be told it loves it: %q / %q", asked[0].User, asked[1].User)
 	}
-	if !strings.Contains(asked[1].User, "Score: 3.1 out of 10") || !strings.Contains(asked[1].User, "the whiskers") {
+	if !strings.Contains(asked[1].User, "Score: 9.7 out of 10") || !strings.Contains(asked[1].User, "the whiskers") {
 		t.Errorf("the comment wasn't given the final score and notes:\n%s", asked[1].User)
 	}
-	if verdict.Score != 3.1 { // 8 - 1.5 for the prompt - 3.4 for the swing
-		t.Errorf("score = %v, want 3.1", verdict.Score)
+	if verdict.Score != 9.7 { // The prompt's 6 and the gut feeling's 8, plus 3.4 each for the swing (capped at 10); a 2 for quality adds nothing
+		t.Errorf("score = %v, want 9.7", verdict.Score)
 	}
 	runs, err := queries.ListAIRuns(repo, context.Background(), 1)
 	if err != nil || len(runs) != 1 {
@@ -437,26 +564,32 @@ func TestRunLogsTheSwing(t *testing.T) {
 	got := runs[0].Metadata
 	breakdown, calls, tips := got.Breakdown, got.Calls, got.Tips
 	got.Breakdown, got.SwingRoll, got.Calls, got.Tips = nil, nil, nil, nil
-	want := queries.AIRunMetadata{Seen: "a cat", Idea: "a cat, no hat", Notable: "the whiskers", Effort: "real", Prompt: "partial", PromptMissing: "the hat", PromptBonus: -1.5, Swing: "super", SwingPoints: -3.4}
+	want := queries.AIRunMetadata{Seen: "a cat", Idea: "a cat, no hat", Notable: "the whiskers", Effort: "real", Prompt: "partial", PromptMissing: "the hat",
+		PromptParts: []models.AIPromptPart{{Part: "a cat", LookingFor: "a cat", Found: "the whiskers", Shown: true}, {Part: "the hat", LookingFor: "a hat on it"}},
+		Extras:      []models.AIExtra{{ID: "solid_fills", Where: "the cat"}}, Swing: "super", SwingPoints: 3.4}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("metadata = %+v, want %+v", got, want)
 	}
-	if breakdown == nil || breakdown.GivenScore != 8 || breakdown.BeforeEffort != 3.1 {
+	if breakdown == nil || breakdown.GivenScore != 8 || breakdown.BeforeEffort != 9.7 || breakdown.ExtraQuality == nil || *breakdown.ExtraQuality != 2 || breakdown.ExtraBonus != 0 {
 		t.Errorf("breakdown = %+v", breakdown)
 	}
-	if tips == nil {
-		t.Error("a finished run should log its tips")
+	if tips == nil || tips.Quality != "Shade the hat." {
+		t.Errorf("a finished run should log its tips, quality tip and all: %+v", tips)
 	}
 	// Every call, in full
-	if len(calls) != 2 {
+	if len(calls) != 3 {
 		t.Fatalf("logged calls = %+v", calls)
 	}
-	eval, comment := calls[0], calls[1]
+	eval, quality, comment := calls[0], calls[1], calls[2]
+	if quality.Step != StepQuality || quality.System != QualitySystemPrompt() || quality.Message != QualityMessage || strings.Contains(quality.Message, "cat") ||
+		!quality.Image || quality.Detail != DetailHigh || quality.Temperature == nil || !strings.Contains(string(quality.Schema), `"extras"`) {
+		t.Errorf("quality call = %+v", quality)
+	}
 	if eval.Step != StepEvaluate || eval.System != EvaluateSystemPrompt(critic()) || eval.Message != EvaluateMessage("a cat in a hat", "") ||
 		!eval.Image || eval.Detail != DetailHigh || eval.Temperature == nil || *eval.Temperature != evaluateTemperature || !strings.Contains(string(eval.Schema), `"idea"`) || !strings.Contains(eval.Answer, `"the hat"`) || eval.Error != "" {
 		t.Errorf("evaluate call = %+v", eval)
 	}
-	if comment.Step != StepComment || comment.System != CommentSystemPrompt(critic()) || !strings.Contains(comment.Message, "WORST") ||
+	if comment.Step != StepComment || comment.System != CommentSystemPrompt(critic()) || !strings.Contains(comment.Message, "OBSESSED") ||
 		!comment.Image || comment.Detail != DetailLow || comment.Temperature != nil || comment.Answer != `{"comment": "Hm."}` {
 		t.Errorf("comment call = %+v", comment)
 	}
@@ -475,16 +608,36 @@ func TestAFailedCommentKeepsTheEvaluation(t *testing.T) {
 		t.Fatalf("err %v, status %q; want a failed run", err, run.Status)
 	}
 	m := run.Metadata
-	if m.Seen != "a cat" || m.Breakdown.GivenScore != 6 || len(m.Calls) != 2 || m.Calls[1].Error == "" || m.Calls[0].Error != "" {
+	if m.Seen != "a cat" || m.Breakdown.GivenScore != 6 || len(m.Calls) != 3 || m.Calls[2].Error == "" || m.Calls[0].Error != "" {
 		t.Errorf("metadata = %+v", m)
 	}
 
-	// A failed evaluation never asks for a comment
-	asked := 0
-	failing := fakeProvider{ask: func(Call) (string, error) { asked++; return "", errors.New("down") }}
+	// A failed evaluation never asks for a comment; the quality call still gets logged
+	var comments atomic.Int32
+	failing := fakeProvider{ask: func(call Call) (string, error) {
+		if call.Step == StepComment {
+			comments.Add(1)
+		}
+		return "", errors.New("down")
+	}}
 	_, run, _ = RunAndLog(context.Background(), repo, failing, Request{Personality: critic()}, RunMeta{Kind: queries.AIRunTest})
-	if asked != 1 || len(run.Metadata.Calls) != 1 || run.Metadata.Calls[0].Error != "down" {
-		t.Errorf("asked %d times; calls = %+v", asked, run.Metadata.Calls)
+	if comments.Load() != 0 || len(run.Metadata.Calls) != 2 || run.Metadata.Calls[0].Error != "down" || run.Metadata.Calls[1].Step != StepQuality {
+		t.Errorf("asked for %d comments; calls = %+v", comments.Load(), run.Metadata.Calls)
+	}
+
+	// A failed quality call costs only the bonus
+	flaky := fakeProvider{ask: func(call Call) (string, error) {
+		switch call.Step {
+		case StepEvaluate:
+			return `{"prompt": "complete", "promptScore": 8, "effort": "real", "score": 6}`, nil
+		case StepQuality:
+			return "", errors.New("down")
+		}
+		return `{"comment": "Hm."}`, nil
+	}}
+	v, run, err := RunAndLog(context.Background(), repo, flaky, Request{Personality: critic()}, RunMeta{Kind: queries.AIRunTest})
+	if err != nil || run.Status != "done" || v.Score != 7 || v.Breakdown.ExtraQuality != nil || run.Metadata.Calls[1].Error != "down" {
+		t.Errorf("without a rating: err %v, status %q, score %v, breakdown %+v", err, run.Status, v.Score, v.Breakdown)
 	}
 }
 
@@ -572,11 +725,13 @@ func TestPickAIPersonality(t *testing.T) {
 	if err != nil || p.ID != "ai-sir-doodleton" {
 		t.Fatalf("everyday judge = %v, %v; want Sir Doodleton", p.ID, err)
 	}
-	if len(p.Criteria) != 3 || p.Criteria[0].Name != "skill" || p.Criteria[1].Name != "recognizability" || p.Criteria[2].Name != "composition" {
-		t.Errorf("Sir Doodleton's criteria = %+v; want skill, recognizability and composition", p.Criteria)
-	} else if !strings.Contains(p.Criteria[0].Description, "thick brush") || !strings.Contains(p.Criteria[2].Description, "background put to work") ||
-		!strings.Contains(p.Criteria[1].Description, "clever readings") {
-		t.Errorf("Sir Doodleton's skill and composition should be described for this medium: %+v", p.Criteria)
+	if len(p.Criteria) != 2 || p.Criteria[0].Name != "tiny touches" || p.Criteria[1].Name != "clean edges" {
+		t.Errorf("Sir Doodleton's criteria = %+v; want tiny touches and clean edges", p.Criteria)
+	} else if !strings.Contains(p.Criteria[0].Description, "thinner than the brush") {
+		t.Errorf("Sir Doodleton's tiny touches should be described for this medium: %+v", p.Criteria)
+	}
+	if p.ScoreFloor != 2 {
+		t.Errorf("Sir Doodleton's floor = %v; want the strictest, 2", p.ScoreFloor)
 	}
 	if !strings.HasSuffix(p.SystemPrompt, "like a critic who has suffered greatly for this.") {
 		t.Errorf("Sir Doodleton should roast in his comments:\n%s", p.SystemPrompt)
@@ -587,12 +742,12 @@ func TestPickAIPersonality(t *testing.T) {
 			t.Errorf("%s has no comment style:\n%s", slug, other.SystemPrompt)
 		}
 	}
-	if strings.Contains(p.SystemPrompt, "two things only") || !strings.Contains(p.SystemPrompt, "composition") {
-		t.Errorf("Sir Doodleton's prompt should judge on three things:\n%s", p.SystemPrompt)
+	if !strings.Contains(p.SystemPrompt, "two things only besides: tiny touches") || strings.Contains(p.SystemPrompt, "composition") {
+		t.Errorf("Sir Doodleton's prompt should judge on the prompt and his two criteria:\n%s", p.SystemPrompt)
 	}
 	pickles, err := queries.GetAIPersonality(repo, ctx, "ai-professor-pickles")
-	if err != nil || !pickles.Enabled || pickles.IsDefault || len(pickles.Criteria) != 3 {
-		t.Errorf("Professor Pickles = %+v, %v; want an enabled, non-default judge with 3 criteria", pickles, err)
+	if err != nil || !pickles.Enabled || pickles.IsDefault || len(pickles.Criteria) != 2 || pickles.ScoreFloor != 3 {
+		t.Errorf("Professor Pickles = %+v, %v; want an enabled, non-default judge with 2 criteria", pickles, err)
 	}
 	// Looked up by slug, as production gives events random ids
 	event, err := queries.GetEventBySlug(repo, ctx, "christmas-2026")
@@ -600,8 +755,8 @@ func TestPickAIPersonality(t *testing.T) {
 		t.Fatal(err)
 	}
 	p, err = queries.PickAIPersonality(repo, ctx, event.ID, "")
-	if err != nil || p.ID != "ai-santa" || len(p.Criteria) != 3 {
-		t.Fatalf("event judge = %v (%d criteria), %v; want Santa with 3", p.ID, len(p.Criteria), err)
+	if err != nil || p.ID != "ai-santa" || len(p.Criteria) != 2 || p.ScoreFloor != 5 {
+		t.Fatalf("event judge = %v (%d criteria, floor %v), %v; want Santa with 2, the kindest", p.ID, len(p.Criteria), p.ScoreFloor, err)
 	}
 
 	// A judge picked for the day beats the event's judge, on that day only
@@ -640,7 +795,7 @@ func TestReviewSavesAndShowsOnlyFinishedReviews(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	answer := `{"criteria": [{"id": "ai-santa-good-deed", "score": 10}, {"id": "ai-santa-happy-ending", "score": 9}, {"id": "ai-santa-giving", "score": 7}], "score": 1, "comment": "That doesn't look like my reindeer!"}`
+	answer := `{"prompt": "complete", "promptScore": 7, "criteria": [{"id": "ai-santa-good-deed", "score": 10}, {"id": "ai-santa-happy-ending", "score": 7}], "score": 1, "comment": "That doesn't look like my reindeer!"}`
 	if _, err := Review(ctx, repo, fakeProvider{answer: answer}, "s1", Request{Personality: p}, RunMeta{Kind: queries.AIRunRerun, UserID: "u1"}); err != nil {
 		t.Fatal(err)
 	}
@@ -653,10 +808,10 @@ func TestReviewSavesAndShowsOnlyFinishedReviews(t *testing.T) {
 		t.Fatal(err)
 	}
 	review := subs[0].AIReview
-	if review == nil || review.Status != models.AIReviewDone || *review.Score != 8.7 || review.Judge.Name != "Santa" {
-		t.Fatalf("review of s1 = %+v; want Santa's done review scoring 8.7", review)
+	if review == nil || review.Status != models.AIReviewDone || *review.Score != 8.9 || review.Judge.Name != "Santa" {
+		t.Fatalf("review of s1 = %+v; want Santa's done review scoring 8.9 (7, 10 and 7 stretched kindly)", review)
 	}
-	if len(review.Criteria) != 3 || review.Criteria[2].ImageURL != "/reactions/gift.svg" {
+	if len(review.Criteria) != 3 || review.Criteria[0].ImageURL != "/reactions/bullseye.png" || review.Criteria[2].ImageURL != "/reactions/smile.png" {
 		t.Errorf("criteria = %+v", review.Criteria)
 	}
 	if subs[1].AIReview != nil {
@@ -719,7 +874,7 @@ func TestNewSubmissionReviewOnlyWhenSwitchedOn(t *testing.T) {
 	var gotPrompt, gotJudge string
 	old := NewProvider
 	NewProvider = func(Settings) Provider {
-		return recordingProvider{answer: `{"criteria": [{"id": "ai-sir-doodleton-skill", "score": 2}, {"id": "ai-sir-doodleton-recognizability", "score": 4}, {"id": "ai-sir-doodleton-composition", "score": 3}], "score": 9, "comment": "A banana? I see a boomerang."}`, prompt: &gotPrompt, judge: &gotJudge}
+		return recordingProvider{answer: `{"prompt": "partial", "promptScore": 3, "criteria": [{"id": "ai-sir-doodleton-skill", "score": 2}, {"id": "ai-sir-doodleton-clean-edges", "score": 1}], "score": 9, "comment": "A banana? I see a boomerang."}`, prompt: &gotPrompt, judge: &gotJudge}
 	}
 	t.Cleanup(func() { NewProvider = old })
 
@@ -752,7 +907,7 @@ func TestNewSubmissionReviewOnlyWhenSwitchedOn(t *testing.T) {
 	review.Run([]byte("png"))
 	reviews, _ = queries.GetAIReviews(repo, ctx, []string{"s1"})
 	got, ok := reviews["s1"]
-	if !ok || got.Status != models.AIReviewDone || *got.Score != 3 || got.Judge.Name != "Sir Doodleton" {
+	if !ok || got.Status != models.AIReviewDone || *got.Score != 3.3 || got.Judge.Name != "Sir Doodleton" {
 		t.Fatalf("review = %+v", got)
 	}
 	if !strings.Contains(gotPrompt, `"a banana"`) || !strings.Contains(gotJudge, "Sir Doodleton") {
@@ -966,31 +1121,27 @@ func TestApplyTestRun(t *testing.T) {
 }
 
 func TestVerdictKeepsItsBreakdown(t *testing.T) {
-	answer := `{"prompt": "partial", "effort": "low", "criteria": [{"id": "nice", "score": 14}], "score": 3, "comment": "Hm."}`
+	answer := `{"prompt": "partial", "promptScore": 3, "effort": "low", "criteria": [{"id": "nice", "score": 14}], "score": 3}`
 	v, err := ParseEvaluation(answer, santa(), Swing{Kind: SwingBoost, Points: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
 	b := v.Breakdown
-	if b.GivenScore != 3 || b.FittedScore != 3 || len(b.Criteria) != 2 {
+	if b.GivenScore != 3 || b.FittedScore != 3 || len(b.Criteria) != 3 || b.ScoreFloor != 1 {
 		t.Fatalf("breakdown = %+v", b)
 	}
-	// Each criterion: given, fitted to 1..10, then -1.5 for the prompt and +1 for the swing
-	var nice, spirit models.AICriterionStep
-	for _, c := range b.Criteria {
-		if c.ID == "nice" {
-			nice = c
-		} else {
-			spirit = c
-		}
+	// Each criterion: given, fitted to 1..10 (the prompt to its band), then +1 for the swing
+	prompt, nice, spirit := b.Criteria[0], b.Criteria[1], b.Criteria[2]
+	if prompt.Given != 3 || prompt.Fitted != 4.5 || prompt.Score != 5.5 {
+		t.Errorf("prompt = %+v", prompt)
 	}
-	if nice.Given != 14 || nice.Fitted != 10 || nice.Score != 9.5 || nice.Skipped {
+	if nice.Given != 14 || nice.Fitted != 10 || nice.Score != 10 || nice.Skipped {
 		t.Errorf("nice = %+v", nice)
 	}
-	if !spirit.Skipped || spirit.Fitted != 5 || spirit.Score != 4.5 {
+	if !spirit.Skipped || spirit.Fitted != 5 || spirit.Score != 6 {
 		t.Errorf("spirit = %+v", spirit)
 	}
-	if b.BeforeEffort != 7 || v.Score != 5.3 { // 7, less a quarter for low effort
+	if b.BeforeEffort != 7.2 || v.Score != 5.4 { // 7.2, less a quarter for low effort
 		t.Errorf("before effort %v, score %v", b.BeforeEffort, v.Score)
 	}
 }
@@ -1000,7 +1151,7 @@ func TestVerdictKeepsWhatWouldImproveIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if b := v.Breakdown; b.Criteria[0].Improve != "fill the hat" || b.Criteria[1].Improve != "add snow" {
+	if b := v.Breakdown; b.Criteria[1].Improve != "fill the hat" || b.Criteria[2].Improve != "add snow" {
 		t.Errorf("criteria steps = %+v", b.Criteria)
 	}
 	v, _ = ParseEvaluation(`{"improve": " bigger cat ", "score": 6}`, critic(), Swing{})
@@ -1036,8 +1187,8 @@ func TestJudgesMoveToGPT41(t *testing.T) {
 }
 
 func TestRollSwingKeepsTheDice(t *testing.T) {
-	for range 2000 {
-		s := realRollSwing()
+	for i := range 2000 {
+		s := realRollSwing(i%2 == 0)
 		if s.Roll == nil || s.Roll.Roll < 0 || s.Roll.Roll >= 1 || len(s.Roll.Tiers) != len(SwingTiers) {
 			t.Fatalf("roll = %+v", s.Roll)
 		}
@@ -1056,8 +1207,8 @@ func TestTheGrinchJudgesChristmasSundays(t *testing.T) {
 	}
 	for _, day := range []string{"2026-11-29", "2026-12-06", "2026-12-13", "2026-12-20", "2026-12-24"} {
 		p, err := queries.PickAIPersonality(repo, ctx, event.ID, day)
-		if err != nil || p.ID != "ai-grinch" || !p.ScoresBackwards || len(p.Criteria) != 3 {
-			t.Errorf("%s: judge = %s (backwards %v, %d criteria), %v; want the Grinch, backwards, with 3", day, p.ID, p.ScoresBackwards, len(p.Criteria), err)
+		if err != nil || p.ID != "ai-grinch" || !p.ScoresBackwards || len(p.Criteria) != 2 {
+			t.Errorf("%s: judge = %s (backwards %v, %d criteria), %v; want the Grinch, backwards, with 2", day, p.ID, p.ScoresBackwards, len(p.Criteria), err)
 		}
 	}
 	for _, day := range []string{"2026-11-27", "2026-12-01", "2026-12-25"} {
@@ -1068,13 +1219,13 @@ func TestTheGrinchJudgesChristmasSundays(t *testing.T) {
 	// His criteria are what he wants, and each tells players to go against him
 	g, _ := queries.GetAIPersonality(repo, ctx, "ai-grinch")
 	names := []string{}
-	for _, c := range g.Criteria {
+	for _, c := range g.ScoredCriteria() {
 		names = append(names, c.Name)
 		if !strings.Contains(c.Description, "him") {
 			t.Errorf("%s should dare players to go against him: %s", c.Name, c.Description)
 		}
 	}
-	if strings.Join(names, ", ") != "humbug, cave art, spoiled" {
+	if strings.Join(names, ", ") != "spoiled, humbug, cave art" {
 		t.Errorf("the Grinch's criteria = %v", names)
 	}
 	// Players never hear outright that he scores backwards
@@ -1106,8 +1257,8 @@ func TestDoodlemasSplitsSantasDaysWithTheUnionElves(t *testing.T) {
 	}
 
 	elves, err := queries.GetAIPersonality(repo, ctx, "ai-union-elves")
-	if err != nil || !elves.Enabled || elves.ScoresBackwards || elves.EventID != nil || len(elves.Criteria) != 3 {
-		t.Fatalf("the Union Elves = %+v, %v; want an enabled, forwards judge of their own days, with 3 criteria", elves, err)
+	if err != nil || !elves.Enabled || elves.ScoresBackwards || elves.EventID != nil || len(elves.Criteria) != 2 {
+		t.Fatalf("the Union Elves = %+v, %v; want an enabled, forwards judge of their own days, with 2 criteria", elves, err)
 	}
 	if !strings.Contains(elves.SystemPrompt, "Your comment is") {
 		t.Errorf("the Union Elves have no comment style:\n%s", elves.SystemPrompt)
@@ -1122,7 +1273,7 @@ func TestDoodlemasSplitsSantasDaysWithTheUnionElves(t *testing.T) {
 	for _, c := range santa.Criteria {
 		names = append(names, c.Name)
 	}
-	if strings.Join(names, ", ") != "good deed, happy ending, gift of giving" {
+	if strings.Join(names, ", ") != "good deed, happy ending" {
 		t.Errorf("Santa's criteria = %v", names)
 	}
 }
@@ -1167,34 +1318,34 @@ func TestABackwardsJudgeIsAskedForFaults(t *testing.T) {
 }
 
 func TestABackwardsJudgeScoresFaultsAsGiven(t *testing.T) {
-	// Scores aren't flipped, and missing the prompt adds nothing: it's a fault he rates himself
-	v, err := ParseEvaluation(`{"prompt": "missed", "criteria": [{"id": "humbug", "score": 7}, {"id": "mess", "score": 8.5}], "score": 1}`, grinch(), Swing{})
+	// Scores aren't flipped, but the prompt is: missing it is a fault he loves
+	v, err := ParseEvaluation(`{"prompt": "missed", "promptScore": 2, "criteria": [{"id": "humbug", "score": 7}, {"id": "mess", "score": 8.5}], "score": 1}`, grinch(), Swing{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !v.Backwards || v.PromptBonus != 0 || v.Criteria[0].Score != 7 || v.Criteria[1].Score != 8.5 || v.Score != 7.8 {
-		t.Errorf("faults: criteria %+v, score %v, prompt bonus %v; want 7, 8.5 and 7.8 with no bonus", v.Criteria, v.Score, v.PromptBonus)
+	if !v.Backwards || v.Criteria[0].Name != "spoiled" || v.Criteria[0].Score != 8 || v.Criteria[1].Score != 7 || v.Criteria[2].Score != 8.5 || v.Score != 7.8 {
+		t.Errorf("faults: criteria %+v, score %v; want spoiled 8, then 7 and 8.5, averaging 7.8", v.Criteria, v.Score)
 	}
 
 	// A flawless doodle can get a real 0; other judges never go under 1 on their own
-	v, _ = ParseEvaluation(`{"prompt": "nailed", "criteria": [{"id": "humbug", "score": 0}, {"id": "mess", "score": -1}], "score": 0}`, grinch(), Swing{})
-	if v.Score != 0 || v.Criteria[0].Score != 0 || v.Criteria[1].Score != 0 {
+	v, _ = ParseEvaluation(`{"prompt": "nailed", "promptScore": 10, "criteria": [{"id": "humbug", "score": 0}, {"id": "mess", "score": -1}], "score": 0}`, grinch(), Swing{})
+	if v.Score != 0 || v.Criteria[0].Score != 0 || v.Criteria[1].Score != 0 || v.Criteria[2].Score != 0 {
 		t.Errorf("flawless: criteria %+v, score %v; want all 0", v.Criteria, v.Score)
 	}
-	if v, _ = ParseEvaluation(`{"prompt": "complete", "criteria": [{"id": "nice", "score": 0}, {"id": "spirit", "score": 0}], "score": 0}`, santa(), Swing{}); v.Score != 1 {
-		t.Errorf("Santa's lowest = %v; want 1", v.Score)
+	if v, _ = ParseEvaluation(`{"prompt": "missed", "promptScore": 0, "criteria": [{"id": "nice", "score": 0}, {"id": "spirit", "score": 0}], "score": 0}`, santa(), Swing{}); v.Score != 1 {
+		t.Errorf("the lowest = %v; want 1", v.Score)
 	}
 
 	// A hated doodle can be pushed to 0 too
-	v, _ = ParseEvaluation(`{"criteria": [{"id": "humbug", "score": 1}, {"id": "mess", "score": 1.5}], "score": 1}`, grinch(), Swing{Kind: SwingBoost, Points: -2})
+	v, _ = ParseEvaluation(`{"prompt": "nailed", "promptScore": 9, "criteria": [{"id": "humbug", "score": 1}, {"id": "mess", "score": 1.5}], "score": 1}`, grinch(), Swing{Kind: SwingBoost, Points: -2})
 	if v.Score != 0 {
 		t.Errorf("hated: score %v; want 0", v.Score)
 	}
 
 	// A lazy, off-prompt scribble is what he loves: no effort penalty, it keeps his top marks
-	v, _ = ParseEvaluation(`{"effort": "none", "prompt": "missed", "criteria": [{"id": "humbug", "score": 9.5}, {"id": "mess", "score": 10}], "score": 10}`, grinch(), Swing{})
-	if v.Score != 9.8 || v.EffortPenalty != 0 {
-		t.Errorf("blank canvas: score %v, effort penalty %v; want 9.8 and none", v.Score, v.EffortPenalty)
+	v, _ = ParseEvaluation(`{"effort": "none", "prompt": "missed", "promptScore": 1, "criteria": [{"id": "humbug", "score": 9.5}, {"id": "mess", "score": 10}], "score": 10}`, grinch(), Swing{})
+	if v.Score != 9.5 || v.EffortPenalty != 0 {
+		t.Errorf("blank canvas: score %v, effort penalty %v; want 9.5 (9, 9.5 and 10) and none", v.Score, v.EffortPenalty)
 	}
 	// He takes it as joining his plot to ruin Doodlemas, and praises them for it
 	if msg := CommentMessage("a cat", v); !strings.Contains(msg, "praising them for joining your plot") {
@@ -1227,7 +1378,7 @@ func TestAGrinchZeroIsARealZero(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	answer := `{"prompt": "nailed", "criteria": [{"id": "ai-grinch-humbug", "score": 0}, {"id": "ai-grinch-cave-art", "score": 0}, {"id": "ai-grinch-spoiled", "score": 0}], "score": 0, "comment": "Bah."}`
+	answer := `{"prompt": "nailed", "promptScore": 10, "criteria": [{"id": "ai-grinch-humbug", "score": 0}, {"id": "ai-grinch-cave-art", "score": 0}], "score": 0, "comment": "Bah."}`
 	if _, err := Review(ctx, repo, fakeProvider{answer: answer}, "s1", Request{Personality: g}, RunMeta{Kind: queries.AIRunRerun, UserID: "u1"}); err != nil {
 		t.Fatal(err)
 	}

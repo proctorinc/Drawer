@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   AICriterionScore,
+  AIPromptPart,
   AIReview,
   Achievement,
   CustomAvatar,
@@ -8,6 +9,7 @@ import type {
   User,
 } from '@/api/Api';
 import type { Level, Quest } from '@/api/trophies';
+import type { AIExtra } from '@/ai/extraQuality';
 import type { Pencil } from '@/drawing/pencils';
 import type { Announcement } from '@/announcements/api';
 import { queryKeys } from '@/api/Api';
@@ -406,6 +408,9 @@ export interface AIPersonality {
   enabled: boolean;
   /** Criteria measure faults (0 to 10), so the better the doodle, the lower the score */
   scoresBackwards: boolean;
+  /** How kind the judge is: the lowest score a real attempt gets, 1 (fair) up to 6 */
+  scoreFloor: number;
+  /** Its own criteria; every judge also scores the prompt */
   criteria: Array<AICriterion>;
   createdAt?: string;
 }
@@ -429,16 +434,20 @@ export interface AIVerdict {
   effortPenalty: number;
   /** How well it follows the day's prompt */
   prompt: 'nailed' | 'complete' | 'partial' | 'missed';
+  /** Each part of the prompt, what it takes to show it, and whether the doodle did */
+  promptParts: Array<AIPromptPart>;
   /** The parts of the prompt the judge found missing, or '' */
   promptMissing: string;
-  /** Added to every criterion (or the score) for following the prompt, already applied */
-  promptBonus: number;
+  /** The extra quality it pulled off, and the judge's 0..10 rating of it (a bonus on the score) */
+  extras: Array<AIExtra>;
+  extraQuality: number;
   /** The rare swing added to every score because the judge loved or hated it */
   swing: AISwing;
 }
 
 /** A random swing, rolled in code before the judge sees the doodle. The judge is only told
- * it loves or hates it; points are added to every score (negative when hated) */
+ * it loves it (or, scoring backwards, hates it); points are added to every score, always in
+ * the artist's favor (negative for a judge that scores backwards) */
 export interface AISwing {
   /** '' for no swing (most reviews), 'boost', or the much rarer 'super' */
   kind: '' | 'boost' | 'super';
@@ -461,14 +470,16 @@ export interface AISwingRoll {
   }>;
   /** Only for a swing: 0..1, where in the tier's range the points landed */
   size: number;
-  /** Only for a swing: the coin flip, hated (points off) or loved */
+  /** Only for a swing: hated (points off), for a judge that scores backwards, or loved.
+   * Older runs flipped a coin for it */
   hates: boolean;
 }
 
-/** One request to the model in a judge run, exactly as sent and answered. Runs make two:
- * 'evaluate' reads and scores the doodle, then 'comment' writes the comment in character */
+/** One request to the model in a judge run, exactly as sent and answered. Runs make three:
+ * 'evaluate' reads and scores the doodle while 'quality' rates its craft without the prompt,
+ * then 'comment' writes the comment in character */
 export interface AICall {
-  step: 'evaluate' | 'comment';
+  step: 'evaluate' | 'quality' | 'comment';
   system: string;
   /** The user message sent with it */
   message: string;
@@ -501,15 +512,23 @@ export interface AIScoreBreakdown {
     given: number;
     /** The judge left it out, so it got half marks */
     skipped?: boolean;
-    /** Rounded to one decimal and kept to 1..10 */
+    /** Rounded to one decimal and kept to 1..10 (the prompt, to its band) */
     fitted: number;
-    /** After the prompt bonus and swing */
+    /** Stretched up by the judge's kindness; unset on older runs */
+    curved?: number;
+    /** After the kindness (or, on older runs, the prompt bonus) and swing */
     score: number;
     /** What the judge said would have raised it */
     improve?: string;
   }>;
-  /** The overall score after the prompt bonus and swing, before any effort penalty */
+  /** The overall score (the criteria's average, plus extraBonus) before any effort penalty */
   beforeEffort: number;
+  /** The judge's 0..10 rating of the extra quality, and what it added to the overall score
+   * (already in beforeEffort); runs from before it was rated have neither */
+  extraQuality?: number;
+  extraBonus?: number;
+  /** The judge's kindness as applied (1 for none); unset on older runs */
+  scoreFloor?: number;
   /** What the judge said would have raised the overall score (judges without criteria only) */
   improve?: string;
 }
@@ -526,8 +545,12 @@ export interface AIRunMetadata {
   effortPenalty?: number;
   prompt?: 'nailed' | 'complete' | 'partial' | 'missed';
   promptMissing?: string;
-  /** Added to every score */
+  /** Only runs from before the prompt had its own score: added to every score */
   promptBonus?: number;
+  /** Each part of the prompt and whether the doodle showed it; none on older runs */
+  promptParts?: Array<AIPromptPart>;
+  /** The extra quality it pulled off, worth a hidden bonus; none on older runs */
+  extras?: Array<AIExtra>;
   swing?: 'boost' | 'super';
   /** Added to every score; negative when the judge hated it */
   swingPoints?: number;

@@ -238,6 +238,18 @@ export interface AIJudge {
   scoresBackwards?: boolean;
 }
 
+/**
+ * One part of the day's prompt (a thing, action, quality or setting it names),
+ * what a doodle needs to get it across, and whether this one did
+ */
+export interface AIPromptPart {
+  part: string;
+  lookingFor: string;
+  /** What in the drawing shows it, or '' */
+  found: string;
+  shown: boolean;
+}
+
 /** One thing a judge scored separately, as it was when it judged */
 export interface AICriterionScore {
   id: string;
@@ -540,18 +552,6 @@ export function useGetRedos() {
   });
 }
 
-export function useStartDailyDrawing() {
-  return useMutation({
-    mutationFn: apiClient.startDailyDrawing,
-  });
-}
-
-// Mutations
-export function useSubmitDailyPrompt() {
-  return useMutation({
-    mutationFn: apiClient.submitDailyPrompt,
-  });
-}
 /**
  * Wipes your drawing of a reset's day for good, so you can draw it again.
  * Resolves once everything that showed the drawing has been refreshed.
@@ -565,6 +565,18 @@ export function useResetRedoDay() {
   });
 }
 
+export function useStartDailyDrawing() {
+  return useMutation({
+    mutationFn: apiClient.startDailyDrawing,
+  });
+}
+
+// Mutations
+export function useSubmitDailyPrompt() {
+  return useMutation({
+    mutationFn: apiClient.submitDailyPrompt,
+  });
+}
 
 export function useUploadCustomAvatar() {
   return useMutation({

@@ -87,7 +87,7 @@ func TestTodaysJudge(t *testing.T) {
 	dbtest.Exec(t, repo, `INSERT INTO ai_settings (key, value) VALUES ('openai_api_key', 'sk-test')`)
 
 	code, body := get("2026-06-01")
-	if code != http.StatusOK || !strings.Contains(body, `"name":"Sir Doodleton"`) || !strings.Contains(body, `"recognizability"`) {
+	if code != http.StatusOK || !strings.Contains(body, `"name":"Sir Doodleton"`) || !strings.Contains(body, `"name":"the prompt"`) || !strings.Contains(body, `"tiny touches"`) {
 		t.Errorf("everyday judge = %d %s", code, body)
 	}
 	if strings.Contains(body, "systemPrompt") || strings.Contains(body, "harsh") {

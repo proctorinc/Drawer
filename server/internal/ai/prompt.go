@@ -27,10 +27,9 @@ const maxCommentChars = 240
 // character's voice never sways the reading or the scores, and the comment always
 // agrees with the final score, swing and all.
 
-// evaluateRules are the first call's rules, the same for every judge.
-const evaluateRules = `You score doodles in a daily drawing game between friends. Everyone draws the same prompt each day. A separate writer turns your notes into the judge's comment, so be accurate and fair, not funny.
-
-How doodles are made (for scoring only):
+// doodleCraft is how doodles are made and what skill looks like in them, for the evaluation
+// and the quality call alike.
+const doodleCraft = `How doodles are made (for scoring only):
 - Doodles are drawn with a finger on a small square phone canvas. There is one round brush, and it's thick: about a twentieth of the canvas wide, the same size for every stroke. There's also an eraser and undo, but no fill, shapes, line widths or text tool.
 - Each day everyone gets the same 3 brush colors plus a fixed background color, all picked at random, so they often don't suit the prompt. Never mark a doodle down for its colors; give credit for clever use of them.
 - A great doodle reads clearly at a glance and gets the most out of very little.
@@ -40,7 +39,12 @@ Craft in this medium (how well it's drawn, for any score about skill, quality or
 - Also skillful: solid, evenly filled shapes with clean, deliberate edges; silhouettes that read clearly; believable proportions; parts that overlap to show depth.
 - Less skillful: everything left at the brush's width (stick figures, single-stroke limbs, scribbled lines), unfilled wobbly outlines, blobby features, shapes that smear into each other.
 - Roughly: 1-3 a few brush-width strokes or scribbles; 4-5 simple recognizable shapes, mostly single strokes, wobbly edges, blob features; 6-7 clean filled shapes with deliberate edges and some features finer than the brush; 8-9 crisp detail well finer than the brush through layering or erasing, clean silhouettes, shading or depth; 10 astonishing for a thick brush on a phone.
-- Judge the drawing as drawn in this medium, never against fine art or what's easy with other tools.
+- Judge the drawing as drawn in this medium, never against fine art or what's easy with other tools.`
+
+// evaluateRules are the first call's rules, the same for every judge.
+const evaluateRules = `You score doodles in a daily drawing game between friends. Everyone draws the same prompt each day. A separate writer turns your notes into the judge's comment, so be accurate and fair, not funny.
+
+` + doodleCraft + `
 
 Composition (for any score about how the canvas is arranged):
 - A clear focal subject, sized to use the canvas rather than lost in a corner or awkwardly cropped.
@@ -50,20 +54,26 @@ Composition (for any score about how the canvas is arranged):
 
 Words in the drawing (for every score):
 - A good doodle explains itself through what's drawn. Words written with the brush to say what something is or what's happening (a label on an object, a sign that spells out the prompt, a caption, a speech bubble that carries the joke) usually mean the drawing couldn't get it across on its own. Never favor a doodle for them: score it as if it had to get its idea across without them, and prefer one that does.
-- A part of the prompt that only a written word conveys still counts as shown, so don't list it as missing, but a doodle that leans on words is never "nailed".
+- A part of the prompt that only a written word conveys still counts as shown, but a doodle that leans on words is never "nailed".
 - Don't confuse this with a tasteful word or two that add to the drawing rather than explain it, especially sound effects (BONK, SPLASH, zzz, achoo). Those are fine and can be a nice touch.
 
 Work through the drawing in this order:
 1. "seen": describe plainly what is drawn, every element and how they're arranged, before thinking about the prompt. Score how recognizable it is to match.
 2. "idea": work out what the artist was going for. Ask why each element is there: what it's doing, what it stands for, what story the elements tell together, any wordplay. Artists often show a prompt indirectly: a cause or an effect instead of the action itself, a symbol, a moment just before or after, a setting that implies it, a visual pun, or an unexpected but fair reading of the words. Your first picture of what the prompt "should" look like is only one option, so don't hold the drawing to it. Give the artist the benefit of the doubt: when an element plausibly stands for part of the prompt, take it that it does. Ground every reading in something actually drawn: name the element and the part of the prompt it conveys. Never invent things that aren't there.
-3. "missing": list the parts of today's prompt (each thing, character, action, quality or setting it names) that nothing in the drawing plausibly conveys, directly or indirectly, separated by commas. Leave it empty ("") when every part comes across. An action, state or quality (running, late, angry, haunted) counts as shown when something in the drawing clearly implies it, such as its cause, its effect or a familiar symbol for it, even if the action itself isn't drawn. The same goes for a setting, occasion or time (at school, the first day back, a birthday, winter): it counts when a telltale sign stands for it, like a backpack for going back to school or a candle on a cake for a birthday, even if the place or event itself isn't drawn. Never list a part as missing just because it isn't depicted literally, and never list details that simply aren't drawn (a building, other people, a label) when what is drawn already conveys that part. A thing or character the prompt names still has to be recognizably there. "missing" and "prompt" must agree: if every part comes across, "missing" is empty.
-4. "prompt": how well the doodle answers the prompt. "nailed" when every part comes across and is done really well, or through a clever reading that works; "complete" when every part comes across; "partial" when some part is missing; "missed" when most of it is missing. A part shown differently than you expected is not missing: only a part nothing in the drawing points to is.
-5. "effort": how much effort went in. Answer "low" or "none" only when it's obvious the artist barely tried: a blank canvas, a single stray line, or a few careless scribbles. A simple, rough, clumsy, badly drawn or labelled doodle is still a real attempt, so answer "real". When in doubt, answer "real".
-6. The scores (below). A clever idea that comes across is worth more than a literal one. Alongside each score, say in "improve" the one or two most concrete changes that would have raised it the most, pointing at a specific part of this drawing (e.g. "carve thin eyelids by erasing back instead of brush-width dots", "make the sloth bigger so it fills the canvas"). Never generic advice, and don't just repeat the guidance above. If nothing would, say why it earned the score.
-7. "notable": for the comment writer, two to four specific, concrete things in this drawing worth joking about (a wobbly leg, a suspicious blob, a face that's off, how tiny or huge something is, an odd color, something lurking in a corner, a clever touch), separated by semicolons. Only things that are really drawn.
-8. "tips": the artist reads these to draw better next time, so write them for the artist, not the comment writer. Talk to them as "you", in plain everyday words a 10-year-old would follow, with no art jargon. Each tip is one short sentence, at most 15 words, that says what to do and points at something in this drawing (e.g. "Make the dog bigger so it fills the square.", "Erase a thin gap between the legs so they don't blur together."). Only suggest what one thick brush, an eraser and undo can do, and never suggest other colors. No two tips may be about the same thing, across both lists. Never mention scores, numbers or these rules.
-- "judge": one or two tips for doing better on what you scored above, the scores with the most room to grow first. You can name what's scored, in plain words.
-- "general": one or two tips about drawing well (how it's drawn, how the canvas is used) and showing the prompt. When "missing" lists anything, the first tip says how to show it.
+3. "parts": break today's prompt into its parts (each thing, character, action, quality or setting it names), in the prompt's order, and go through them one by one. The artist reads these, so write "lookingFor" and "found" for them, in plain everyday words.
+- "part": the part, in the prompt's own words (e.g. "reindeer", "stuck", "in a chimney").
+- "lookingFor": what a doodle needs to get this part across, in a few words, with an idea or two of how. It's shown after the words "looking for", so start in lowercase (e.g. "a sign it can't get out, like kicking legs or a wedged body").
+- "found": what in this drawing gets it across, naming the element. It's shown after the words "you drew", so start in lowercase (e.g. "the hooves poking out of the chimney top"). "" when nothing does.
+- "shown": whether something in the drawing plausibly conveys it, directly or indirectly.
+An action, state or quality (running, late, angry, haunted) counts as shown when something in the drawing clearly implies it, such as its cause, its effect or a familiar symbol for it, even if the action itself isn't drawn. The same goes for a setting, occasion or time (at school, the first day back, a birthday, winter): it counts when a telltale sign stands for it, like a backpack for going back to school or a candle on a cake for a birthday, even if the place or event itself isn't drawn. Never mark a part as not shown just because it isn't depicted literally, or because details that simply aren't drawn (a building, other people, a label) are left out when what is drawn already conveys that part. A thing or character the prompt names still has to be recognizably there. A part shown differently than you expected is still shown: only a part nothing in the drawing points to isn't.
+4. "prompt": how well the doodle answers the prompt. "nailed" when every part comes across and is done really well, or through a clever reading that works; "complete" when every part comes across; "partial" when some part isn't shown; "missed" when most of it isn't. It must agree with "parts".
+5. "promptScore": how well the prompt comes across, from 1 to 10, to one decimal place. This is only about whether the idea of the prompt gets across, not how well it's drawn: a rough doodle that gets every part across earns 7 or more. Be generous to a real attempt that gets some of it across. Roughly: 9-10 every part comes across clearly, or through a clever reading that works; 7-8 every part comes across; 5-6 most of it comes across but a part is missing or hard to make out; 3-4 only a little of it comes across; 1-2 nothing to do with the prompt. It always runs this way round, whatever the scores below do.
+6. "effort": how much effort went in. Answer "low" or "none" only when it's obvious the artist barely tried: a blank canvas, a single stray line, or a few careless scribbles. A simple, rough, clumsy, badly drawn or labelled doodle is still a real attempt, so answer "real". When in doubt, answer "real".
+7. The scores (below). They are about everything but how well it shows the prompt, which "promptScore" already covers: score them as you would if you didn't know the prompt, so getting it right or wrong never raises or lowers them. Every one applies to every prompt, even one that doesn't call for it: the artist can always work it in, so score what's actually there and never skip one as not applying. A clever idea that comes across is worth more than a literal one. Alongside each score, say in "improve" the one or two most concrete changes that would have raised it the most, pointing at a specific part of this drawing (e.g. "carve thin eyelids by erasing back instead of brush-width dots", "make the sloth bigger so it fills the canvas"). Never generic advice, and don't just repeat the guidance above. If nothing would, say why it earned the score.
+8. "notable": for the comment writer, two to four specific, concrete things in this drawing worth joking about (a wobbly leg, a suspicious blob, a face that's off, how tiny or huge something is, an odd color, something lurking in a corner, a clever touch), separated by semicolons. Only things that are really drawn.
+9. "tips": the artist reads these to draw better next time, so write them for the artist, not the comment writer. Talk to them as "you", in plain everyday words a 10-year-old would follow, with no art jargon. Each tip is one short sentence, at most 15 words, that says what to do and points at something in this drawing (e.g. "Make the dog bigger so it fills the square.", "Erase a thin gap between the legs so they don't blur together."). Only suggest what one thick brush, an eraser and undo can do, and never suggest other colors. No two tips may be about the same thing, across both lists. Never mention scores, numbers or these rules.
+- "judge": one or two tips for doing better on the scores in step 7, the ones with the most room to grow first. Never about showing the prompt: that goes in "general". You can name what's scored, in plain words.
+- "general": one or two tips about drawing well (how it's drawn, how the canvas is used) and showing the prompt. When a part isn't shown, the first tip says how to show it.
 - A part that's already great earns a tip to keep doing it, not invented problems.
 
 If the image is blank or has nothing to do with the prompt, say so and score it low.
@@ -98,33 +108,69 @@ const (
 	PromptMissed   = "missed"   // Most of the prompt is missing
 )
 
-// promptBonuses are added to every score the judge gives (each criterion, or the overall score
-// without criteria) for how well the doodle follows the prompt. Missing part of the prompt costs
-// far more than nailing it earns, so a lovely drawing of half the prompt can't outscore a
-// complete one.
-var promptBonuses = map[string]float64{PromptNailed: 0.5, PromptComplete: 0, PromptPartial: -1.5, PromptMissed: -3}
+// ExtraQuality is the checklist of ways a doodle goes above and beyond, from the craft the game
+// teaches. A call of its own (RateQuality) rates how much of it a doodle pulls off from 0 to
+// 10, without the prompt or the judge, so neither sways it; a real attempt's rating adds a
+// bonus to the overall score (ExtraBonus). It never shows as a score of its own, so nobody
+// loses anything for skipping it, but the most careful artists get more.
+var ExtraQuality = []struct{ ID, Name, Description string }{
+	{"shading", "shading", "A shadow cast on the ground, a darker side painted on a shape, or a highlight or shine, in another color, so things look rounded, lit or set in space."},
+	{"fills_canvas", "fills the canvas", "The drawing reaches close to every edge: the subjects are drawn big and the background is painted or put to work, with hardly any plain leftover background."},
+	{"solid_fills", "solid fills", "Every shape is filled solid and evenly, edge to edge, with no gaps, streaks or background showing through. Shapes drawn as outlines, with the background showing inside, don't count."},
+	{"layered_lines", "layered lines", "Thin lines, outlines or rims made by painting one color over the edge of another and leaving a crisp sliver."},
+	{"eraser_carving", "eraser carving", "Thin lines, gaps, shine or highlights erased back to the background."},
+	{"fine_details", "fine details", "Several small, crisp features finer than the pencil, like pupils inside eyes, fingers, whiskers, teeth or texture. Plain dot eyes, buttons or a dot nose don't count: everyone draws those."},
+	{"action_lines", "action lines", "Marks drawn on purpose to show movement or impact (speed streaks, motion lines, puffs, a bonk), where something is moving."},
+	{"full_scene", "a full scene", "A setting built from several supporting elements beyond the main subjects (ground, sky details, props) that shows where and what's happening."},
+}
 
-// A rare swing: now and then a judge just loves or hates a doodle, and every score moves by
-// some points, up or down. The code rolls it and applies it; the judge is only told how it
-// feels, so its comment matches. It's what makes the very top and bottom scores possible.
-// The tier and points are kept in the AI log.
+// An extra quality rating (0 to 10) up to ExtraFreePoints is the basics everyone does (outlines,
+// stick figures, flat shapes), worth no bonus. From there the bonus climbs evenly to
+// MaxExtraBonus at a 10.
+const (
+	ExtraFreePoints = 3
+	MaxExtraBonus   = 2
+)
+
+// ExtraBonus is what an extra quality rating adds to the overall score: nothing up to
+// ExtraFreePoints, then evenly up to MaxExtraBonus, so 4 adds 0.3, 6 adds 0.9, 8 adds 1.4
+// and 10 adds 2.
+func ExtraBonus(quality float64) float64 {
+	return roundScore(max(quality-ExtraFreePoints, 0) * MaxExtraBonus / (models.AIScoreMax - ExtraFreePoints))
+}
+
+// promptBands keep the prompt score in line with how well the evaluation says the doodle
+// follows the prompt. Missing part of it still lands a fair score: it's one score of three.
+var promptBands = map[string]struct{ Min, Max float64 }{
+	PromptNailed:   {8.5, 10},
+	PromptComplete: {7, 9.5},
+	PromptPartial:  {4.5, 8},
+	PromptMissed:   {1, 5},
+}
+
+// A rare swing: now and then a judge just loves a doodle, and every score goes up by some
+// points. It only ever helps the artist: a judge that scores backwards hates the doodle
+// instead, which takes points off its faults. The code rolls it and applies it; the judge is
+// only told how it feels, so its comment matches. It's what makes the very top scores
+// possible. The tier and points are kept in the AI log.
 const (
 	SwingNone  = ""      // Most reviews
-	SwingBoost = "boost" // Loves or hates it
-	SwingSuper = "super" // Utterly obsessed with it, or deeply offended by it
+	SwingBoost = "boost" // Loves it (or, backwards, hates it)
+	SwingSuper = "super" // Utterly obsessed with it (or, backwards, deeply offended by it)
 )
 
 // SwingTier is how often a kind of swing happens and how many points it moves every score.
 type SwingTier = models.AISwingTier
 
-// SwingTiers, rarest first. A review gets at most one.
+// SwingTiers, rarest first. A review gets at most one: a super swing 1 time in 100, a boost
+// 5 times in 100, so some swing 6 times in 100.
 var SwingTiers = []SwingTier{
 	{Kind: SwingSuper, Chance: 0.01, Min: 3, Max: 4}, // 1 in 100
 	{Kind: SwingBoost, Chance: 0.05, Min: 1, Max: 2}, // 1 in 20
 }
 
 // Swing is the swing a review got: its kind and the points added to every score (negative
-// when the judge hates it). The zero Swing is no swing.
+// for a judge that scores backwards, so it still helps). The zero Swing is no swing.
 type Swing struct {
 	Kind   string  `json:"kind"`
 	Points float64 `json:"points"`
@@ -132,8 +178,9 @@ type Swing struct {
 	Roll *models.AISwingRoll `json:"roll"`
 }
 
-// rollSwing picks this review's swing, usually none. Tests swap it out.
-var rollSwing = func() Swing {
+// rollSwing picks this review's swing, usually none, for a judge that scores backwards or not.
+// Tests swap it out.
+var rollSwing = func(backwards bool) Swing {
 	roll := &models.AISwingRoll{Roll: rand.Float64(), Tiers: slices.Clone(SwingTiers)}
 	r := roll.Roll
 	for _, tier := range SwingTiers {
@@ -142,10 +189,10 @@ var rollSwing = func() Swing {
 			continue
 		}
 		roll.Size = rand.Float64()
-		roll.Hates = rand.IntN(2) == 0
 		points := roundScore(tier.Min + roll.Size*(tier.Max-tier.Min))
-		if roll.Hates {
-			points = -points
+		if backwards {
+			// Fewer faults, a better score for the artist
+			roll.Hates, points = true, -points
 		}
 		return Swing{Kind: tier.Kind, Points: points, Roll: roll}
 	}
@@ -173,12 +220,16 @@ type Request struct {
 	// The doodle's day (YYYY-MM-DD), so the judge can mark a special one like Christmas Eve;
 	// "" when there's no real day (a testing-ground drawing)
 	Day string
+	// Its extra quality when already rated (RunTests rates it once for every judge); nil to
+	// rate it in Run
+	Quality *Quality
 }
 
 // Verdict is a judge's review, checked and clamped to the 1..10 scale.
 type Verdict struct {
-	// Out of models.AIScoreMax, to one decimal: with criteria, their average
-	Score    float64
+	// Out of models.AIScoreMax, to one decimal: the average of the criteria
+	Score float64
+	// Every score, as in models.AIPersonality.ScoredCriteria: the prompt first
 	Criteria []models.AICriterionScore
 	Comment  string
 	// What the judge thought the drawing showed, before reading it as the prompt
@@ -193,10 +244,14 @@ type Verdict struct {
 	EffortPenalty float64
 	// How well it follows the prompt (PromptNailed, PromptComplete, PromptPartial or PromptMissed)
 	Prompt string
+	// Each part of the prompt, what it takes to show it, and whether this doodle did
+	PromptParts []models.AIPromptPart
 	// The parts of the prompt the judge found missing, or ""
 	PromptMissing string
-	// Added to every score for how well it follows the prompt, already applied
-	PromptBonus float64
+	// The extra quality it pulled off (ExtraQuality), and the judge's 0..10 rating of it,
+	// worth a bonus on Score (Breakdown.ExtraBonus)
+	Extras       []models.AIExtra
+	ExtraQuality float64
 	// The swing added to every score because the judge loved or hated it, already applied
 	Swing Swing
 	// The judge scores backwards: its criteria measure faults, so the lower, the better the
@@ -227,7 +282,7 @@ func EvaluateSystemPrompt(p models.AIPersonality) string {
 		return b.String()
 	}
 	if len(p.Criteria) == 0 {
-		fmt.Fprintf(&b, "Give the doodle one overall score from 1 (dreadful) to %d (masterpiece), to one decimal place (e.g. 6.5). Use the whole range.\n", models.AIScoreMax)
+		fmt.Fprintf(&b, "Give the doodle one overall score from 1 (dreadful) to %d (masterpiece), to one decimal place (e.g. 6.5), for everything but the prompt. Use the whole range.\n", models.AIScoreMax)
 	} else {
 		fmt.Fprintf(&b, "Score the doodle on each of these, by id, each from 1 (dreadful) to %d (masterpiece), to one decimal place (e.g. 6.5). Use the whole range.\n", models.AIScoreMax)
 		for _, c := range p.Criteria {
@@ -242,11 +297,11 @@ func EvaluateSystemPrompt(p models.AIPersonality) string {
 // writeFaultScoring asks a judge that scores backwards for its faults, from 0 (none at all) to
 // 10. A great doodle scores near 0 on every one; a 0 overall takes a flawless one.
 func writeFaultScoring(b *strings.Builder, p models.AIPersonality) {
-	fmt.Fprintf(b, "This judge scores faults, so every score runs the other way: from 0 (none of it at all) to %d (nothing but), to one decimal place (e.g. 3.5). A crisp, skillful, festive doodle that nails the prompt scores low on every one; a careless, gloomy scribble that misses the prompt scores high. The rough guides above run the other way here: a few scribbled brush-width strokes are a mess of 8 to %d, crisp detail carved finer than the brush is a mess of 0 to 2. A blank or unrelated image scores high, not low.\n", models.AIScoreMax, models.AIScoreMax)
+	fmt.Fprintf(b, "This judge scores faults, so every score runs the other way: from 0 (none of it at all) to %d (nothing but), to one decimal place (e.g. 3.5). A crisp, skillful, festive doodle scores low on every one; a careless, gloomy scribble scores high. The rough guides above run the other way here: a few scribbled brush-width strokes are a mess of 8 to %d, crisp detail carved finer than the brush is a mess of 0 to 2. A blank or unrelated image scores high, not low.\n", models.AIScoreMax, models.AIScoreMax)
 	if len(p.Criteria) == 0 {
 		fmt.Fprintf(b, "Give one overall score for how much is wrong with it, from 0 to %d.\n", models.AIScoreMax)
 	} else {
-		b.WriteString("Score each of these faults, by id:\n")
+		b.WriteString("Score each of these faults, by id (\"promptScore\" is not one of them: it still runs the usual way):\n")
 		for _, c := range p.Criteria {
 			fmt.Fprintf(b, "- %s: %q. %s\n", c.ID, c.Name, strings.TrimSpace(c.Description))
 		}
@@ -321,6 +376,9 @@ func CommentMessage(prompt string, v Verdict) string {
 			parts[i] = fmt.Sprintf("%s %s", c.Name, formatScore(c.Score))
 		}
 		fmt.Fprintf(&b, " (%s)", strings.Join(parts, ", "))
+	}
+	if len(v.Extras) > 0 {
+		fmt.Fprintf(&b, "\nExtra craft they pulled off: %s", extrasText(v.Extras))
 	}
 	fmt.Fprintf(&b, "\nWorth joking about: %s\n\nWrite your comment.", orNothing(v.Notable))
 	if v.Backwards {
@@ -417,13 +475,27 @@ func pledgeTwist(score float64, pledge *bool) string {
 	}
 }
 
+// extrasText names each item of extra quality and where it is, for the comment call.
+func extrasText(extras []models.AIExtra) string {
+	parts := make([]string, len(extras))
+	for i, extra := range extras {
+		for _, item := range ExtraQuality {
+			if item.ID == extra.ID {
+				parts[i] = fmt.Sprintf("%s (%s)", item.Name, extra.Where)
+			}
+		}
+	}
+	return strings.Join(parts, "; ")
+}
+
 // formatScore writes a score without a trailing ".0".
 func formatScore(score float64) string {
 	return strconv.FormatFloat(score, 'f', -1, 64)
 }
 
 // swingFeeling tells the judge how it feels about a doodle that got a swing. It never says
-// anything about scores: the code applies those.
+// anything about scores: the code applies those. Only a judge that scores backwards hates a
+// doodle, which is good news for the artist.
 func swingFeeling(swing Swing) string {
 	loves := swing.Points > 0
 	switch {
@@ -442,13 +514,19 @@ func swingFeeling(swing Swing) string {
 // EvaluateSchema is the JSON schema the first call must answer with (OpenAI structured
 // outputs, strict mode: every property required, no extras). The model answers in the order
 // the properties are listed, so it says what it sees and what the artist meant before it
-// decides what's missing, and decides that before scoring.
+// goes through the prompt's parts, and does that before scoring.
 func EvaluateSchema(p models.AIPersonality) map[string]any {
 	properties := orderedObject{
 		{"seen", map[string]any{"type": "string"}},
 		{"idea", map[string]any{"type": "string"}},
-		{"missing", map[string]any{"type": "string"}},
+		{"parts", map[string]any{"type": "array", "items": strictObject(orderedObject{
+			{"part", map[string]any{"type": "string"}},
+			{"lookingFor", map[string]any{"type": "string"}},
+			{"found", map[string]any{"type": "string"}},
+			{"shown", map[string]any{"type": "boolean"}},
+		})}},
 		{"prompt", map[string]any{"type": "string", "enum": []string{PromptNailed, PromptComplete, PromptPartial, PromptMissed}}},
+		{"promptScore", map[string]any{"type": "number"}},
 		{"effort", map[string]any{"type": "string", "enum": []string{EffortReal, EffortLow, EffortNone}}},
 	}
 	if len(p.Criteria) > 0 {
@@ -536,12 +614,13 @@ func (o orderedObject) MarshalJSON() ([]byte, error) {
 }
 
 type rawEvaluation struct {
-	Seen     string `json:"seen"`
-	Idea     string `json:"idea"`
-	Missing  string `json:"missing"`
-	Prompt   string `json:"prompt"`
-	Effort   string `json:"effort"`
-	Criteria []struct {
+	Seen        string                `json:"seen"`
+	Idea        string                `json:"idea"`
+	Parts       []models.AIPromptPart `json:"parts"`
+	Prompt      string                `json:"prompt"`
+	PromptScore float64               `json:"promptScore"`
+	Effort      string                `json:"effort"`
+	Criteria    []struct {
 		ID      string  `json:"id"`
 		Improve string  `json:"improve"`
 		Score   float64 `json:"score"`
@@ -553,14 +632,19 @@ type rawEvaluation struct {
 }
 
 // ParseEvaluation reads the first call's JSON answer and fits it to the personality. Every
-// score the judge gives is rounded to one decimal and clamped to 1..10 (0..10 for a judge
-// that scores faults), and a criterion it skipped gets 5. Each score then moves by the bonus
-// (or penalty) for how well the doodle follows the prompt (not for a judge that scores
-// faults: it rates the prompt itself), and by the swing, staying within 0..10. With criteria, the overall
-// score is their average to one decimal place (so it can't disagree with them). Doodles that
-// clearly took little or no effort then lose a share of the overall score (not with a judge
-// that scores faults: a lazy doodle is what it loves). The verdict has
-// no comment yet: the second call writes it.
+// judge scores the prompt plus its own criteria (models.AIPersonality.ScoredCriteria):
+//   - Each score the judge gives is rounded to one decimal and clamped to 1..10 (0..10 for a
+//     judge that scores faults); a criterion it skipped gets 5. The prompt score is kept to the
+//     band for how well the doodle follows it (promptBands), and turned round for a judge that
+//     scores faults, which counts a spoiled prompt as one.
+//   - For a real attempt, a kind judge stretches each score up so none is under its
+//     ScoreFloor, then the swing moves every score, staying within ScoreFloor..10 (0..10 for
+//     anything else).
+//   - The overall score is their average to one decimal place. Doodles that clearly took little
+//     or no effort lose a share of it (not with a judge that scores faults: a lazy doodle is
+//     what it loves). A real attempt gets its extra quality bonus later (Verdict.AddQuality).
+//
+// The verdict has no comment yet: the second call writes it.
 func ParseEvaluation(raw string, p models.AIPersonality, swing Swing) (Verdict, error) {
 	var rv rawEvaluation
 	if err := json.Unmarshal([]byte(raw), &rv); err != nil {
@@ -574,34 +658,80 @@ func ParseEvaluation(raw string, p models.AIPersonality, swing Swing) (Verdict, 
 
 	verdict := Verdict{
 		Seen: strings.TrimSpace(rv.Seen), Idea: strings.TrimSpace(rv.Idea), Notable: strings.TrimSpace(rv.Notable),
-		Effort: EffortReal, Prompt: PromptComplete, PromptMissing: strings.TrimSpace(rv.Missing), Swing: swing,
+		Effort: EffortReal, Prompt: PromptComplete, PromptParts: tidyParts(rv.Parts), Swing: swing,
 		Backwards: p.ScoresBackwards, Tips: tidyTips(rv.Tips),
 		Breakdown: models.AIScoreBreakdown{GivenScore: rv.Score, FittedScore: fitScore(rv.Score, floor), Improve: strings.TrimSpace(rv.Improve)},
 	}
+	verdict.PromptMissing = missingParts(verdict.PromptParts)
 	if _, ok := effortPenalties[rv.Effort]; ok {
 		verdict.Effort = rv.Effort
 	}
-	if !p.ScoresBackwards {
-		// A judge that scores backwards loves a lazy doodle, so it scores as high as he rates it
-		verdict.EffortPenalty = effortPenalties[verdict.Effort]
-	}
-	if _, ok := promptBonuses[rv.Prompt]; ok {
+	if _, ok := promptBands[rv.Prompt]; ok {
 		verdict.Prompt = rv.Prompt
 	}
-	if !p.ScoresBackwards {
-		// A judge that scores backwards rates the prompt itself, as a fault
-		verdict.PromptBonus = promptBonuses[verdict.Prompt]
+
+	// A real attempt gets the judge's kindness; little or no effort loses a share of the
+	// overall score instead. A judge that scores backwards has neither: it loves a lazy doodle.
+	kindness, lowest := 1.0, 0.0
+	switch {
+	case p.ScoresBackwards:
+	case verdict.Effort == EffortReal:
+		kindness = min(max(p.ScoreFloor, 1), models.MaxAIScoreFloor)
+		lowest = kindness
+	default:
+		verdict.EffortPenalty = effortPenalties[verdict.Effort]
 	}
-	if len(p.Criteria) > 0 {
-		verdict.Criteria, verdict.Breakdown.Criteria, verdict.Score = scoreCriteria(rv, p, verdict.PromptBonus+swing.Points, floor)
-	} else {
-		verdict.Score = adjustScore(rv.Score, verdict.PromptBonus+swing.Points, floor)
+	verdict.Breakdown.ScoreFloor = kindness
+
+	total, scored := 0.0, p.ScoredCriteria()
+	for i, step := range givenScores(rv, p, verdict.Prompt, floor) {
+		step.Curved = stretchScore(step.Fitted, kindness)
+		step.Score = min(max(roundScore(step.Curved+swing.Points), lowest), models.AIScoreMax)
+		verdict.Criteria = append(verdict.Criteria, models.AICriterionScore{AICriterion: scored[i], Score: step.Score})
+		verdict.Breakdown.Criteria = append(verdict.Breakdown.Criteria, step)
+		total += step.Score
 	}
+	verdict.Score = roundScore(total / float64(len(verdict.Criteria)))
 	verdict.Breakdown.BeforeEffort = verdict.Score
 	if verdict.EffortPenalty > 0 {
-		verdict.Score = math.Round(verdict.Score*(1-verdict.EffortPenalty)*10) / 10
+		verdict.Score = roundScore(verdict.Score * (1 - verdict.EffortPenalty))
 	}
 	return verdict, nil
+}
+
+// givenScores is each score the judge gave, in ScoredCriteria order (which ParseEvaluation
+// relies on), fitted to the scale (and,
+// for the prompt, to how well the doodle follows it), before kindness and the swing.
+func givenScores(rv rawEvaluation, p models.AIPersonality, prompt string, floor float64) []models.AICriterionStep {
+	band := promptBands[prompt]
+	promptScore := min(max(fitScore(rv.PromptScore, 1), band.Min), band.Max)
+	if p.ScoresBackwards {
+		// Counted as a fault: the better it shows the prompt, the less spoiled it is
+		promptScore = roundScore(models.AIScoreMax - promptScore)
+	}
+	promptCriterion := p.PromptCriterion()
+	steps := []models.AICriterionStep{{ID: promptCriterion.ID, Name: promptCriterion.Name, Given: rv.PromptScore, Fitted: promptScore}}
+
+	if len(p.Criteria) == 0 {
+		gut := p.ScoredCriteria()[1]
+		return append(steps, models.AICriterionStep{
+			ID: gut.ID, Name: gut.Name, Given: rv.Score, Fitted: fitScore(rv.Score, floor), Improve: strings.TrimSpace(rv.Improve),
+		})
+	}
+	given, improve := map[string]float64{}, map[string]string{}
+	for _, c := range rv.Criteria {
+		given[c.ID], improve[c.ID] = c.Score, strings.TrimSpace(c.Improve)
+	}
+	for _, c := range p.Criteria {
+		score, ok := given[c.ID]
+		if !ok {
+			score = models.AIScoreMax / 2
+		}
+		steps = append(steps, models.AICriterionStep{
+			ID: c.ID, Name: c.Name, Given: score, Skipped: !ok, Fitted: fitScore(score, floor), Improve: improve[c.ID],
+		})
+	}
+	return steps
 }
 
 // ParseComment reads the second call's JSON answer: the comment, tidied.
@@ -619,37 +749,13 @@ func ParseComment(raw string) (string, error) {
 	return comment, nil
 }
 
-// scoreCriteria fits the judge's criteria scores to the personality, moves each by the
-// adjustment (prompt bonus plus swing), and averages them. It also returns each one's steps.
-func scoreCriteria(rv rawEvaluation, p models.AIPersonality, adjustment, floor float64) ([]models.AICriterionScore, []models.AICriterionStep, float64) {
-	given, improve := map[string]float64{}, map[string]string{}
-	for _, c := range rv.Criteria {
-		given[c.ID], improve[c.ID] = c.Score, strings.TrimSpace(c.Improve)
+// stretchScore lifts a 1..AIScoreMax score so the scale starts at floor instead: 1 becomes
+// floor, AIScoreMax stays AIScoreMax, and everything between moves up in proportion.
+func stretchScore(score, floor float64) float64 {
+	if floor <= 1 {
+		return score
 	}
-	var (
-		criteria []models.AICriterionScore
-		steps    []models.AICriterionStep
-	)
-	total := 0.0
-	for _, c := range p.Criteria {
-		score, ok := given[c.ID]
-		if !ok {
-			score = models.AIScoreMax / 2
-		}
-		final := adjustScore(score, adjustment, floor)
-		criteria = append(criteria, models.AICriterionScore{AICriterion: c, Score: final})
-		steps = append(steps, models.AICriterionStep{
-			ID: c.ID, Name: c.Name, Given: score, Skipped: !ok, Fitted: fitScore(score, floor), Score: final, Improve: improve[c.ID],
-		})
-		total += final
-	}
-	return criteria, steps, math.Round(total/float64(len(p.Criteria))*10) / 10
-}
-
-// adjustScore fits a score the judge gave to floor..AIScoreMax at one decimal, then moves it
-// by the adjustment, never past 0..AIScoreMax.
-func adjustScore(given, adjustment, floor float64) float64 {
-	return min(max(roundScore(fitScore(given, floor)+adjustment), 0), models.AIScoreMax)
+	return roundScore(floor + (score-1)*(models.AIScoreMax-floor)/(models.AIScoreMax-1))
 }
 
 // fitScore rounds a score the judge gave to one decimal and keeps it to floor..AIScoreMax.
@@ -680,6 +786,38 @@ func tidyTips(t models.AITips) models.AITips {
 		return kept
 	}
 	return models.AITips{Judge: tidy(t.Judge), General: tidy(t.General)}
+}
+
+// A prompt has at most this many parts, each field at most maxPartChars long, in case the
+// model rambles.
+const (
+	maxParts     = 6
+	maxPartChars = 120
+)
+
+// tidyParts trims each part of the prompt and drops nameless ones.
+func tidyParts(parts []models.AIPromptPart) []models.AIPromptPart {
+	kept := []models.AIPromptPart{}
+	for _, part := range parts {
+		part.Part = cutText(part.Part, maxPartChars)
+		if part.Part == "" || len(kept) == maxParts {
+			continue
+		}
+		part.LookingFor, part.Found = cutText(part.LookingFor, maxPartChars), cutText(part.Found, maxPartChars)
+		kept = append(kept, part)
+	}
+	return kept
+}
+
+// missingParts names the parts of the prompt the doodle didn't show, separated by commas.
+func missingParts(parts []models.AIPromptPart) string {
+	var missing []string
+	for _, part := range parts {
+		if !part.Shown {
+			missing = append(missing, part.Part)
+		}
+	}
+	return strings.Join(missing, ", ")
 }
 
 // trimComment tidies the comment and cuts a rambling one at a word boundary.

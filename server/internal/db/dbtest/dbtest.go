@@ -48,6 +48,8 @@ var eventMigrations = []string{
 	"1795132850_ai_mention_checks.up.sql",
 	"1795132870_ai_auto_replies.up.sql",
 	"1795132910_doodlemas_is_here.up.sql",
+	"1795132940_judge_score_floor.up.sql",
+	"1795132950_judges_score_the_prompt.up.sql",
 }
 
 // NewEventsDB returns an in-memory database with the schema from migrations/schema.sql, where

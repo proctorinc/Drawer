@@ -54,7 +54,7 @@ func SetAISettings(repo *sql.DB, ctx context.Context, values map[string]string) 
 
 // --- Personalities ---
 
-const aiPersonalityColumns = `id, slug, name, bio, system_prompt, avatar_url, decoration, is_default, event_id, enabled, created_at, scores_backwards`
+const aiPersonalityColumns = `id, slug, name, bio, system_prompt, avatar_url, decoration, is_default, event_id, enabled, created_at, scores_backwards, score_floor`
 
 func scanAIPersonality(row eventRowScanner) (models.AIPersonality, error) {
 	var (
@@ -62,7 +62,7 @@ func scanAIPersonality(row eventRowScanner) (models.AIPersonality, error) {
 		eventID sql.NullString
 	)
 	err := row.Scan(&p.ID, &p.Slug, &p.Name, &p.Bio, &p.SystemPrompt, &p.AvatarURL, &p.Decoration,
-		&p.IsDefault, &eventID, &p.Enabled, &p.CreatedAt, &p.ScoresBackwards)
+		&p.IsDefault, &eventID, &p.Enabled, &p.CreatedAt, &p.ScoresBackwards, &p.ScoreFloor)
 	if err != nil {
 		return models.AIPersonality{}, err
 	}
@@ -178,18 +178,18 @@ func SaveAIPersonality(repo *sql.DB, ctx context.Context, p models.AIPersonality
 
 		if creating {
 			_, err := tx.ExecContext(ctx, `
-				INSERT INTO ai_personalities (id, slug, name, bio, system_prompt, avatar_url, decoration, is_default, event_id, enabled, scores_backwards)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-				p.ID, p.Slug, p.Name, p.Bio, p.SystemPrompt, p.AvatarURL, p.Decoration, p.IsDefault, eventID, p.Enabled, p.ScoresBackwards)
+				INSERT INTO ai_personalities (id, slug, name, bio, system_prompt, avatar_url, decoration, is_default, event_id, enabled, scores_backwards, score_floor)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				p.ID, p.Slug, p.Name, p.Bio, p.SystemPrompt, p.AvatarURL, p.Decoration, p.IsDefault, eventID, p.Enabled, p.ScoresBackwards, p.ScoreFloor)
 			if err != nil {
 				return err
 			}
 		} else {
 			res, err := tx.ExecContext(ctx, `
 				UPDATE ai_personalities SET slug = ?, name = ?, bio = ?, system_prompt = ?, avatar_url = ?, decoration = ?,
-					is_default = ?, event_id = ?, enabled = ?, scores_backwards = ?
+					is_default = ?, event_id = ?, enabled = ?, scores_backwards = ?, score_floor = ?
 				WHERE id = ?`,
-				p.Slug, p.Name, p.Bio, p.SystemPrompt, p.AvatarURL, p.Decoration, p.IsDefault, eventID, p.Enabled, p.ScoresBackwards, p.ID)
+				p.Slug, p.Name, p.Bio, p.SystemPrompt, p.AvatarURL, p.Decoration, p.IsDefault, eventID, p.Enabled, p.ScoresBackwards, p.ScoreFloor, p.ID)
 			if err != nil {
 				return err
 			}
@@ -536,9 +536,17 @@ func GetAIReviewActivity(repo *sql.DB, ctx context.Context, userID string, cfg *
 type AIReviewTips struct {
 	// How well it showed the prompt (nailed, complete, partial or missed), and the parts the
 	// judge found missing ("" for none)
-	Prompt        string        `json:"prompt"`
-	PromptMissing string        `json:"promptMissing"`
-	Tips          models.AITips `json:"tips"`
+	Prompt        string `json:"prompt"`
+	PromptMissing string `json:"promptMissing"`
+	// Each part of the prompt, what it takes to show it, and whether the doodle did; empty
+	// for doodles judged before these were kept
+	PromptParts []models.AIPromptPart `json:"promptParts"`
+	// The extra quality the doodle pulled off, the judge's 0..10 rating of it and the bonus
+	// that added to its score; unset for doodles judged before it was rated
+	Extras       []models.AIExtra `json:"extras"`
+	ExtraQuality *float64         `json:"extraQuality"`
+	ExtraBonus   float64          `json:"extraBonus"`
+	Tips         models.AITips    `json:"tips"`
 }
 
 // GetAIReviewTips returns the tips from the review of a doodle of userID's, read from the run
@@ -546,17 +554,20 @@ type AIReviewTips struct {
 // before tips were asked for.
 func GetAIReviewTips(repo *sql.DB, ctx context.Context, submissionID, userID string) (AIReviewTips, error) {
 	var (
-		result                AIReviewTips
-		tips, prompt, missing sql.NullString
+		result                               AIReviewTips
+		tips, prompt, missing, parts, extras sql.NullString
+		quality, bonus                       sql.NullFloat64
 	)
 	err := repo.QueryRowContext(ctx, `
 		SELECT json_extract(run.metadata, '$.tips'), json_extract(run.metadata, '$.prompt'),
-			json_extract(run.metadata, '$.promptMissing')
+			json_extract(run.metadata, '$.promptMissing'), json_extract(run.metadata, '$.promptParts'),
+			json_extract(run.metadata, '$.extras'), json_extract(run.metadata, '$.breakdown.extraQuality'),
+			json_extract(run.metadata, '$.breakdown.extraBonus')
 		FROM ai_reviews r
 		JOIN user_submissions s ON s.id = r.submission_id
 		JOIN ai_runs run ON run.id = r.run_id
 		WHERE r.submission_id = ? AND s.user_id = ? AND r.status = 'done'`,
-		submissionID, userID).Scan(&tips, &prompt, &missing)
+		submissionID, userID).Scan(&tips, &prompt, &missing, &parts, &extras, &quality, &bonus)
 	if err != nil {
 		return result, err
 	}
@@ -567,6 +578,21 @@ func GetAIReviewTips(repo *sql.DB, ctx context.Context, submissionID, userID str
 		return result, fmt.Errorf("error reading tips for %s: %w", submissionID, err)
 	}
 	result.Prompt, result.PromptMissing = prompt.String, missing.String
+	result.PromptParts, result.Extras = []models.AIPromptPart{}, []models.AIExtra{}
+	for _, list := range []struct {
+		raw  sql.NullString
+		into any
+	}{{parts, &result.PromptParts}, {extras, &result.Extras}} {
+		if list.raw.Valid {
+			if err := json.Unmarshal([]byte(list.raw.String), list.into); err != nil {
+				return result, fmt.Errorf("error reading the review of %s: %w", submissionID, err)
+			}
+		}
+	}
+	if quality.Valid {
+		result.ExtraQuality = &quality.Float64
+	}
+	result.ExtraBonus = bonus.Float64
 	return result, nil
 }
 

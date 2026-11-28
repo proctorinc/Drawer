@@ -394,8 +394,9 @@ func initializeDevData(db *sql.DB, devUserEmail string) error {
 	if _, err = db.Exec(string(styles)); err != nil {
 		return fmt.Errorf("failed to add the judges' comment styles: %w", err)
 	}
-	// Doodlemas's judges and the prompts that suit them: the Union Elves, Santa's nice list
-	for _, name := range []string{"1795132800_seed_union_elves", "1795132810_santa_nice_list", "1795132820_doodlemas_judge_prompts"} {
+	// Doodlemas's judges and the prompts that suit them (the Union Elves, Santa's nice list),
+	// then every judge's two criteria and kindness
+	for _, name := range []string{"1795132800_seed_union_elves", "1795132810_santa_nice_list", "1795132820_doodlemas_judge_prompts", "1795132950_judges_score_the_prompt"} {
 		migration, err := os.ReadFile("./migrations/" + name + ".up.sql")
 		if err != nil {
 			return fmt.Errorf("failed to read %s: %w", name, err)

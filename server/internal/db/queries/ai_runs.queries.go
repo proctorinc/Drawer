@@ -63,9 +63,14 @@ type AIRunMetadata struct {
 	EffortPenalty float64 `json:"effortPenalty,omitempty"` // Share taken off the overall score
 	Prompt        string  `json:"prompt,omitempty"`        // nailed, complete, partial or missed
 	PromptMissing string  `json:"promptMissing,omitempty"` // The parts of the prompt it found missing
-	PromptBonus   float64 `json:"promptBonus,omitempty"`   // Added to every score
-	Swing         string  `json:"swing,omitempty"`         // The random swing: "boost", "super" or none
-	SwingPoints   float64 `json:"swingPoints,omitempty"`   // Added to every score (negative when hated)
+	// Only runs from before the prompt had its own score: added to every score
+	PromptBonus float64 `json:"promptBonus,omitempty"`
+	// Each part of the prompt and whether the doodle showed it; older runs have none
+	PromptParts []models.AIPromptPart `json:"promptParts,omitempty"`
+	// The extra quality the doodle pulled off, worth a hidden bonus; older runs have none
+	Extras      []models.AIExtra `json:"extras,omitempty"`
+	Swing       string           `json:"swing,omitempty"`       // The random swing: "boost", "super" or none
+	SwingPoints float64          `json:"swingPoints,omitempty"` // Added to every score (negative when hated)
 	// How the artist could draw it better; runs logged before tips were asked for have none
 	Tips *models.AITips `json:"tips,omitempty"`
 	// How the swing was rolled, and how the judge's answer became its scores. Runs logged

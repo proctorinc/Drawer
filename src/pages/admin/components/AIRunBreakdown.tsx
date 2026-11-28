@@ -3,6 +3,7 @@ import { describeSwing } from '../api';
 import { Tag } from './ui';
 import type { AICall, AIRun, AIScoreBreakdown, AISwingRoll } from '../api';
 import type { FC, ReactNode } from 'react';
+import { extraQualityName } from '@/ai/extraQuality';
 import { AI_SCORE_MAX, formatScore } from '@/ai/score';
 import { cn } from '@/utils';
 
@@ -81,20 +82,21 @@ const MathRow: FC<{
   label: ReactNode;
   given: ReactNode;
   fitted: number;
-  bonus: number;
+  /** The judge's kindness, or on older runs the prompt bonus */
+  adjust: number;
   swing: number;
   score: number;
   muted?: boolean;
-}> = ({ label, given, fitted, bonus, swing, score, muted }) => {
-  // A score that moved past 0 or 10 stops there
+}> = ({ label, given, fitted, adjust, swing, score, muted }) => {
+  // A score that moved past its floor or 10 stops there
   const capped =
-    Math.round((fitted + bonus + swing) * 10) / 10 !== score && !muted;
+    Math.round((fitted + adjust + swing) * 10) / 10 !== score && !muted;
   return (
     <tr className={cn('border-t border-line', muted && 'text-pencil')}>
       <td className="px-2 py-1 text-left">{label}</td>
       <td className={cell}>{given}</td>
       <td className={cell}>{formatScore(fitted)}</td>
-      <td className={cell}>{signed(bonus)}</td>
+      <td className={cell}>{signed(adjust)}</td>
       <td className={cell}>{signed(swing)}</td>
       <td className={cn(cell, 'font-bold')}>
         {muted ? '–' : formatScore(score)}
@@ -107,12 +109,17 @@ const MathRow: FC<{
 const ScoreMath: FC<{
   run: AIRun;
   breakdown: AIScoreBreakdown;
-  bonus: number;
   swing: number;
-}> = ({ run, breakdown: b, bonus, swing }) => {
+}> = ({ run, breakdown: b, swing }) => {
   const m = run.metadata;
   const criteria = b.criteria ?? [];
   const penalty = m.effortPenalty ?? 0;
+  const extraBonus = b.extraBonus ?? 0;
+  // Older runs added a bonus for the prompt to every score; newer ones score the prompt
+  // as a criterion, and a kind judge stretches each score up instead
+  const oldBonus = b.scoreFloor === undefined;
+  const adjust = (fitted: number, curved?: number) =>
+    oldBonus ? (m.promptBonus ?? 0) : (curved ?? fitted) - fitted;
 
   return (
     <div className="overflow-x-auto">
@@ -122,7 +129,9 @@ const ScoreMath: FC<{
             <th className={cn(headCell, 'text-left')}></th>
             <th className={headCell}>judge gave</th>
             <th className={headCell}>fitted 1–{AI_SCORE_MAX}</th>
-            <th className={headCell}>prompt</th>
+            <th className={headCell}>
+              {oldBonus ? 'prompt' : `kindness ${b.scoreFloor ?? 1}`}
+            </th>
             <th className={headCell}>swing</th>
             <th className={headCell}>score</th>
           </tr>
@@ -140,7 +149,7 @@ const ScoreMath: FC<{
                 )
               }
               fitted={c.fitted}
-              bonus={bonus}
+              adjust={adjust(c.fitted, c.curved)}
               swing={swing}
               score={c.score}
             />
@@ -149,7 +158,7 @@ const ScoreMath: FC<{
             label={criteria.length ? 'overall (ignored)' : 'overall'}
             given={formatScore(b.givenScore)}
             fitted={b.fittedScore}
-            bonus={bonus}
+            adjust={adjust(b.fittedScore)}
             swing={swing}
             score={b.beforeEffort}
             muted={criteria.length > 0}
@@ -160,7 +169,21 @@ const ScoreMath: FC<{
                 average of {criteria.length}
               </td>
               <td className={cn(cell, 'font-bold')}>
-                {formatScore(b.beforeEffort)}
+                {formatScore(b.beforeEffort - extraBonus)}
+              </td>
+            </tr>
+          )}
+          {b.extraQuality !== undefined && (
+            <tr className="border-t border-line">
+              <td className="px-2 py-1 text-left" colSpan={5}>
+                extra quality rated {formatScore(b.extraQuality)}/10
+                {extraBonus === 0 && b.extraQuality > 2 && ' (no bonus here)'}
+                {b.beforeEffort === AI_SCORE_MAX &&
+                  extraBonus > 0 &&
+                  ' (capped)'}
+              </td>
+              <td className={cn(cell, 'font-bold')}>
+                {signed(extraBonus)} → {formatScore(b.beforeEffort)}
               </td>
             </tr>
           )}
@@ -231,37 +254,42 @@ const Improvements: FC<{ breakdown: AIScoreBreakdown }> = ({
 
 // --- The dice ---
 
-const SwingDice: FC<{ roll: AISwingRoll }> = ({ roll }) => {
+/** "7", or "2–6": faces of a 100-sided die */
+const faces = (from: number, to: number) =>
+  from === to ? `${from}` : `${from}–${to}`;
+
+const SwingDice: FC<{ roll: AISwingRoll; run: AIRun }> = ({ roll, run }) => {
   const { kind, points } = rolledSwing(roll);
-  // Each tier owns a slice of 0..100, rarest first; the rest is no swing
-  let from = 0;
+  // The roll as a 100-sided die. Each tier owns some of its faces, rarest first (a 1 in
+  // 100 tier owns one face, a 1 in 20 tier five); the rest are no swing
+  const face = Math.floor(roll.roll * 100) + 1;
+  let owned = 0;
   const slices = roll.tiers.map((tier) => {
-    const slice = { ...tier, from, to: from + tier.chance };
-    from = slice.to;
-    return slice;
+    const from = owned + 1;
+    owned += Math.round(tier.chance * 100);
+    return { ...tier, from, to: owned };
   });
   const landed = slices.find((s) => s.kind === kind);
-  const pct = (n: number) => (n * 100).toFixed(2);
 
   return (
     <div className="flex flex-col gap-1 text-sm">
       <div>
-        rolled <b className="tabular-nums">{pct(roll.roll)}</b> out of 100
+        rolled a <b className="tabular-nums">{face}</b> on a 100-sided die
       </div>
       <ul className="flex flex-col gap-0.5">
         {[
           ...slices.map((s) => ({
             key: s.kind,
-            label: `${s.kind === 'super' ? 'super boost' : 'boost'} ±${formatScore(s.min)}–${formatScore(s.max)}`,
+            label: `${s.kind === 'super' ? 'super boost' : 'boost'} ${formatScore(s.min)}–${formatScore(s.max)}`,
             odds: `1 in ${Math.round(1 / s.chance)}`,
-            range: `${pct(s.from)}–${pct(s.to)}`,
+            range: faces(s.from, s.to),
             hit: s.kind === kind,
           })),
           {
             key: 'none',
             label: 'no swing',
-            odds: `${percent(1 - from)}`,
-            range: `${pct(from)}–100`,
+            odds: `${100 - owned} in 100`,
+            range: faces(owned + 1, 100),
             hit: !kind,
           },
         ].map((row) => (
@@ -288,8 +316,12 @@ const SwingDice: FC<{ roll: AISwingRoll }> = ({ roll }) => {
             <b>{formatScore(Math.abs(points))}</b>
           </div>
           <div>
-            coin flip: <b>{roll.hates ? 'hates it' : 'loves it'}</b>, so{' '}
+            <b>{roll.hates ? 'hates it' : 'loves it'}</b>, so{' '}
             <b>{signed(points)}</b> to every score
+            {roll.hates &&
+              (run.metadata.breakdown?.scoreFloor === undefined
+                ? ' (older runs flipped a coin for it)'
+                : ', fewer faults for a judge that scores backwards')}
           </div>
         </>
       )}
@@ -301,6 +333,7 @@ const SwingDice: FC<{ roll: AISwingRoll }> = ({ roll }) => {
 
 const STEP_LABELS = {
   evaluate: 'evaluate: reads the doodle and scores it',
+  quality: 'quality: rates the craft, without the prompt',
   comment: 'comment: writes it in character',
 } as const;
 
@@ -349,7 +382,7 @@ export const AIRunBreakdown: FC<{
   const m = run.metadata;
   const b = m.breakdown;
   const failed = run.status === 'failed';
-  const bonus = m.promptBonus ?? 0;
+  const bonus = m.promptBonus;
   const swing = m.swingPoints ?? 0;
   // A run whose comment failed still has its evaluation
   const evaluated = !failed || !!m.seen;
@@ -374,10 +407,16 @@ export const AIRunBreakdown: FC<{
             {m.prompt && (
               <Tag
                 className={
-                  bonus > 0 ? 'bg-butter' : bonus < 0 ? 'bg-blush' : 'bg-white'
+                  !bonus ? 'bg-white' : bonus > 0 ? 'bg-butter' : 'bg-blush'
                 }
               >
-                {PROMPT_LABELS[m.prompt]} <b>{signed(bonus)}</b> each
+                {PROMPT_LABELS[m.prompt]}
+                {bonus !== undefined && (
+                  <>
+                    {' '}
+                    <b>{signed(bonus)}</b> each
+                  </>
+                )}
               </Tag>
             )}
             {m.effort && (
@@ -403,10 +442,32 @@ export const AIRunBreakdown: FC<{
               <span className="text-pencil">the artist's idea:</span> {m.idea}
             </p>
           )}
-          {m.promptMissing && (
+          {m.promptParts && m.promptParts.length > 0 && (
+            <ul className="text-sm flex flex-col gap-0.5">
+              {m.promptParts.map((part) => (
+                <li key={part.part}>
+                  {part.shown ? '✓' : '✗'} <b>{part.part}</b>
+                  <span className="text-pencil">
+                    {' '}
+                    · looking for {part.lookingFor}
+                    {part.found && <> · found {part.found}</>}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {!m.promptParts?.length && m.promptMissing && (
             <p className="text-sm">
               <span className="text-pencil">missing from the prompt:</span>{' '}
               {m.promptMissing}
+            </p>
+          )}
+          {m.extras && m.extras.length > 0 && (
+            <p className="text-sm">
+              <span className="text-pencil">extra quality:</span>{' '}
+              {m.extras
+                .map((e) => `${extraQualityName(e.id)} (${e.where})`)
+                .join('; ')}
             </p>
           )}
           {m.notable && (
@@ -421,7 +482,7 @@ export const AIRunBreakdown: FC<{
       {evaluated && (
         <Block title="the math" aside="every judge score, then what code added">
           {b ? (
-            <ScoreMath run={run} breakdown={b} bonus={bonus} swing={swing} />
+            <ScoreMath run={run} breakdown={b} swing={swing} />
           ) : (
             <Adjustments run={run} />
           )}
@@ -440,7 +501,7 @@ export const AIRunBreakdown: FC<{
       >
         {m.swingRoll ? (
           <>
-            <SwingDice roll={m.swingRoll} />
+            <SwingDice roll={m.swingRoll} run={run} />
             {failed && rolledSwing(m.swingRoll).kind && (
               <p className="text-sm text-pencil">
                 the run failed, so no score got it

@@ -27,6 +27,10 @@ const judge = {
 const tips = (overrides: Partial<ReviewTips> = {}): ReviewTips => ({
   prompt: 'complete',
   promptMissing: '',
+  promptParts: [],
+  extras: [],
+  extraQuality: null,
+  extraBonus: 0,
   tips: {
     judge: ['Fill the square with the goalie.'],
     general: ['Erase a thin gap between the arms.'],
@@ -64,6 +68,79 @@ describe('ReviewTipsList', () => {
       'You missed part of the prompt',
     ).parentElement;
     expect(note?.textContent).toBe('You missed part of the prompt: the goal');
+  });
+});
+
+describe('ReviewTipsList with the prompt in parts', () => {
+  it('shows what each part of the prompt looked for, and what you drew', () => {
+    render(
+      <ReviewTipsList
+        tips={tips({
+          prompt: 'partial',
+          promptMissing: 'scoring',
+          promptParts: [
+            {
+              part: 'a goalie',
+              lookingFor: 'someone guarding a net',
+              found: 'the stick figure in gloves',
+              shown: true,
+            },
+            {
+              part: 'scoring',
+              lookingFor: 'a ball flying into the net',
+              found: '',
+              shown: false,
+            },
+          ],
+        })}
+        judge={judge}
+      />,
+    );
+    expect(screen.getByText('the prompt was looking for')).toBeTruthy();
+    expect(screen.getByText('looking for someone guarding a net')).toBeTruthy();
+    expect(
+      screen.getByText('you drew the stick figure in gloves'),
+    ).toBeTruthy();
+    expect(
+      screen.getByLabelText('missing').parentElement?.textContent,
+    ).toContain('scoring');
+    // The parts say it all, so the old one-line note is left out
+    expect(screen.queryByText('You missed part of the prompt')).toBeNull();
+  });
+});
+
+describe('ReviewTipsList quality bonus', () => {
+  it('shows the bonus, what earned it and how to earn more', () => {
+    render(
+      <ReviewTipsList
+        tips={tips({
+          extras: [{ id: 'shading', where: 'the shadow under the ball' }],
+          extraQuality: 6,
+          extraBonus: 1,
+          tips: { judge: [], general: [], quality: 'Shade the gloves too.' },
+        })}
+        judge={judge}
+      />,
+    );
+    expect(screen.getByText('quality bonus')).toBeTruthy();
+    expect(screen.getByText('+1').parentElement?.textContent).toBe(
+      '+1 to your score, for extra craft rated 6/10',
+    );
+    expect(screen.getByText('shading')).toBeTruthy();
+    expect(screen.getByText('Shade the gloves too.')).toBeTruthy();
+  });
+
+  it('leaves it out for older reviews and judges that score backwards', () => {
+    const { unmount } = render(<ReviewTipsList tips={tips()} judge={judge} />);
+    expect(screen.queryByText('quality bonus')).toBeNull();
+    unmount();
+    render(
+      <ReviewTipsList
+        tips={tips({ extraQuality: 6, extraBonus: 1 })}
+        judge={{ ...judge, scoresBackwards: true }}
+      />,
+    );
+    expect(screen.queryByText('quality bonus')).toBeNull();
   });
 });
 

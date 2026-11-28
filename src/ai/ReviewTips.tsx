@@ -1,9 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
+import { extraQualityName } from './extraQuality';
+import { formatScore } from './score';
+import type { AIExtra } from './extraQuality';
 import type { FC, ReactNode } from 'react';
-import type { AIJudge, AIReview } from '@/api/Api';
+import type { AIJudge, AIPromptPart, AIReview } from '@/api/Api';
 import { useAnimationQueue } from '@/animations/AnimationQueue';
 import { fetchAPI } from '@/api/apiClient';
-import { InfoIcon } from '@/components/icons';
+import { CheckIcon, InfoIcon } from '@/components/icons';
 import { cn } from '@/utils';
 
 /** How you could draw your doodle better, as its judge sees it */
@@ -12,11 +15,24 @@ export interface ReviewTips {
   prompt: 'nailed' | 'complete' | 'partial' | 'missed';
   /** The parts of the prompt the judge found missing; "" for none */
   promptMissing: string;
+  /**
+   * Each part of the prompt, what it takes to show it, and whether you did;
+   * empty for doodles judged before these were kept
+   */
+  promptParts: Array<AIPromptPart>;
+  /** The craft beyond the basics it pulled off, worth a bonus */
+  extras: Array<AIExtra>;
+  /** The judge's 0..10 rating of that craft; null for doodles judged before it was rated */
+  extraQuality: number | null;
+  /** What the rating added to the score */
+  extraBonus: number;
   tips: {
     /** For what that judge scores */
     judge: Array<string>;
     /** For drawing well and showing the prompt */
     general: Array<string>;
+    /** For a bigger quality bonus next time */
+    quality?: string;
   };
 }
 
@@ -120,6 +136,63 @@ const PromptNote: FC<{ tips: ReviewTips }> = ({ tips }) => {
   );
 };
 
+/** Each part of the prompt: what the judge looked for, and what you drew for it */
+const PromptParts: FC<{ parts: Array<AIPromptPart> }> = ({ parts }) => (
+  <ul className="flex flex-col gap-2">
+    {parts.map((part) => (
+      <li key={part.part} className="flex gap-2.5 leading-snug">
+        <span
+          className={cn(
+            'grid place-items-center size-6 flex-none mt-px rounded-full border-2',
+            part.shown ? 'bg-sky border-ink' : 'border-dashed border-coral',
+          )}
+          aria-label={part.shown ? 'shown' : 'missing'}
+        >
+          {part.shown && <CheckIcon size={14} />}
+        </span>
+        <span className="flex flex-col">
+          <b>{part.part}</b>
+          <span className="text-secondary text-sm">
+            looking for {part.lookingFor}
+          </span>
+          {part.shown && part.found && (
+            <span className="text-sm">you drew {part.found}</span>
+          )}
+        </span>
+      </li>
+    ))}
+  </ul>
+);
+
+/** The quality bonus: its rating, what earned it, and how to earn more */
+const QualityBonus: FC<{ tips: ReviewTips; quality: number }> = ({
+  tips,
+  quality,
+}) => (
+  <TipSection
+    title="quality bonus"
+    tips={tips.tips.quality ? [tips.tips.quality] : []}
+  >
+    <p className="leading-snug">
+      <b className="font-accent text-xl">+{formatScore(tips.extraBonus)}</b> to
+      your score, for extra craft rated {formatScore(quality)}/10
+    </p>
+    {tips.extras.length > 0 && (
+      <ul className="flex flex-col gap-1 leading-snug">
+        {tips.extras.map((extra) => (
+          <li key={extra.id} className="flex gap-2">
+            <CheckIcon size={16} className="flex-none mt-0.5" />
+            <span>
+              <b>{extraQualityName(extra.id)}</b>
+              <span className="text-secondary text-sm"> · {extra.where}</span>
+            </span>
+          </li>
+        ))}
+      </ul>
+    )}
+  </TipSection>
+);
+
 const TipSection: FC<{
   title: string;
   tips: Array<string>;
@@ -138,17 +211,32 @@ const TipSection: FC<{
   </section>
 );
 
-/** The tips, in two groups: for this judge, and for drawing in general */
+/**
+ * What the prompt was looking for, part by part, then the tips in two groups:
+ * for this judge, and for drawing in general
+ */
 export const ReviewTipsList: FC<{ tips: ReviewTips; judge: AIJudge }> = ({
   tips,
   judge,
-}) => (
-  <>
-    {tips.tips.judge.length > 0 && (
-      <TipSection title={`for ${judge.name}`} tips={tips.tips.judge} />
-    )}
-    <TipSection title="drawing & the prompt" tips={tips.tips.general}>
-      <PromptNote tips={tips} />
-    </TipSection>
-  </>
-);
+}) => {
+  const parts = tips.promptParts;
+  return (
+    <>
+      {parts.length > 0 && (
+        <TipSection title="the prompt was looking for" tips={[]}>
+          <PromptParts parts={parts} />
+        </TipSection>
+      )}
+      {tips.tips.judge.length > 0 && (
+        <TipSection title={`for ${judge.name}`} tips={tips.tips.judge} />
+      )}
+      <TipSection title="drawing & the prompt" tips={tips.tips.general}>
+        {parts.length === 0 && <PromptNote tips={tips} />}
+      </TipSection>
+      {/* A judge that scores backwards gives no bonus for craft */}
+      {tips.extraQuality !== null && !judge.scoresBackwards && (
+        <QualityBonus tips={tips} quality={tips.extraQuality} />
+      )}
+    </>
+  );
+};

@@ -94,7 +94,8 @@ func TestGetAIReviewTips(t *testing.T) {
 		INSERT INTO user_submissions (id, user_id, day) VALUES ('mine', 'me', '2026-11-10'), ('old', 'me', '2026-11-09');
 		INSERT INTO ai_runs (id, kind, personality_id, judge_name, submission_id, status, metadata) VALUES
 			('run', 'submission', 'ai-sir-doodleton', 'Sir Doodleton', 'mine', 'done',
-				'{"prompt": "partial", "promptMissing": "the goal", "tips": {"judge": ["Fill the square."], "general": ["Draw a net behind them."]}}'),
+				'{"prompt": "partial", "promptMissing": "the goal", "tips": {"judge": ["Fill the square."], "general": ["Draw a net behind them."], "quality": "Shade the gloves."},
+				  "extras": [{"id": "shading", "where": "the jersey"}], "breakdown": {"extraQuality": 4.5, "extraBonus": 0.6}}'),
 			('old-run', 'submission', 'ai-sir-doodleton', 'Sir Doodleton', 'old', 'done', '{"prompt": "complete"}');
 		INSERT INTO ai_reviews (submission_id, personality_id, status, score, comment, run_id) VALUES
 			('mine', 'ai-sir-doodleton', 'done', 6, 'Hm.', 'run'),
@@ -107,6 +108,9 @@ func TestGetAIReviewTips(t *testing.T) {
 	if got.Prompt != "partial" || got.PromptMissing != "the goal" ||
 		strings.Join(got.Tips.Judge, "|") != "Fill the square." || strings.Join(got.Tips.General, "|") != "Draw a net behind them." {
 		t.Errorf("tips = %+v", got)
+	}
+	if got.ExtraQuality == nil || *got.ExtraQuality != 4.5 || got.ExtraBonus != 0.6 || len(got.Extras) != 1 || got.Extras[0].ID != "shading" || got.Tips.Quality != "Shade the gloves." {
+		t.Errorf("extra quality = %v, bonus %v, extras %+v, tip %q", got.ExtraQuality, got.ExtraBonus, got.Extras, got.Tips.Quality)
 	}
 
 	if _, err := GetAIReviewTips(db, ctx, "mine", "pal"); !errors.Is(err, sql.ErrNoRows) {

@@ -76,9 +76,10 @@ var NewProvider = func(s Settings) Provider {
 // How long a review may take before it's given up on
 const reviewTimeout = 90 * time.Second
 
-// The two calls a judge run makes, in order.
+// The calls a judge run makes: evaluate and quality together, then comment.
 const (
 	StepEvaluate = "evaluate" // Reads the doodle and the artist's idea, and scores it
+	StepQuality  = "quality"  // Rates its extra quality, without the prompt or the judge
 	StepComment  = "comment"  // Writes the comment in character, from the evaluation
 )
 
@@ -88,14 +89,22 @@ const (
 var evaluateTemperature = 0.2
 
 // Run asks the provider for a verdict, without saving anything (admin previews use this).
-// It rolls the rare love-or-hate swing first, then makes two calls: one evaluates and scores
-// the doodle, then (once the code has applied the prompt bonus, swing and effort penalty)
-// one writes the comment in character, so it matches the final score. Whether it works or
-// not, the verdict keeps the swing and every call as sent and answered, for the AI log, and
-// a failed comment call still keeps the evaluation.
+// It rolls the rare swing first, then evaluates and scores the doodle while, at the same time,
+// a separate call rates its extra quality (unless req.Quality already has). Once the code has
+// applied the swing, effort penalty and quality bonus, one last call writes the comment in
+// character, so it matches the final score. Whether it works or not, the verdict keeps the
+// swing and every call as sent and answered, for the AI log; a failed comment call still
+// keeps the evaluation, and a failed quality call only costs the bonus.
 func Run(ctx context.Context, provider Provider, req Request) (Verdict, error) {
-	req.Swing = rollSwing()
+	req.Swing = rollSwing(req.Personality.ScoresBackwards)
 	attempt := Verdict{Swing: req.Swing}
+
+	rated := make(chan Quality, 1)
+	if req.Quality != nil {
+		rated <- *req.Quality
+	} else {
+		go func() { rated <- RateQuality(ctx, provider, req.Image) }()
+	}
 
 	raw, call, err := ask(ctx, provider, Call{
 		Step: StepEvaluate, System: EvaluateSystemPrompt(req.Personality), User: EvaluateMessage(req.Prompt, req.PromptContext),
@@ -111,10 +120,12 @@ func Run(ctx context.Context, provider Provider, req Request) (Verdict, error) {
 			call.Error = err.Error()
 		}
 	}
-	attempt.Calls = append(attempt.Calls, call)
+	quality := <-rated
+	attempt.Calls = append(attempt.Calls, call, quality.Call)
 	if err != nil {
 		return attempt, err
 	}
+	attempt.AddQuality(quality)
 
 	raw, call, err = ask(ctx, provider, Call{
 		Step: StepComment, System: CommentSystemPrompt(req.Personality), User: CommentMessage(req.Prompt, attempt),
@@ -181,7 +192,7 @@ func RunAndLog(ctx context.Context, repo *sql.DB, provider Provider, req Request
 		Metadata: queries.AIRunMetadata{
 			Seen: verdict.Seen, Idea: verdict.Idea, Notable: verdict.Notable,
 			Effort: verdict.Effort, EffortPenalty: verdict.EffortPenalty,
-			Prompt: verdict.Prompt, PromptMissing: verdict.PromptMissing, PromptBonus: verdict.PromptBonus,
+			Prompt: verdict.Prompt, PromptParts: verdict.PromptParts, PromptMissing: verdict.PromptMissing, Extras: verdict.Extras,
 			Swing: verdict.Swing.Kind, SwingPoints: verdict.Swing.Points,
 			SwingRoll: verdict.Swing.Roll, Breakdown: &verdict.Breakdown, Calls: verdict.Calls,
 		},
@@ -380,15 +391,17 @@ type TestResult struct {
 // RunTests has each personality judge the same doodle, side by side, logging each run as a
 // test under one batch. Nothing is saved to any doodle or shown to players. Results come
 // back in the order the personalities were given. promptContext is the day's notes on the
-// prompt (Request.PromptContext), or "".
+// prompt (Request.PromptContext), or "". The doodle's extra quality doesn't depend on the
+// judge, so it's rated once for all of them (each run logs that call).
 func RunTests(ctx context.Context, repo *sql.DB, provider Provider, personalities []models.AIPersonality, prompt, promptContext string, image []byte, meta RunMeta) []TestResult {
 	meta.Kind = queries.AIRunTest
+	quality := RateQuality(ctx, provider, image)
 	results := make([]TestResult, len(personalities))
 	done := make(chan struct{})
 	for i, p := range personalities {
 		go func() {
 			defer func() { done <- struct{}{} }()
-			verdict, run, err := RunAndLog(ctx, repo, provider, Request{Personality: p, Prompt: prompt, PromptContext: promptContext, Image: image}, meta)
+			verdict, run, err := RunAndLog(ctx, repo, provider, Request{Personality: p, Prompt: prompt, PromptContext: promptContext, Image: image, Quality: &quality}, meta)
 			results[i] = TestResult{PersonalityID: p.ID, Name: p.Name, Took: time.Duration(run.DurationMS) * time.Millisecond, Run: run}
 			if err != nil {
 				results[i].Error = err.Error()
