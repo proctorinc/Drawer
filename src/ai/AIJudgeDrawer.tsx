@@ -37,9 +37,7 @@ export const AIJudgeDrawer: FC<Props> = ({
     </div>
 
     <section className="flex flex-col gap-2.5">
-      <h3 className="font-accent font-bold text-2xl leading-none">
-        judges on
-      </h3>
+      <h3 className="font-accent font-bold text-2xl leading-none">judges on</h3>
       {criteria.length === 0 ? (
         <p className="text-secondary">Gut feeling, out of {AI_SCORE_MAX}.</p>
       ) : (

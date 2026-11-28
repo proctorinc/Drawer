@@ -143,9 +143,7 @@ const FacePicker = () => {
           <Swatch
             label="draw my face"
             isLocked
-            onClick={() =>
-              setNote('keep a 7 day streak to draw your own face')
-            }
+            onClick={() => setNote('keep a 7 day streak to draw your own face')}
           >
             <span className="flex items-center justify-center size-12 border-2 border-dashed border-ink rounded-full">
               <PencilIcon size={22} />
