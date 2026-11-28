@@ -14,14 +14,15 @@ import (
 const eventNotifierInterval = time.Hour
 
 // eventsEnabled is false outside production unless EVENT_NOTIFICATIONS_ENABLED is set, so
-// dev and staging servers don't push to real subscribers.
+// dev and staging servers don't push to real subscribers. It gates every broadcast: event
+// ones and the daily prompt.
 func eventsEnabled(cfg *config.Config) bool {
 	return cfg.Env == "production" || cfg.EventsNotify
 }
 
-// StartEventNotifier checks hourly (and once at startup) for event broadcasts that are due and
-// sends each one at most once. Cloud Run starves this loop between requests, so the cron tick
-// endpoint also runs RunEventNotifier; claims keep the two from sending twice.
+// StartEventNotifier checks hourly (and once at startup) for broadcasts that are due (event ones
+// and today's prompt) and sends each one at most once. Cloud Run starves this loop between
+// requests, so the cron tick endpoint also runs both; claims keep the two from sending twice.
 func StartEventNotifier(cfg *config.Config, repo *sql.DB) {
 	if !eventsEnabled(cfg) {
 		log.Println("Event notifications disabled outside production (set EVENT_NOTIFICATIONS_ENABLED=true to enable)")
@@ -31,8 +32,12 @@ func StartEventNotifier(cfg *config.Config, repo *sql.DB) {
 		ticker := time.NewTicker(eventNotifierInterval)
 		defer ticker.Stop()
 		for {
-			if err := RunEventNotifier(context.Background(), cfg, repo); err != nil {
+			ctx := context.Background()
+			if err := RunEventNotifier(ctx, cfg, repo); err != nil {
 				log.Printf("Error sending event notifications: %v", err)
+			}
+			if err := RunDailyPromptNotifier(ctx, cfg, repo); err != nil {
+				log.Printf("Error sending the daily prompt notification: %v", err)
 			}
 			<-ticker.C
 		}
@@ -44,19 +49,23 @@ func RunEventNotifier(ctx context.Context, cfg *config.Config, repo *sql.DB) err
 	if !eventsEnabled(cfg) {
 		return nil
 	}
-	broadcast := func(ctx context.Context, data models.NotificationData) error {
+	return SendDueEventNotifications(ctx, repo, events.Now(cfg), broadcaster(repo, cfg))
+}
+
+// broadcaster sends a notification to every user with a push subscription.
+func broadcaster(repo *sql.DB, cfg *config.Config) func(context.Context, models.NotificationData) error {
+	return func(ctx context.Context, data models.NotificationData) error {
 		userIDs, err := queries.GetPushSubscribedUserIDs(repo, ctx)
 		if err != nil {
 			return err
 		}
 		for _, userID := range userIDs {
 			if err := SendNotificationToUser(repo, userID, data, cfg); err != nil {
-				log.Printf("Failed to send event notification to user %s: %v", userID, err)
+				log.Printf("Failed to send %s notification to user %s: %v", data.Type, userID, err)
 			}
 		}
 		return nil
 	}
-	return SendDueEventNotifications(ctx, repo, events.Now(cfg), broadcast)
 }
 
 // SendDueEventNotifications broadcasts every event notification due at `now` that hasn't been

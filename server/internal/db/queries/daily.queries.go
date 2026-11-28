@@ -302,3 +302,15 @@ func pencilsValue(pencils []models.Pencil) any {
 	}
 	return string(b)
 }
+
+// ClaimDailyPromptNotification marks a day's prompt as broadcast. It returns false if the
+// prompt was already claimed (or there is none), so each day's push goes out at most once.
+func ClaimDailyPromptNotification(repo *sql.DB, ctx context.Context, day string) (bool, error) {
+	result, err := repo.ExecContext(ctx,
+		`UPDATE daily_prompts SET notified_at = CURRENT_TIMESTAMP WHERE day = ? AND notified_at IS NULL`, day)
+	if err != nil {
+		return false, err
+	}
+	updated, err := result.RowsAffected()
+	return updated == 1, err
+}

@@ -218,6 +218,7 @@ const (
 	NotificationTypeComment          NotificationType = "comment"
 	NotificationTypeEvent            NotificationType = "event"
 	NotificationTypeAIReview         NotificationType = "ai_review"
+	NotificationTypeDailyPrompt      NotificationType = "daily_prompt"
 )
 
 type NotificationData struct {
