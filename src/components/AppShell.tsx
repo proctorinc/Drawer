@@ -92,6 +92,20 @@ const AppShell: FC = () => {
   // masthead and navbar mounted while a full-screen page is up
   const chromeClass = config.fullscreen ? 'hidden' : 'contents';
 
+  // A full-screen page fits the screen, so the page itself never scrolls: a
+  // stray scroll would slide the browser's toolbars away and resize it
+  useLayoutEffect(() => {
+    if (!config.fullscreen) return;
+    const root = document.documentElement;
+    const { overflow, overscrollBehaviorY } = root.style;
+    root.style.overflow = 'hidden';
+    root.style.overscrollBehaviorY = 'none';
+    return () => {
+      root.style.overflow = overflow;
+      root.style.overscrollBehaviorY = overscrollBehaviorY;
+    };
+  }, [config.fullscreen]);
+
   return (
     <ShellContext.Provider value={value}>
       <div className="paper flex justify-center min-h-dvh overflow-x-clip">

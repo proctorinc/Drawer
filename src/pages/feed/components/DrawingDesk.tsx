@@ -226,6 +226,10 @@ function useDeskFit() {
   // last time it was on screen at this width (a guess until then)
   const chrome = useRef<Partial<Record<Fit, number>>>({});
   const chromeWidth = useRef(0);
+  // The shortest the desk has been at this width. A browser's toolbars
+  // sliding away mid-drawing make the desk taller; acting on that swapped the
+  // layout back and forth as they came and went, so the extra room goes unused.
+  const shortest = useRef(Infinity);
   const fitRef = useRef(fit);
   fitRef.current = fit;
 
@@ -243,12 +247,16 @@ function useDeskFit() {
       if (deskWidth !== chromeWidth.current) {
         chromeWidth.current = deskWidth;
         chrome.current = {};
+        shortest.current = Infinity;
       }
       // The frame's 2px border goes around the canvas
       const width = Math.min(content.clientWidth - 4, MAX_CANVAS);
       // Fractional heights, so rounding never pushes the bottom off by a pixel
-      const deskHeight = main.getBoundingClientRect().height;
-      const height = area.getBoundingClientRect().height;
+      const actualHeight = main.getBoundingClientRect().height;
+      shortest.current = Math.min(shortest.current, actualHeight);
+      const grown = actualHeight - shortest.current;
+      const deskHeight = shortest.current;
+      const height = area.getBoundingClientRect().height - grown;
       const current = fitRef.current;
       // Everything in the column except the canvas
       const extra = content.getBoundingClientRect().height - sizeRef.current;
@@ -404,7 +412,9 @@ const Desk: FC<DrawingDeskProps> = ({
     <div
       ref={deskRef}
       className={cn(
-        'flex justify-center h-dvh overflow-hidden overscroll-none touch-none',
+        // The height with the browser's toolbars showing, which doesn't change
+        // as they slide in and out
+        'flex justify-center h-svh overflow-hidden overscroll-none touch-none',
         className,
       )}
     >
