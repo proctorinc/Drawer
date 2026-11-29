@@ -61,6 +61,9 @@
   --color-xmas-green: #2f9e5b;
   --color-xmas-gold: #ffb400;
   --color-snow: #9fb6cf;
+  /* The Grinch's side on his days: his green, and a soft tint of it */
+  --color-grinch-green: #4f8a1f;
+  --color-grinch-tint: #eef6e4;
   --animate-blink: blink 1.8s ease-in-out infinite;
   --animate-twinkle: twinkle 1.4s ease-in-out infinite;
   /* Today's slot in a day tally: a slow, soft red glow that swells and fades */

@@ -27,10 +27,11 @@ var (
 	aiGreatCountQuery = `SELECT COUNT(*)` + judgedDoodlesOf + scoredFairly + ` AND r.score >= 8`
 	aiLowCountQuery   = `SELECT COUNT(*)` + judgedDoodlesOf + scoredFairly + ` AND r.score < 2`
 	aiJudgesMetQuery  = `SELECT COUNT(DISTINCT r.personality_id)` + judgedDoodlesOf
-	// The Grinch scores faults, so a flat 0 from him takes a flawless doodle
-	grinchZeroCountQuery = `SELECT COUNT(*)` + judgedDoodlesOf + ` AND r.personality_id = 'ai-grinch' AND r.score = 0`
-	// Drawing badly enough on purpose that the Grinch takes you as his accomplice (ai.AccompliceScore)
-	grinchSideCountQuery = `SELECT COUNT(*)` + judgedDoodlesOf + ` AND r.personality_id = 'ai-grinch' AND r.score >= 7`
+	// The Grinch's 9s and up, for each side of his days
+	joinedGrinch         = `EXISTS (SELECT 1 FROM judge_pledges jp WHERE jp.user_id = s.user_id AND jp.day = s.day AND jp.joined = 1)`
+	grinchBestQuery      = `SELECT COUNT(*)` + judgedDoodlesOf + ` AND r.personality_id = 'ai-grinch' AND r.score >= 9 AND `
+	grinchZeroCountQuery = grinchBestQuery + `NOT ` + joinedGrinch
+	grinchSideCountQuery = grinchBestQuery + joinedGrinch
 )
 
 func countFor(repo *sql.DB, ctx context.Context, query, userID string) (int, error) {
@@ -79,12 +80,14 @@ func CalculateAIJudgesMet(repo *sql.DB, ctx context.Context, userID string) (int
 	return countFor(repo, ctx, aiJudgesMetQuery, userID)
 }
 
-// CalculateGrinchZeroCount is how many of the user's doodles the Grinch scored a flat 0
+// CalculateGrinchZeroCount is how many of the user's doodles for Santa's side the Grinch scored
+// 9 or more (the "too much cheer" achievement, still named for his old flat 0)
 func CalculateGrinchZeroCount(repo *sql.DB, ctx context.Context, userID string) (int, error) {
 	return countFor(repo, ctx, grinchZeroCountQuery, userID)
 }
 
-// CalculateGrinchSideCount is how many of the user's doodles the Grinch took as an accomplice's
+// CalculateGrinchSideCount is how many of the user's doodles for the Grinch's side he scored 9
+// or more
 func CalculateGrinchSideCount(repo *sql.DB, ctx context.Context, userID string) (int, error) {
 	return countFor(repo, ctx, grinchSideCountQuery, userID)
 }

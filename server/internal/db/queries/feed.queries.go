@@ -118,7 +118,7 @@ func loadSubmissions(repo *sql.DB, ctx context.Context, cfg *config.Config, wher
 	var creatorCreatedAt sql.NullTime
 	var creatorColorHue *int
 	err := queryEach(repo, ctx, `
-		SELECT us.id, us.day, us.created_at, dp.colors, dp.prompt, `+activityUserColumns("u")+`, `+activityUserColumns("dpu")+`
+		SELECT us.id, us.day, us.created_at, `+SideColors("us", "dp")+`, `+SidePrompt("us", "dp")+`, `+SideOf("us", "dp")+`, `+activityUserColumns("u")+`, `+activityUserColumns("dpu")+`
 		FROM user_submissions us
 		JOIN daily_prompts dp ON dp.day = us.day
 		JOIN users u ON u.id = us.user_id
@@ -126,7 +126,7 @@ func loadSubmissions(repo *sql.DB, ctx context.Context, cfg *config.Config, wher
 		WHERE `+where+`
 		ORDER BY us.day DESC, us.created_at DESC`,
 		args,
-		append([]any{&sub.ID, &sub.Day, &sub.CreatedAt, &colorsJSON, &sub.Prompt}, append(activityUserDest(&sub.User),
+		append([]any{&sub.ID, &sub.Day, &sub.CreatedAt, &colorsJSON, &sub.Prompt, &sub.Side}, append(activityUserDest(&sub.User),
 			&creatorID, &creatorUsername, &creatorEmail, &creatorCreatedAt, &creatorAvatarType, &creatorAvatarURL, &creatorDecoration, &creatorColorHue)...),
 		func() {
 			s := sub

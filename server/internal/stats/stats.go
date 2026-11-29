@@ -46,9 +46,9 @@ var (
 	AI_GREAT_TOTAL  StatsField = "AI_GREAT_TOTAL"
 	AI_LOW_TOTAL    StatsField = "AI_LOW_TOTAL"
 	AI_JUDGES_MET   StatsField = "AI_JUDGES_MET"
-	// Doodles the Grinch scored a flat 0, his rarest verdict (a secret achievement)
+	// Doodles for Santa's side the Grinch scored 9 or more (a secret achievement)
 	GRINCH_ZERO_TOTAL StatsField = "GRINCH_ZERO_TOTAL"
-	// Doodles bad enough that the Grinch took you as his accomplice (a secret achievement)
+	// Doodles for the Grinch's side he scored 9 or more (a secret achievement)
 	GRINCH_SIDE_TOTAL StatsField = "GRINCH_SIDE_TOTAL"
 	// Thanksgivings (US: the fourth Thursday of November) the user doodled on
 	THANKSGIVING_TOTAL StatsField = "THANKSGIVING_TOTAL"

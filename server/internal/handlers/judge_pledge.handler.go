@@ -17,11 +17,11 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// todaysPledge is the signed-in player's answer to today's judge, when it's one that scores
-// backwards (the Grinch); nil otherwise, or if they haven't answered. Errors are logged and
-// treated as no answer: it's only a nicety on the drawing page.
+// todaysPledge is whose side the signed-in player took today, when today's judge has players
+// pick a side (the Grinch); nil otherwise, or if they haven't picked. Errors are logged and
+// treated as no pick: they leave the player on Santa's side.
 func todaysPledge(c *gin.Context, p models.AIPersonality) *bool {
-	if !p.ScoresBackwards {
+	if !p.PicksSides {
 		return nil
 	}
 	appCtx := requestContext.GetCtx(c)
@@ -34,9 +34,9 @@ func todaysPledge(c *gin.Context, p models.AIPersonality) *bool {
 }
 
 // canPledge reports whether today's judge is asking the signed-in player to pick a side and
-// they still can: it scores backwards and they haven't drawn yet.
-func canPledge(c *gin.Context, p models.AIPersonality) bool {
-	if !p.ScoresBackwards {
+// they still can: it has players pick one, and they haven't picked one or drawn yet.
+func canPledge(c *gin.Context, p models.AIPersonality, pledge *bool) bool {
+	if !p.PicksSides || pledge != nil {
 		return false
 	}
 	appCtx := requestContext.GetCtx(c)
@@ -52,16 +52,16 @@ func canPledge(c *gin.Context, p models.AIPersonality) bool {
 // today, for his intro. Errors are logged and treated as a first visit.
 func lastVisitHistory(c *gin.Context, today string) ai.IntroHistory {
 	appCtx := requestContext.GetCtx(c)
-	joined, score, err := queries.GetLastJudgePledge(appCtx.DB, c.Request.Context(), middleware.GetUserID(c), today)
+	joined, err := queries.GetLastJudgePledge(appCtx.DB, c.Request.Context(), middleware.GetUserID(c), today)
 	if err != nil {
 		log.Printf("Error loading the last judge pledge: %v", err)
 	}
-	return ai.HistoryFor(joined, score)
+	return ai.HistoryFor(joined)
 }
 
-// HandleSaveJudgePledge answers today's judge when it's one that scores backwards (the Grinch)
-// and his intro asked you to join his plot: {"joined": true} to join him, false to refuse.
-// You can change your mind until you draw: 409 after that, and 400 on a day he isn't judging.
+// HandleSaveJudgePledge picks your side when today's judge has players pick one (the Grinch):
+// {"joined": true} for his side, false for Santa's. Your side decides the prompt you draw. It's
+// final: 409 once you've picked or drawn, and 400 on a day he isn't judging.
 func HandleSaveJudgePledge(c *gin.Context) {
 	appCtx := requestContext.GetCtx(c)
 	ctx := c.Request.Context()
@@ -80,7 +80,7 @@ func HandleSaveJudgePledge(c *gin.Context) {
 		c.AbortWithStatusJSON(http.StatusInternalServerError, Error("Failed to save your answer"))
 		return
 	}
-	if err != nil || !p.ScoresBackwards {
+	if err != nil || !p.PicksSides {
 		c.AbortWithStatusJSON(http.StatusBadRequest, Error("Today's judge isn't asking"))
 		return
 	}
@@ -97,6 +97,10 @@ func HandleSaveJudgePledge(c *gin.Context) {
 	err = queries.SaveJudgePledge(appCtx.DB, ctx, middleware.GetUserID(c), today, p.ID, eventID, *body.Joined)
 	if errors.Is(err, queries.ErrPledgeAfterDrawing) {
 		c.AbortWithStatusJSON(http.StatusConflict, Error("You've already drawn today's doodle"))
+		return
+	}
+	if errors.Is(err, queries.ErrAlreadyPledged) {
+		c.AbortWithStatusJSON(http.StatusConflict, Error("You've already picked a side"))
 		return
 	}
 	if err != nil {

@@ -10,7 +10,7 @@ import { cn } from '@/utils';
 export interface TodaysJudge {
   judge: AIJudge;
   criteria: Array<Omit<AICriterionScore, 'score'>>;
-  /** Only for the Grinch: you joined his plot (true), refused (false), or haven't said */
+  /** Only for the Grinch: you joined his side (true), stuck with Santa's (false), or haven't said */
   pledge?: boolean | null;
 }
 
@@ -65,10 +65,11 @@ export const TodaysJudgeChip: FC<{
           <AIJudgeAvatar judge={judge} size="xs" className="flex-none" />
           <span className="truncate">
             judged by <span className="underline">{judge.name}</span>
-            {/* Your mission for the day, by the side you took in his intro */}
-            {judge.scoresBackwards &&
+            {/* Your mission for the day, by the side you took */}
+            {judge.picksSides &&
+              pledge != null &&
               (pledge ? (
-                <b className="font-bold text-xmas-green"> · draw it badly!</b>
+                <b className="font-bold text-xmas-green"> · make him proud!</b>
               ) : (
                 <b className="font-bold text-xmas-red"> · make him furious!</b>
               ))}

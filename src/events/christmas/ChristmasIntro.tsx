@@ -123,8 +123,8 @@ const ChristmasIntroSheet: FC<SheetProps> = ({ event, open, onClose }) => {
           }
           title="don't feed the grinch"
         >
-          a grumpy green fella's been spotted skulking around the doodles.
-          he'll be very persuasive. don't take the deal
+          a grumpy green fella's been spotted skulking around the doodles. on
+          his days, pick a side: draw santa's prompt, or his dark take on it
         </Point>
       </ul>
 
@@ -143,8 +143,8 @@ const ChristmasIntroSheet: FC<SheetProps> = ({ event, open, onClose }) => {
           </div>
           {extras.length > 0 && (
             <p className="text-center text-pencil">
-              plus {extras.length} more to find on the event page, a few of
-              them the grinch's
+              plus {extras.length} more to find on the event page, a few of them
+              the grinch's
             </p>
           )}
         </section>

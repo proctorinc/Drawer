@@ -7,8 +7,19 @@ import {
 import { apiClient } from './apiClient';
 import type { Pencil } from '@/drawing/pencils';
 
+/** Whose side a player takes on a Grinch day: his (the dark prompt) or Santa's */
+export type Side = 'santa' | 'grinch';
+
+/** One side's version of a day's prompt */
+export interface PromptSide {
+  prompt: string;
+  colors: Array<string>;
+  pencils?: Array<Pencil>;
+}
+
 export interface DailyPrompt {
   day: string;
+  /** Your colors, pencils and prompt: your side's, on a Grinch day */
   colors: Array<string>;
   /** The day's own pencils; left out for the usual three (see pencilsFor) */
   pencils?: Array<Pencil>;
@@ -17,6 +28,10 @@ export interface DailyPrompt {
   createdBy: User | null;
   /** A sticker players can put on their drawing; left out for none */
   sticker?: { kind: string; size: number; maxChars?: number };
+  /** Only on a Grinch day: both sides' prompts, for picking one */
+  sides?: Record<Side, PromptSide>;
+  /** Only on a Grinch day: the side you picked, or null before you pick */
+  side?: Side | null;
 }
 
 export interface PromptSuggestion {
@@ -190,6 +205,8 @@ export interface UserPromptSubmission extends DailyPrompt {
    * image or AI verdict, and you can't comment or react till you've drawn it
    */
   locked?: boolean;
+  /** Only on a Grinch day: the side its artist drew for */
+  side?: Side;
 }
 
 /** A redo an admin gave you: for one missed day, or any (day null) */
@@ -236,6 +253,8 @@ export interface AIJudge {
    * nothing: no XP bonus, gold frame or score achievements
    */
   scoresBackwards?: boolean;
+  /** Has players pick a side, his or Santa's, each with its own prompt (the Grinch) */
+  picksSides?: boolean;
 }
 
 /**

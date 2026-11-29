@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useRouterState } from '@tanstack/react-router';
 import { AIJudgeAvatar } from './AIJudgeAvatar';
 import { useTypewriter, withoutArticle } from './AIDialogue';
@@ -8,6 +8,7 @@ import type { AIJudge } from '@/api/Api';
 import { fetchAPI } from '@/api/apiClient';
 import { useAnimationQueue } from '@/animations/AnimationQueue';
 import { useDailyPrompt } from '@/daily/DailyPromptContext';
+import { usePickSide } from '@/daily/sides';
 import useAuth from '@/auth/hooks/useAuth';
 import Button from '@/components/Button';
 import { SpeakerIcon } from '@/components/icons';
@@ -20,46 +21,25 @@ export interface JudgeIntro {
   prompt: string;
   lines: Array<string>;
   /**
-   * Only when the judge scores backwards (the Grinch): whether you joined his
-   * plot (true), refused (false), or haven't answered (null)
+   * Only when the judge has you pick a side (the Grinch): whether you joined
+   * his (true), stuck with Santa's (false), or haven't picked (null)
    */
   pledge?: boolean | null;
   /** The Grinch is asking whose side you're on, and you haven't drawn yet */
   canPledge?: boolean;
   /**
    * What the Grinch remembers of your last visit, which picked his ask: a new
-   * face, a loyal accomplice, a traitor (joined, then drew well), a rebel
-   * (refused, drew well) or a secret fan (refused, then drew badly anyway)
+   * face, or whose side you took last time
    */
   history?: IntroHistory;
   /** What he says after you answer, before you draw: to a yes, and to a no */
   replies?: { yes: string; no: string };
 }
 
-export type IntroHistory =
-  | 'first'
-  | 'loyal'
-  | 'traitor'
-  | 'rebel'
-  | 'secretFan';
+export type IntroHistory = 'first' | 'joined' | 'refused';
 
-/** The yes (join or stay with him) and no buttons for his ask, by your history */
-const PLEDGE_LABELS: Record<IntroHistory, { yes: string; no: string }> = {
-  first: { yes: 'Join him', no: 'Never!' },
-  loyal: { yes: 'Stay loyal', no: 'Quit him' },
-  traitor: { yes: 'Come crawling back', no: 'Never!' },
-  rebel: { yes: 'Switch sides', no: 'Still never!' },
-  secretFan: { yes: 'Admit it, join him', no: 'Never!' },
-};
-
-/** Answers the Grinch's ask: join his plot to ruin the day, or refuse */
-export const saveJudgePledge = async (joined: boolean) => {
-  const response = await fetchAPI('POST', '/ai/judge/today/pledge', {
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ joined }),
-  });
-  if (!response.ok) throw new Error('Failed to save your answer');
-};
+/** The answers to his ask: kept short, so both fit on one line in the bubble */
+const PLEDGE_LABELS = { yes: 'Join him', no: 'Santa' };
 
 /** Fetches the judge's intro; null when judging is off or there's no prompt */
 const fetchJudgeIntro = async (): Promise<JudgeIntro | null> => {
@@ -117,9 +97,9 @@ type DialogueProps = {
   onAccept: () => void;
   onClose: () => void;
   /**
-   * Set when the Grinch is asking you to join his plot (and you haven't drawn
-   * yet): the last page asks yes or no instead of "let's draw". This gets the
-   * answer; then he replies to it before you're sent off to draw.
+   * Set when the Grinch is asking you to pick a side (and you haven't drawn
+   * yet): the last page asks his or Santa's instead of "let's draw". This gets
+   * the answer; then he replies to it before you're sent off to draw.
    */
   onPledge?: (joined: boolean) => void;
 };
@@ -137,8 +117,7 @@ export const JudgeIntroDialogue: FC<DialogueProps> = ({
 }) => {
   const { judge, prompt } = intro;
   // The Grinch has stolen the day: the lights go out and he makes an entrance
-  const stolen = !!judge.scoresBackwards;
-  const labels = PLEDGE_LABELS[intro.history ?? 'first'];
+  const stolen = !!judge.picksSides;
   // His reply to your answer, once you've given it: one more page
   const [reply, setReply] = useState<string | null>(null);
   const lines = reply === null ? intro.lines : [...intro.lines, reply];
@@ -261,7 +240,7 @@ export const JudgeIntroDialogue: FC<DialogueProps> = ({
                   <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
                     {/* His side */}
                     <SideFace src={judge.avatarUrl} />
-                    {labels.yes}
+                    {PLEDGE_LABELS.yes}
                     {intro.pledge === true && ' ✓'}
                   </span>
                 </Button>
@@ -278,7 +257,7 @@ export const JudgeIntroDialogue: FC<DialogueProps> = ({
                   <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
                     {/* Christmas's side */}
                     <SideFace src="/ai/santa.svg" />
-                    {labels.no}
+                    {PLEDGE_LABELS.no}
                     {intro.pledge === false && ' ✓'}
                   </span>
                 </Button>
@@ -357,7 +336,7 @@ export const JudgeIntroPlayer: FC<{
 }> = ({ intro, onDone }) => {
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const queryClient = useQueryClient();
+  const pickSide = usePickSide();
 
   useEffect(() => markIntroSeen(intro.day), [intro.day]);
 
@@ -378,18 +357,8 @@ export const JudgeIntroPlayer: FC<{
       onAccept={accept}
       onPledge={
         asking
-          ? (joined) => {
-              saveJudgePledge(joined)
-                .catch(() => {
-                  // He just won't know; not worth stopping you from drawing
-                })
-                .finally(
-                  () =>
-                    void queryClient.invalidateQueries({
-                      queryKey: ['ai', 'judge', 'today'],
-                    }),
-                );
-            }
+          ? // A failure leaves you unpicked: the desk asks again before you draw
+            (joined) => pickSide.mutate(joined ? 'grinch' : 'santa')
           : undefined
       }
     />

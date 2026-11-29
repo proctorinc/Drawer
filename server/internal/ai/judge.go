@@ -114,7 +114,7 @@ func Run(ctx context.Context, provider Provider, req Request) (Verdict, error) {
 	if err == nil {
 		var verdict Verdict
 		if verdict, err = ParseEvaluation(raw, req.Personality, req.Swing); err == nil {
-			verdict.Pledge, verdict.Day = req.Pledge, req.Day
+			verdict.Pledge, verdict.Day, verdict.PicksSides = req.Pledge, req.Day, req.Personality.PicksSides
 			attempt = verdict
 		} else {
 			call.Error = err.Error()
@@ -298,18 +298,18 @@ func StartNewSubmissionReview(ctx context.Context, repo *sql.DB, cfg *config.Con
 		provider:     NewProvider(settings),
 		submissionID: submissionID,
 		artistID:     sub.UserID,
-		req:          Request{Personality: personality, Prompt: sub.Prompt, PromptContext: sub.PromptContext, Pledge: pledge, Day: sub.Day},
+		req:          Request{Personality: personality.ForSide(pledge), Prompt: sub.Prompt, PromptContext: sub.PromptContext, Pledge: pledge, Day: sub.Day},
 	}, nil
 }
 
-// PledgeFor is what the artist promised a judge that scores backwards before drawing day's
-// doodle (nil for any other judge, or when they never answered), for Request.Pledge.
+// PledgeFor is whose side the artist took before drawing day's doodle, for a judge that has
+// players pick a side (nil for any other judge, or when they never picked), for Request.Pledge.
 func PledgeFor(repo *sql.DB, ctx context.Context, p models.AIPersonality, userID, day string) (*bool, error) {
 	return pledgeFor(repo, ctx, p, userID, day)
 }
 
 func pledgeFor(repo *sql.DB, ctx context.Context, p models.AIPersonality, userID, day string) (*bool, error) {
-	if !p.ScoresBackwards {
+	if !p.PicksSides {
 		return nil, nil
 	}
 	return queries.GetJudgePledge(repo, ctx, userID, day)

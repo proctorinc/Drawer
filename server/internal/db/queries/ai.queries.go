@@ -54,7 +54,7 @@ func SetAISettings(repo *sql.DB, ctx context.Context, values map[string]string) 
 
 // --- Personalities ---
 
-const aiPersonalityColumns = `id, slug, name, bio, system_prompt, avatar_url, decoration, is_default, event_id, enabled, created_at, scores_backwards, score_floor`
+const aiPersonalityColumns = `id, slug, name, bio, system_prompt, avatar_url, decoration, is_default, event_id, enabled, created_at, scores_backwards, score_floor, picks_sides`
 
 func scanAIPersonality(row eventRowScanner) (models.AIPersonality, error) {
 	var (
@@ -62,7 +62,7 @@ func scanAIPersonality(row eventRowScanner) (models.AIPersonality, error) {
 		eventID sql.NullString
 	)
 	err := row.Scan(&p.ID, &p.Slug, &p.Name, &p.Bio, &p.SystemPrompt, &p.AvatarURL, &p.Decoration,
-		&p.IsDefault, &eventID, &p.Enabled, &p.CreatedAt, &p.ScoresBackwards, &p.ScoreFloor)
+		&p.IsDefault, &eventID, &p.Enabled, &p.CreatedAt, &p.ScoresBackwards, &p.ScoreFloor, &p.PicksSides)
 	if err != nil {
 		return models.AIPersonality{}, err
 	}
@@ -73,10 +73,16 @@ func scanAIPersonality(row eventRowScanner) (models.AIPersonality, error) {
 	return p, nil
 }
 
-func getAICriteria(repo *sql.DB, ctx context.Context, personalityID string) ([]models.AICriterion, error) {
+// Which side criteria score (ai_criteria.side): everyone's, or only the Grinch side's
+const (
+	criteriaForAll    = ""
+	criteriaForGrinch = "grinch"
+)
+
+func getAICriteria(repo *sql.DB, ctx context.Context, personalityID, side string) ([]models.AICriterion, error) {
 	rows, err := repo.QueryContext(ctx, `
 		SELECT id, name, description, image_url FROM ai_criteria
-		WHERE personality_id = ? ORDER BY position ASC`, personalityID)
+		WHERE personality_id = ? AND side = ? ORDER BY position ASC`, personalityID, side)
 	if err != nil {
 		return nil, fmt.Errorf("error fetching criteria for %s: %w", personalityID, err)
 	}
@@ -93,12 +99,22 @@ func getAICriteria(repo *sql.DB, ctx context.Context, personalityID string) ([]m
 	return criteria, rows.Err()
 }
 
+// loadAICriteria fills in p's criteria, for everyone and for the Grinch's side.
+func loadAICriteria(repo *sql.DB, ctx context.Context, p *models.AIPersonality) error {
+	var err error
+	if p.Criteria, err = getAICriteria(repo, ctx, p.ID, criteriaForAll); err != nil {
+		return err
+	}
+	p.GrinchCriteria, err = getAICriteria(repo, ctx, p.ID, criteriaForGrinch)
+	return err
+}
+
 func getAIPersonality(repo *sql.DB, ctx context.Context, where string, args ...any) (models.AIPersonality, error) {
 	p, err := scanAIPersonality(repo.QueryRowContext(ctx, `SELECT `+aiPersonalityColumns+` FROM ai_personalities `+where, args...))
 	if err != nil {
 		return models.AIPersonality{}, err
 	}
-	if p.Criteria, err = getAICriteria(repo, ctx, p.ID); err != nil {
+	if err := loadAICriteria(repo, ctx, &p); err != nil {
 		return models.AIPersonality{}, err
 	}
 	return p, nil
@@ -142,7 +158,7 @@ func ListAIPersonalities(repo *sql.DB, ctx context.Context) ([]models.AIPersonal
 
 	// Criteria after the rows are closed: local SQLite has a single connection
 	for i := range list {
-		if list[i].Criteria, err = getAICriteria(repo, ctx, list[i].ID); err != nil {
+		if err := loadAICriteria(repo, ctx, &list[i]); err != nil {
 			return nil, err
 		}
 	}
@@ -198,7 +214,8 @@ func SaveAIPersonality(repo *sql.DB, ctx context.Context, p models.AIPersonality
 			}
 		}
 
-		if _, err := tx.ExecContext(ctx, `DELETE FROM ai_criteria WHERE personality_id = ?`, p.ID); err != nil {
+		// Admins edit only the criteria for everyone; the Grinch side's stay as they are
+		if _, err := tx.ExecContext(ctx, `DELETE FROM ai_criteria WHERE personality_id = ? AND side = ?`, p.ID, criteriaForAll); err != nil {
 			return err
 		}
 		for i := range p.Criteria {
@@ -404,7 +421,7 @@ type AdminAIReview struct {
 // ListRecentAIReviews returns the newest reviews of every status, newest first.
 func ListRecentAIReviews(repo *sql.DB, ctx context.Context, limit int) ([]AdminAIReview, error) {
 	rows, err := repo.QueryContext(ctx, `
-		SELECT `+aiReviewColumns+`, dp.prompt, s.day, u.id, u.username, u.created_at, u.avatar_type, u.avatar_url, u.decoration, u.color_hue
+		SELECT `+aiReviewColumns+`, `+SidePrompt("s", "dp")+`, s.day, u.id, u.username, u.created_at, u.avatar_type, u.avatar_url, u.decoration, u.color_hue
 		FROM ai_reviews r
 		JOIN ai_personalities p ON p.id = r.personality_id
 		JOIN user_submissions s ON s.id = r.submission_id
@@ -465,7 +482,7 @@ func GetSubmissionForAIReview(repo *sql.DB, ctx context.Context, submissionID st
 		promptContext sql.NullString
 	)
 	err := repo.QueryRowContext(ctx, `
-		SELECT s.id, s.user_id, u.username, s.day, dp.prompt, dp.judge_context
+		SELECT s.id, s.user_id, u.username, s.day, `+SidePrompt("s", "dp")+`, dp.judge_context
 		FROM user_submissions s
 		JOIN users u ON u.id = s.user_id
 		LEFT JOIN daily_prompts dp ON dp.day = s.day
@@ -478,7 +495,7 @@ func GetSubmissionForAIReview(repo *sql.DB, ctx context.Context, submissionID st
 // week, dated when the judge finished, for the activity bell.
 func GetAIReviewActivity(repo *sql.DB, ctx context.Context, userID string, cfg *config.Config) ([]models.Activity, error) {
 	rows, err := repo.QueryContext(ctx, `
-		SELECT `+aiReviewColumns+`, r.updated_at, r.heard_at, COALESCE(dp.prompt, ''), `+activityUserColumns("u")+`
+		SELECT `+aiReviewColumns+`, r.updated_at, r.heard_at, COALESCE(`+SidePrompt("s", "dp")+`, ''), `+activityUserColumns("u")+`
 		FROM ai_reviews r
 		JOIN ai_personalities p ON p.id = r.personality_id
 		JOIN user_submissions s ON s.id = r.submission_id

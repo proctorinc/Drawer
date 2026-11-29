@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"slices"
+	"strings"
 	"time"
 
 	_ "github.com/mattn/go-sqlite3"
@@ -405,6 +407,14 @@ func initializeDevData(db *sql.DB, devUserEmail string) error {
 			return fmt.Errorf("failed to apply %s: %w", name, err)
 		}
 	}
+	// The Grinch has players pick a side. schema.sql already has its columns, so only its data
+	sides, err := os.ReadFile("./migrations/1795132991_grinch_picks_sides.up.sql")
+	if err != nil {
+		return fmt.Errorf("failed to read the Grinch's sides: %w", err)
+	}
+	if _, err = db.Exec(withoutAlters(string(sides))); err != nil {
+		return fmt.Errorf("failed to give the Grinch sides: %w", err)
+	}
 
 	// The achievement tabs and the rest of the stickers, from the same seed production gets
 	moreAchievements, err := os.ReadFile("./migrations/1795130710_seed_more_achievements.up.sql")
@@ -487,4 +497,10 @@ func initializeDevData(db *sql.DB, devUserEmail string) error {
 
 	log.Println("Demo data initialized successfully.")
 	return nil
+}
+
+// withoutAlters drops a migration's ALTER TABLE lines, for one whose columns schema.sql already has.
+func withoutAlters(migration string) string {
+	lines := strings.Split(migration, "\n")
+	return strings.Join(slices.DeleteFunc(lines, func(l string) bool { return strings.HasPrefix(l, "ALTER TABLE") }), "\n")
 }

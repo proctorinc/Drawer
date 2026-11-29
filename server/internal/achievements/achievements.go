@@ -251,7 +251,7 @@ func (as *AchievementService) UpdateSubmissionAchievements(userId string) error 
 
 /* Check the AI judge achievements, after one of the user's doodles was reviewed */
 func (as *AchievementService) UpdateJudgeAchievements(userId string) error {
-	return as.updateUserAchievementsByAchievementField(as.DB, as.Ctx, userId, slices.Concat(stats.AI_FIELDS, stats.GRINCH_SCORE_FIELDS))
+	return as.updateUserAchievementsByAchievementField(as.DB, as.Ctx, userId, stats.AI_FIELDS)
 }
 
 /* Check all comment achievements to see if a user has earned any */

@@ -98,7 +98,7 @@ func GetEventLeaderboard(repo *sql.DB, ctx context.Context, userID, firstDay, la
 // with comments, reactions and counts like GET /submission/:id.
 func GetUserSubmissionsInDays(repo *sql.DB, ctx context.Context, cfg *config.Config, userID, firstDay, lastDay string) ([]models.UserPromptSubmission, error) {
 	rows, err := repo.QueryContext(ctx, `
-		SELECT us.id, us.day, dp.colors, dp.prompt, us.created_at,
+		SELECT us.id, us.day, `+SideColors("us", "dp")+`, `+SidePrompt("us", "dp")+`, us.created_at,
 			u.id, u.username, u.email, u.created_at, u.avatar_type, u.avatar_url, u.decoration, u.color_hue,
 			dpu.id, dpu.username, dpu.email, dpu.created_at, dpu.avatar_type, dpu.avatar_url, dpu.decoration, dpu.color_hue,
 			EXISTS(SELECT 1 FROM user_favorite_submissions f WHERE f.user_id = u.id AND f.submission_id = us.id)

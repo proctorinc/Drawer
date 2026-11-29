@@ -16,7 +16,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"reflect"
-	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -1207,8 +1206,9 @@ func TestTheGrinchJudgesChristmasSundays(t *testing.T) {
 	}
 	for _, day := range []string{"2026-11-29", "2026-12-06", "2026-12-13", "2026-12-20", "2026-12-24"} {
 		p, err := queries.PickAIPersonality(repo, ctx, event.ID, day)
-		if err != nil || p.ID != "ai-grinch" || !p.ScoresBackwards || len(p.Criteria) != 2 {
-			t.Errorf("%s: judge = %s (backwards %v, %d criteria), %v; want the Grinch, backwards, with 2", day, p.ID, p.ScoresBackwards, len(p.Criteria), err)
+		if err != nil || p.ID != "ai-grinch" || !p.PicksSides || p.ScoresBackwards || len(p.Criteria) != 2 || len(p.GrinchCriteria) != 2 {
+			t.Errorf("%s: judge = %s (sides %v, backwards %v, %d+%d criteria), %v; want the Grinch, picking sides, 2 criteria a side",
+				day, p.ID, p.PicksSides, p.ScoresBackwards, len(p.Criteria), len(p.GrinchCriteria), err)
 		}
 	}
 	for _, day := range []string{"2026-11-27", "2026-12-01", "2026-12-25"} {
@@ -1216,24 +1216,27 @@ func TestTheGrinchJudgesChristmasSundays(t *testing.T) {
 			t.Errorf("%s: judge = %s; want Santa", day, p.ID)
 		}
 	}
-	// His criteria are what he wants, and each tells players to go against him
+	// Each side is scored on its own criteria, with the prompt the usual way round
 	g, _ := queries.GetAIPersonality(repo, ctx, "ai-grinch")
-	names := []string{}
-	for _, c := range g.ScoredCriteria() {
-		names = append(names, c.Name)
-		if !strings.Contains(c.Description, "him") {
-			t.Errorf("%s should dare players to go against him: %s", c.Name, c.Description)
+	yes, no := true, false
+	for pledge, want := range map[*bool]string{&no: "the prompt, sickening cheer, goody-goody", &yes: "the prompt, mayhem, dastardly"} {
+		names := []string{}
+		for _, c := range g.ForSide(pledge).ScoredCriteria() {
+			names = append(names, c.Name)
+		}
+		if strings.Join(names, ", ") != want {
+			t.Errorf("joined %v: the Grinch's criteria = %v; want %s", *pledge, names, want)
 		}
 	}
-	if strings.Join(names, ", ") != "spoiled, humbug, cave art" {
-		t.Errorf("the Grinch's criteria = %v", names)
+
+	// Saving him from the admin page keeps his side's criteria
+	if _, err := queries.SaveAIPersonality(repo, ctx, g); err != nil {
+		t.Fatal(err)
 	}
-	// Players never hear outright that he scores backwards
-	for _, giveaway := range []string{"backwards", "upside", "0", "zero", "low score"} {
-		if strings.Contains(strings.ToLower(g.Bio), giveaway) {
-			t.Errorf("the Grinch's bio gives it away (%q): %s", giveaway, g.Bio)
-		}
+	if saved, _ := queries.GetAIPersonality(repo, ctx, "ai-grinch"); len(saved.Criteria) != 2 || len(saved.GrinchCriteria) != 2 {
+		t.Errorf("after saving, criteria = %v, Grinch side's = %v", saved.Criteria, saved.GrinchCriteria)
 	}
+
 }
 
 func TestDoodlemasSplitsSantasDaysWithTheUnionElves(t *testing.T) {
@@ -1368,95 +1371,33 @@ func TestABackwardsJudgeScoresFaultsAsGiven(t *testing.T) {
 	}
 }
 
-func TestAGrinchZeroIsARealZero(t *testing.T) {
+func TestTheGrinchsSecretsGoToEachSidesBest(t *testing.T) {
 	repo := dbtest.NewEventsDB(t)
 	ctx := context.Background()
 	dbtest.Exec(t, repo, `INSERT INTO users (id, username, email) VALUES ('u1', 'u1', 'u1@example.com')`)
-	dbtest.Exec(t, repo, `INSERT INTO user_submissions (id, user_id, day) VALUES ('s1', 'u1', '2026-11-29')`)
+	dbtest.Exec(t, repo, `INSERT INTO user_submissions (id, user_id, day) VALUES ('santa', 'u1', '2026-11-29'), ('grinch', 'u1', '2026-12-06'), ('meh', 'u1', '2026-12-13')`)
+	dbtest.Exec(t, repo, `INSERT INTO judge_pledges (user_id, day, personality_id, joined) VALUES
+		('u1', '2026-11-29', 'ai-grinch', 0), ('u1', '2026-12-06', 'ai-grinch', 1), ('u1', '2026-12-13', 'ai-grinch', 1)`)
+	dbtest.Exec(t, repo, `INSERT INTO ai_reviews (submission_id, personality_id, status, score) VALUES
+		('santa', 'ai-grinch', 'done', 9.2), ('grinch', 'ai-grinch', 'done', 9), ('meh', 'ai-grinch', 'done', 6)`)
 
-	g, err := queries.GetAIPersonality(repo, ctx, "ai-grinch")
-	if err != nil {
-		t.Fatal(err)
+	if n, err := queries.CalculateGrinchZeroCount(repo, ctx, "u1"); err != nil || n != 1 {
+		t.Errorf("Santa's side 9s = %d, %v; want 1", n, err)
 	}
-	answer := `{"prompt": "nailed", "promptScore": 10, "criteria": [{"id": "ai-grinch-humbug", "score": 0}, {"id": "ai-grinch-cave-art", "score": 0}], "score": 0, "comment": "Bah."}`
-	if _, err := Review(ctx, repo, fakeProvider{answer: answer}, "s1", Request{Personality: g}, RunMeta{Kind: queries.AIRunRerun, UserID: "u1"}); err != nil {
-		t.Fatal(err)
+	if n, err := queries.CalculateGrinchSideCount(repo, ctx, "u1"); err != nil || n != 1 {
+		t.Errorf("the Grinch's side 9s = %d, %v; want 1", n, err)
 	}
-	subs := []*models.UserPromptSubmission{{ID: "s1"}}
-	if err := queries.AttachAIReviews(repo, ctx, subs); err != nil {
-		t.Fatal(err)
-	}
-	if r := subs[0].AIReview; r == nil || *r.Score != 0 {
-		t.Fatalf("the Grinch's review = %+v; want a 0", r)
-	}
-	// It counts as a 0 everywhere (no perfect ten), and as the secret achievement's goal
-	if best, _ := queries.CalculateAIBestScore(repo, ctx, "u1"); best != 0 {
-		t.Errorf("best judge score = %d; want 0", best)
-	}
-	if zeros, err := queries.CalculateGrinchZeroCount(repo, ctx, "u1"); err != nil || zeros != 1 {
-		t.Errorf("Grinch zeros = %d, %v; want 1", zeros, err)
+	// His scores count like anyone's now
+	if best, _ := queries.CalculateAIBestScore(repo, ctx, "u1"); best != 9 {
+		t.Errorf("best judge score = %d; want his 9", best)
 	}
 	var hidden bool
 	if err := repo.QueryRow(`SELECT hidden FROM achievements WHERE id = 'grinch-zero' AND achievement_field = 'GRINCH_ZERO_TOTAL'`).Scan(&hidden); err != nil || !hidden {
 		t.Errorf("the Grinch achievement should be secret: hidden %v, %v", hidden, err)
 	}
-}
-
-func TestGrinchScoresEarnByFury(t *testing.T) {
-	repo := dbtest.NewEventsDB(t)
-	ctx := context.Background()
-	dbtest.Exec(t, repo, `INSERT INTO users (id, username, email) VALUES ('u1', 'u1', 'u1@example.com')`)
-	dbtest.Exec(t, repo, `INSERT INTO user_submissions (id, user_id, day) VALUES ('lazy', 'u1', '2026-11-29'), ('nice', 'u1', '2026-11-30')`)
-	// A lazy scribble the Grinch loved, and a decent doodle Santa liked
-	dbtest.Exec(t, repo, `INSERT INTO ai_reviews (submission_id, personality_id, status, score) VALUES
-		('lazy', 'ai-grinch', 'done', 10), ('nice', 'ai-santa', 'done', 6.5)`)
-
-	if best, _ := queries.CalculateAIBestScore(repo, ctx, "u1"); best != 6 {
-		t.Errorf("best judge score = %d; want Santa's 6, not the Grinch's 10", best)
-	}
-	if great, _ := queries.CalculateAIGreatCount(repo, ctx, "u1"); great != 0 {
-		t.Errorf("great doodles = %d; want none", great)
-	}
-	if reviewed, _ := queries.CalculateAIReviewCount(repo, ctx, "u1"); reviewed != 2 {
-		t.Errorf("reviews = %d; his still counts as a review", reviewed)
-	}
-	events, err := queries.GetXPEventsSince(repo, ctx, "u1", time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, e := range events {
-		if e.Kind == "judge100" {
-			t.Errorf("the Grinch's 10 earned a judge bonus: %+v", e)
-		}
-	}
-	// A lazy 10 makes him an accomplice, once
-	if side, _ := queries.CalculateGrinchSideCount(repo, ctx, "u1"); side != 1 {
-		t.Errorf("accomplice doodles = %d; want 1", side)
-	}
-
-	// Making him furious is what pays: his 1 is worth a 9 in XP
-	dbtest.Exec(t, repo, `UPDATE ai_reviews SET score = 1 WHERE submission_id = 'lazy'`)
-	events, err = queries.GetXPEventsSince(repo, ctx, "u1", time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
-	if err != nil {
-		t.Fatal(err)
-	}
-	kinds := []string{}
-	for _, e := range events {
-		if strings.HasPrefix(e.Kind, "judge") {
-			kinds = append(kinds, e.Kind)
-		}
-	}
-	if !slices.Contains(kinds, "judge90") {
-		t.Errorf("judge XP events = %v; want the Grinch's 1 worth a 9 (judge90)", kinds)
-	}
-	if best, _ := queries.CalculateAIBestScore(repo, ctx, "u1"); best != 6 {
-		t.Errorf("best judge score = %d; his scores still don't count toward score achievements", best)
-	}
-
-	// His 0 doesn't count as a low score either: it has its own achievement
-	dbtest.Exec(t, repo, `UPDATE ai_reviews SET score = 0 WHERE submission_id = 'lazy'`)
-	if low, _ := queries.CalculateAILowCount(repo, ctx, "u1"); low != 0 {
-		t.Errorf("low scores = %d; want none", low)
+	var retired int
+	if err := repo.QueryRow(`SELECT COUNT(*) FROM achievements WHERE id LIKE 'christmas-2026-grinch-%' AND achievement_field IN ('GRINCH_LOYAL_TOTAL', 'GRINCH_DOUBLE_AGENT_TOTAL', 'GRINCH_TRUE_WHO_TOTAL', 'GRINCH_ALL_TALK_TOTAL')`).Scan(&retired); err != nil || retired != 0 {
+		t.Errorf("betraying him is gone, but %d of its achievements are left (%v)", retired, err)
 	}
 }
 
@@ -1477,31 +1418,46 @@ func TestTheGrinchMixesUpHisAngles(t *testing.T) {
 	}
 }
 
-func TestTheGrinchStealsDoodlemasInHisIntro(t *testing.T) {
-	system := IntroSystemPrompt(grinch(), "a penguin", "2026-12-06")
-	for _, want := range []string{"STOLEN today's Doodlemas", "draw it BADLY", `"a penguin"`, `"traitor"`, `"secretFan"`} {
+// sidesGrinch is the Grinch as he judges now: players pick his side or Santa's
+func sidesGrinch() models.AIPersonality {
+	return models.AIPersonality{
+		ID: "grinch", Name: "The Grinch", SystemPrompt: "You are the Grinch.", PicksSides: true,
+		Criteria: []models.AICriterion{
+			{ID: "cheer", Name: "sickening cheer", Description: "How festive it is."},
+		},
+		GrinchCriteria: []models.AICriterion{
+			{ID: "mayhem", Name: "mayhem", Description: "How wrecked Christmas is."},
+		},
+	}
+}
+
+func TestTheGrinchKeepsThePromptsSecretInHisIntro(t *testing.T) {
+	system := IntroSystemPrompt(sidesGrinch(), "a penguin", "2026-12-06")
+	for _, want := range []string{"picks a side", "secret prompt", "Never say or hint at what either side will draw", `"joined"`, `"refused"`} {
 		if !strings.Contains(system, want) {
 			t.Errorf("the Grinch's intro rules should say %q:\n%s", want, system)
 		}
 	}
-	if strings.Contains(IntroSystemPrompt(santa(), "a penguin", "2026-12-06"), "STOLEN") {
-		t.Errorf("only the Grinch steals the day")
+	for _, leak := range []string{"penguin", "BADLY"} {
+		if strings.Contains(system, leak) {
+			t.Errorf("the Grinch's intro rules shouldn't say %q:\n%s", leak, system)
+		}
+	}
+	if strings.Contains(IntroSystemPrompt(santa(), "a penguin", "2026-12-06"), "picks a side") {
+		t.Errorf("only the Grinch has players pick a side")
 	}
 
 	// The model writes the opening once, and an ask per history
-	answer := `{"lines": ["Doodlemas is mine!", "Draw me a penguin, badly."], "asks": {
-		"first": "Will you join me?", "loyal": "Stay loyal?", "traitor": "Come back, traitor?",
-		"rebel": "Switch sides?", "secretFan": "Admit it?"}, "replies": {
-		"first": {"yes": "first yes", "no": "first no"}, "loyal": {"yes": "loyal yes", "no": "loyal no"},
-		"traitor": {"yes": "traitor yes", "no": "traitor no"}, "rebel": {"yes": "rebel yes", "no": "rebel no"},
-		"secretFan": {"yes": "secretFan yes", "no": "secretFan no"}}}`
-	kept, err := ParseIntroFor(answer, grinch(), "A penguin")
-	if err != nil || len(kept) != 17 {
-		t.Fatalf("kept intro = %v, %v; want 2 lines, 5 asks and 10 replies", kept, err)
+	answer := `{"lines": ["Doodlemas is mine!", "Santa's lot get cookies. Mine get chaos."], "asks": {
+		"first": "Will you join me?", "joined": "Stick with me?", "refused": "Switch sides?"}, "replies": {
+		"first": {"yes": "first yes", "no": "first no"}, "joined": {"yes": "joined yes", "no": "joined no"},
+		"refused": {"yes": "refused yes", "no": "refused no"}}}`
+	kept, err := ParseIntroFor(answer, sidesGrinch(), "A penguin")
+	if err != nil || len(kept) != 11 {
+		t.Fatalf("kept intro = %v, %v; want 2 lines, 3 asks and 6 replies", kept, err)
 	}
 	for history, want := range map[IntroHistory]string{
-		HistoryFirst: "Will you join me?", HistoryLoyal: "Stay loyal?", HistoryTraitor: "Come back, traitor?",
-		HistoryRebel: "Switch sides?", HistorySecretFan: "Admit it?",
+		HistoryFirst: "Will you join me?", HistoryJoined: "Stick with me?", HistoryRefused: "Switch sides?",
 	} {
 		lines, replies := StolenIntro(kept, history)
 		if len(lines) != 3 || lines[0] != "Doodlemas is mine!" || lines[2] != want {
@@ -1513,21 +1469,24 @@ func TestTheGrinchStealsDoodlemasInHisIntro(t *testing.T) {
 		}
 	}
 	// Every ask has to ask
-	if _, err := ParseIntroFor(strings.Replace(answer, "Switch sides?", "Switch sides.", 1), grinch(), "A penguin"); err == nil {
+	if _, err := ParseIntroFor(strings.Replace(answer, "Switch sides?", "Switch sides.", 1), sidesGrinch(), "A penguin"); err == nil {
 		t.Error("an ask that doesn't ask should be refused")
 	}
-	if _, err := ParseIntroFor(strings.Replace(answer, `"rebel": "Switch sides?",`, "", 1), grinch(), "A penguin"); err == nil {
+	if _, err := ParseIntroFor(strings.Replace(answer, `"refused": "Switch sides?"`, `"refused": ""`, 1), sidesGrinch(), "A penguin"); err == nil {
 		t.Error("a missing ask should be refused")
 	}
-	if _, err := ParseIntroFor(strings.Replace(answer, `"no": "rebel no"`, `"no": ""`, 1), grinch(), "A penguin"); err == nil {
+	if _, err := ParseIntroFor(strings.Replace(answer, `"no": "refused no"`, `"no": ""`, 1), sidesGrinch(), "A penguin"); err == nil {
 		t.Error("a missing reply should be refused")
 	}
 
-	// The stock intro is kept the same way, and reads well for every history
-	stock := StockIntroFor(grinch(), "A penguin", "2026-12-06")
+	// The stock intro is kept the same way, keeps the prompt secret, and reads well for every history
+	stock := StockIntroFor(sidesGrinch(), "A penguin", "2026-12-06")
+	if strings.Contains(strings.ToLower(strings.Join(stock, " ")), "penguin") {
+		t.Errorf("stock intro gives the prompt away: %v", stock)
+	}
 	for _, h := range introAsks {
 		lines, replies := StolenIntro(stock, h)
-		if len(lines) != 3 || !strings.Contains(lines[2], "?") || !strings.Contains(lines[0], "stole") || replies == nil || replies.Yes == "" || replies.No == "" {
+		if len(lines) != 3 || !strings.Contains(lines[2], "?") || replies == nil || replies.Yes == "" || replies.No == "" {
 			t.Errorf("stock intro for %s = %v, %+v", h, lines, replies)
 		}
 	}
@@ -1535,47 +1494,31 @@ func TestTheGrinchStealsDoodlemasInHisIntro(t *testing.T) {
 
 func TestTheGrinchRemembersYourLastVisit(t *testing.T) {
 	yes, no := true, false
-	bad, good := 8.0, 1.0
-	cases := []struct {
-		joined *bool
-		score  *float64
-		want   IntroHistory
-	}{
-		{nil, nil, HistoryFirst},
-		{&yes, &bad, HistoryLoyal},
-		{&yes, nil, HistoryLoyal},
-		{&yes, &good, HistoryTraitor},
-		{&no, &good, HistoryRebel},
-		{&no, nil, HistoryRebel},
-		{&no, &bad, HistorySecretFan},
-	}
-	for _, c := range cases {
-		if got := HistoryFor(c.joined, c.score); got != c.want {
-			t.Errorf("HistoryFor(%v, %v) = %s; want %s", c.joined, c.score, got, c.want)
+	for joined, want := range map[*bool]IntroHistory{nil: HistoryFirst, &yes: HistoryJoined, &no: HistoryRefused} {
+		if got := HistoryFor(joined); got != want {
+			t.Errorf("HistoryFor(%v) = %s; want %s", joined, got, want)
 		}
 	}
 
 	repo := dbtest.NewEventsDB(t)
 	ctx := context.Background()
 	dbtest.Exec(t, repo, `INSERT INTO users (id, username, email) VALUES ('u1', 'u1', 'u1@example.com'), ('new', 'new', 'new@example.com')`)
-	// Week one: joined, then drew it well. Week two: refused, didn't draw.
+	// Week one: joined him. Week two: stuck with Santa.
 	dbtest.Exec(t, repo, `INSERT INTO judge_pledges (user_id, day, personality_id, joined) VALUES
 		('u1', '2026-11-29', 'ai-grinch', 1), ('u1', '2026-12-06', 'ai-grinch', 0)`)
-	dbtest.Exec(t, repo, `INSERT INTO user_submissions (id, user_id, day) VALUES ('w1', 'u1', '2026-11-29')`)
-	dbtest.Exec(t, repo, `INSERT INTO ai_reviews (submission_id, personality_id, status, score) VALUES ('w1', 'ai-grinch', 'done', 1.5)`)
 
 	history := func(user, day string) IntroHistory {
-		joined, score, err := queries.GetLastJudgePledge(repo, ctx, user, day)
+		joined, err := queries.GetLastJudgePledge(repo, ctx, user, day)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return HistoryFor(joined, score)
+		return HistoryFor(joined)
 	}
-	if h := history("u1", "2026-12-06"); h != HistoryTraitor {
-		t.Errorf("week two remembers %s; want traitor (joined, then drew well)", h)
+	if h := history("u1", "2026-12-06"); h != HistoryJoined {
+		t.Errorf("week two remembers %s; want joined", h)
 	}
-	if h := history("u1", "2026-12-13"); h != HistoryRebel {
-		t.Errorf("week three remembers %s; want rebel (refused last)", h)
+	if h := history("u1", "2026-12-13"); h != HistoryRefused {
+		t.Errorf("week three remembers %s; want refused (stuck with Santa last)", h)
 	}
 	// Someone's first Grinch day can be any of them
 	if h := history("new", "2026-12-13"); h != HistoryFirst {
@@ -1604,11 +1547,12 @@ func TestPledgesAreSavedUntilYouDraw(t *testing.T) {
 	if got, err := queries.GetJudgePledge(repo, ctx, "u1", "2026-11-29"); err != nil || got != nil {
 		t.Fatalf("pledge before answering = %v, %v; want none", got, err)
 	}
-	// They can change their mind before drawing
-	for _, joined := range []bool{true, false, true} {
-		if err := queries.SaveJudgePledge(repo, ctx, "u1", "2026-11-29", "ai-grinch", event.ID, joined); err != nil {
-			t.Fatal(err)
-		}
+	if err := queries.SaveJudgePledge(repo, ctx, "u1", "2026-11-29", "ai-grinch", event.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	// Their pick is final
+	if err := queries.SaveJudgePledge(repo, ctx, "u1", "2026-11-29", "ai-grinch", event.ID, false); !errors.Is(err, queries.ErrAlreadyPledged) {
+		t.Errorf("switching sides: err = %v; want ErrAlreadyPledged", err)
 	}
 	got, err := queries.GetJudgePledge(repo, ctx, "u1", "2026-11-29")
 	if err != nil || got == nil || !*got {
@@ -1620,9 +1564,10 @@ func TestPledgesAreSavedUntilYouDraw(t *testing.T) {
 		t.Errorf("joiners during the event = %d, %v; want 1", joiners, err)
 	}
 
-	// Once they've drawn, it's locked
-	dbtest.Exec(t, repo, `INSERT INTO user_submissions (id, user_id, day) VALUES ('s1', 'u1', '2026-11-29')`)
-	if err := queries.SaveJudgePledge(repo, ctx, "u1", "2026-11-29", "ai-grinch", event.ID, false); !errors.Is(err, queries.ErrPledgeAfterDrawing) {
+	// Nor can anyone pick once they've drawn
+	dbtest.Exec(t, repo, `INSERT INTO users (id, username, email) VALUES ('u2', 'u2', 'u2@example.com')`)
+	dbtest.Exec(t, repo, `INSERT INTO user_submissions (id, user_id, day) VALUES ('s1', 'u1', '2026-11-29'), ('s2', 'u2', '2026-11-29')`)
+	if err := queries.SaveJudgePledge(repo, ctx, "u2", "2026-11-29", "ai-grinch", event.ID, false); !errors.Is(err, queries.ErrPledgeAfterDrawing) {
 		t.Errorf("changing sides after drawing: err = %v; want ErrPledgeAfterDrawing", err)
 	}
 
@@ -1637,70 +1582,78 @@ func TestPledgesAreSavedUntilYouDraw(t *testing.T) {
 	}
 }
 
-func TestTheGrinchCallsOutBrokenPromises(t *testing.T) {
+func TestTheGrinchJudgesEachSideOnItsOwnCriteria(t *testing.T) {
 	yes, no := true, false
-	cases := []struct {
-		pledge *bool
-		score  float64
-		want   string
-	}{
-		{&yes, 9, "kept their word"},
-		{&yes, 1, "TRAITOR"},
-		{&yes, 5, "Hold them to their promise"},
-		{&no, 1, "Call out their defiance"},
-		{&no, 9, "secret accomplice"},
-		{&no, 5, "couldn't commit"},
+	g := sidesGrinch()
+	if got := g.ForSide(&yes).Criteria[0].ID; got != "mayhem" {
+		t.Errorf("his side is scored on %s; want mayhem", got)
 	}
-	for _, c := range cases {
-		msg := CommentMessage("a cat", Verdict{Backwards: true, Score: c.score, Pledge: c.pledge})
-		if !strings.Contains(msg, c.want) {
-			t.Errorf("pledged %v, scored %v: want %q in\n%s", *c.pledge, c.score, c.want, msg)
+	for _, pledge := range []*bool{&no, nil} {
+		if got := g.ForSide(pledge).Criteria[0].ID; got != "cheer" {
+			t.Errorf("Santa's side (pledge %v) is scored on %s; want cheer", pledge, got)
 		}
 	}
-	if msg := CommentMessage("a cat", Verdict{Backwards: true, Score: 1}); strings.Contains(msg, "Before drawing") {
-		t.Errorf("no answer, no twist: %s", msg)
+	if got := santa().ForSide(&yes).Criteria; got[0].ID == "mayhem" {
+		t.Errorf("a judge without sides keeps its criteria: %v", got)
 	}
 
-	// Run hands the pledge on to the comment call
-	var commentMsg string
+	// The comment hears whose side they took
+	if msg := CommentMessage("a cat", Verdict{PicksSides: true, Score: 8, Pledge: &yes}); !strings.Contains(msg, "JOINED you") {
+		t.Errorf("his side's comment should know they joined him:\n%s", msg)
+	}
+	if msg := CommentMessage("a cat", Verdict{PicksSides: true, Score: 8, Pledge: &no}); !strings.Contains(msg, "stuck with Santa") {
+		t.Errorf("Santa's side's comment should know it:\n%s", msg)
+	}
+	if msg := CommentMessage("a cat", Verdict{Score: 8}); strings.Contains(msg, "Santa") {
+		t.Errorf("other judges hear nothing about sides:\n%s", msg)
+	}
+
+	// Run scores it the usual way and hands the side on to the comment call
+	var evaluateSystem, commentMsg string
 	provider := fakeProvider{ask: func(call Call) (string, error) {
-		if call.Step == StepComment {
+		switch call.Step {
+		case StepComment:
 			commentMsg = call.User
-			return `{"comment": "Traitor!"}`, nil
+			return `{"comment": "Glorious."}`, nil
+		case StepEvaluate:
+			evaluateSystem = call.System
 		}
-		return `{"criteria": [{"id": "humbug", "score": 0}, {"id": "mess", "score": 0}], "score": 0}`, nil
+		return `{"criteria": [{"id": "mayhem", "score": 8}], "score": 8}`, nil
 	}}
-	if _, err := Run(context.Background(), provider, Request{Personality: grinch(), Prompt: "a cat", Pledge: &yes}); err != nil {
+	if _, err := Run(context.Background(), provider, Request{Personality: g.ForSide(&yes), Prompt: "a cat on fire", Pledge: &yes}); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(commentMsg, "TRAITOR") {
-		t.Errorf("the comment call didn't hear about the broken promise:\n%s", commentMsg)
+	if !strings.Contains(evaluateSystem, "- mayhem:") || strings.Contains(evaluateSystem, "faults") {
+		t.Errorf("his side should be scored the usual way on mayhem:\n%s", evaluateSystem)
+	}
+	if !strings.Contains(commentMsg, "JOINED you") {
+		t.Errorf("the comment call didn't hear their side:\n%s", commentMsg)
 	}
 }
 
 func TestTheGrinchMakesABigDealOfChristmasEve(t *testing.T) {
-	eve := IntroSystemPrompt(grinch(), "a penguin", "2026-12-24")
+	eve := IntroSystemPrompt(sidesGrinch(), "a penguin", "2026-12-24")
 	if !strings.Contains(eve, "Christmas Eve") || !strings.Contains(eve, "last, best chance") {
 		t.Errorf("his Christmas Eve intro rules should make a big deal of it:\n%s", eve)
 	}
-	if strings.Contains(IntroSystemPrompt(grinch(), "a penguin", "2026-12-20"), "Christmas Eve") {
+	if strings.Contains(IntroSystemPrompt(sidesGrinch(), "a penguin", "2026-12-20"), "Christmas Eve") {
 		t.Error("only Christmas Eve is Christmas Eve")
 	}
 	// It's a fresh intro, not the one written for an ordinary day
-	if introSourceHash(grinch(), "a penguin", "2026-12-24") == introSourceHash(grinch(), "a penguin", "2026-12-20") {
+	if introSourceHash(sidesGrinch(), "a penguin", "2026-12-24") == introSourceHash(sidesGrinch(), "a penguin", "2026-12-20") {
 		t.Error("Christmas Eve should get its own intro")
 	}
-	lines, _ := StolenIntro(StockIntroFor(grinch(), "A penguin", "2026-12-24"), HistoryFirst)
+	lines, _ := StolenIntro(StockIntroFor(sidesGrinch(), "A penguin", "2026-12-24"), HistoryFirst)
 	if !strings.Contains(lines[0], "Christmas Eve") {
 		t.Errorf("his stock Christmas Eve opening = %q", lines[0])
 	}
 
 	// His reviews that day hear it too
-	msg := CommentMessage("a cat", Verdict{Backwards: true, Score: 1, Day: "2026-12-24"})
+	msg := CommentMessage("a cat", Verdict{PicksSides: true, Score: 1, Day: "2026-12-24"})
 	if !strings.Contains(msg, "Christmas Eve") || !strings.Contains(msg, "last chance") {
 		t.Errorf("his Christmas Eve review should mention it:\n%s", msg)
 	}
-	if strings.Contains(CommentMessage("a cat", Verdict{Backwards: true, Score: 1, Day: "2026-12-20"}), "Christmas Eve") {
+	if strings.Contains(CommentMessage("a cat", Verdict{PicksSides: true, Score: 1, Day: "2026-12-20"}), "Christmas Eve") {
 		t.Error("only Christmas Eve reviews mention it")
 	}
 	var commentMsg string
@@ -1709,9 +1662,9 @@ func TestTheGrinchMakesABigDealOfChristmasEve(t *testing.T) {
 			commentMsg = call.User
 			return `{"comment": "Bah."}`, nil
 		}
-		return `{"criteria": [{"id": "humbug", "score": 0}, {"id": "mess", "score": 0}], "score": 0}`, nil
+		return `{"criteria": [{"id": "cheer", "score": 5}], "score": 5}`, nil
 	}}
-	if _, err := Run(context.Background(), provider, Request{Personality: grinch(), Prompt: "a cat", Day: "2026-12-24"}); err != nil {
+	if _, err := Run(context.Background(), provider, Request{Personality: sidesGrinch(), Prompt: "a cat", Day: "2026-12-24"}); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(commentMsg, "Christmas Eve") {

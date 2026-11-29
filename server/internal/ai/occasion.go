@@ -16,8 +16,8 @@ func introOccasion(p models.AIPersonality, day string) string {
 	if !isChristmasEve(day) {
 		return ""
 	}
-	if p.ScoresBackwards {
-		return "\n\nToday is Christmas Eve, the very day before Christmas. Make a big deal of it in your opening: it's your last, best chance to ruin Christmas before morning, so this plot matters more than any before it."
+	if p.PicksSides {
+		return "\n\nToday is Christmas Eve, the very day before Christmas. Make a big deal of it in your opening: it's your last, best chance to ruin Christmas before morning, so every henchman counts."
 	}
 	return "\n\nToday is Christmas Eve, the day before Christmas. Work that into your lines."
 }

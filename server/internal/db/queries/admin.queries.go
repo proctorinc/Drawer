@@ -144,7 +144,7 @@ type AdminSubmission struct {
 // GetRecentSubmissions returns the newest drawings, most recent day first
 func GetRecentSubmissions(repo *sql.DB, ctx context.Context, cfg *config.Config, limit int) ([]AdminSubmission, error) {
 	rows, err := repo.QueryContext(ctx, `
-		SELECT s.id, s.day, COALESCE(dp.prompt, ''), COALESCE(dp.colors, '[]'),
+		SELECT s.id, s.day, COALESCE(`+SidePrompt("s", "dp")+`, ''), COALESCE(`+SideColors("s", "dp")+`, '[]'),
 			u.id, u.username, u.created_at, u.avatar_type, u.avatar_url, u.decoration, u.color_hue,
 			`+isoTime("s.created_at")+`,
 			(SELECT COUNT(*) FROM reactions r WHERE r.content_type = 'submission' AND r.content_id = s.id),
@@ -298,7 +298,7 @@ func GetActivityLog(repo *sql.DB, ctx context.Context, limit int) ([]LogEntry, e
 	rows, err := repo.QueryContext(ctx, `
 		SELECT 'signup', `+isoTime("created_at")+`, id, NULL, username, NULL FROM users
 		UNION ALL
-		SELECT 'drawing', `+isoTime("s.created_at")+`, s.user_id, NULL, COALESCE(dp.prompt, s.day), s.id
+		SELECT 'drawing', `+isoTime("s.created_at")+`, s.user_id, NULL, COALESCE(`+SidePrompt("s", "dp")+`, s.day), s.id
 		FROM user_submissions s LEFT JOIN daily_prompts dp ON dp.day = s.day
 		UNION ALL
 		SELECT 'comment', `+isoTime("c.created_at")+`, c.user_id, s.user_id, c.text, c.submission_id

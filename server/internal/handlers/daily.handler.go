@@ -29,19 +29,65 @@ type DailyPromptResponse struct {
 	IsCompleted bool            `json:"isCompleted"`
 	CreatedBy   *models.User    `json:"createdBy"`
 	Sticker     *models.Sticker `json:"sticker,omitempty"`
+	// On a day players pick a side: what each side draws, and the side the player picked
+	// (missing until they pick). Colors, Pencils and Prompt above are their side's.
+	Sides *PromptSides `json:"sides,omitempty"`
+	Side  string       `json:"side,omitempty"`
 }
 
-// newDailyPromptResponse is what a player sees of a prompt
-func newDailyPromptResponse(prompt models.DailyPrompt, isCompleted bool) DailyPromptResponse {
-	return DailyPromptResponse{
+// PromptSides is what each side draws on a day players pick a side.
+type PromptSides struct {
+	Santa  models.PromptSide `json:"santa"`
+	Grinch models.PromptSide `json:"grinch"`
+}
+
+// newDailyPromptResponse is what a player sees of a prompt, as their side draws it: pledge is
+// whose side they took that day (nil if they haven't), on a day with sides.
+func newDailyPromptResponse(prompt models.DailyPrompt, isCompleted bool, pledge *bool) DailyPromptResponse {
+	drawn := prompt.ForSide(pledge)
+	r := DailyPromptResponse{
 		Day:         prompt.Day,
-		Colors:      prompt.Colors,
-		Pencils:     prompt.Pencils,
-		Prompt:      prompt.Prompt,
+		Colors:      drawn.Colors,
+		Pencils:     drawn.Pencils,
+		Prompt:      drawn.Prompt,
 		IsCompleted: isCompleted,
 		CreatedBy:   prompt.CreatedBy,
 		Sticker:     prompt.Sticker,
 	}
+	if prompt.Grinch != nil {
+		r.Sides = &PromptSides{
+			Santa:  models.PromptSide{Prompt: prompt.Prompt, Colors: prompt.Colors, Pencils: prompt.Pencils},
+			Grinch: *prompt.Grinch,
+		}
+		r.Side = sideName(pledge)
+	}
+	return r
+}
+
+// sideName is the side a pledge puts a player on: "" when they haven't picked.
+func sideName(pledge *bool) string {
+	switch {
+	case pledge == nil:
+		return ""
+	case *pledge:
+		return queries.SideGrinch
+	default:
+		return queries.SideSanta
+	}
+}
+
+// playerPrompt is newDailyPromptResponse for the signed-in player, with their side of a day
+// with sides. A pledge that fails to load is logged and leaves them on Santa's side.
+func playerPrompt(c *gin.Context, prompt models.DailyPrompt, isCompleted bool) DailyPromptResponse {
+	var pledge *bool
+	if prompt.Grinch != nil {
+		var err error
+		appCtx := requestContext.GetCtx(c)
+		if pledge, err = queries.GetJudgePledge(appCtx.DB, c.Request.Context(), middleware.GetUserID(c), prompt.Day); err != nil {
+			log.Printf("Error loading the player's side for %s: %v", prompt.Day, err)
+		}
+	}
+	return newDailyPromptResponse(prompt, isCompleted, pledge)
 }
 
 func HandleGetDailyPrompt(c *gin.Context) {
@@ -74,7 +120,7 @@ func HandleGetDailyPrompt(c *gin.Context) {
 		}
 	}
 
-	c.JSON(http.StatusOK, newDailyPromptResponse(prompt, hasSubmittedToday))
+	c.JSON(http.StatusOK, playerPrompt(c, prompt, hasSubmittedToday))
 }
 
 func HandleSubmitDailyPrompt(c *gin.Context) {
@@ -272,7 +318,7 @@ func HandleGetUnfinishedPrompt(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"prompt": nil})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"prompt": newDailyPromptResponse(prompt, false)})
+	c.JSON(http.StatusOK, gin.H{"prompt": playerPrompt(c, prompt, false)})
 }
 
 // isPastDay reports whether day is a real YYYY-MM-DD date before today.
@@ -344,7 +390,7 @@ func HandleGetRedos(c *gin.Context) {
 			log.Printf("HandleGetRedos: prompt for %s: %v", day, err)
 			continue
 		}
-		response.Prompts = append(response.Prompts, newDailyPromptResponse(prompt, false))
+		response.Prompts = append(response.Prompts, playerPrompt(c, prompt, false))
 		if free.Covers(day) {
 			response.FreeDays = append(response.FreeDays, day)
 		}

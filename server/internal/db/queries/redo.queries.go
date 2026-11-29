@@ -321,7 +321,7 @@ type ResetOffer struct {
 // ResetOffers returns userID's unused grants for days they've drawn, newest day first.
 func ResetOffers(repo *sql.DB, ctx context.Context, userID string) ([]ResetOffer, error) {
 	rows, err := repo.QueryContext(ctx, `
-		SELECT g.id, g.day, g.note, s.id, dp.prompt, dp.colors
+		SELECT g.id, g.day, g.note, s.id, `+SidePrompt("s", "dp")+`, `+SideColors("s", "dp")+`
 		FROM redo_grants g
 		JOIN user_submissions s ON s.user_id = g.user_id AND s.day = g.day
 		JOIN daily_prompts dp ON dp.day = g.day

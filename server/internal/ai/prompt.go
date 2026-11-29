@@ -257,7 +257,9 @@ type Verdict struct {
 	// The judge scores backwards: its criteria measure faults, so the lower, the better the
 	// doodle (see models.AIPersonality.ScoresBackwards)
 	Backwards bool
-	// What the artist promised that judge before drawing (Request.Pledge)
+	// The judge has players pick a side (models.AIPersonality.PicksSides)
+	PicksSides bool
+	// Whose side the artist took before drawing (Request.Pledge)
 	Pledge *bool
 	// The doodle's day (Request.Day)
 	Day string
@@ -383,9 +385,11 @@ func CommentMessage(prompt string, v Verdict) string {
 	fmt.Fprintf(&b, "\nWorth joking about: %s\n\nWrite your comment.", orNothing(v.Notable))
 	if v.Backwards {
 		b.WriteString(backwardsMood(v.Score))
-		b.WriteString(pledgeTwist(v.Score, v.Pledge))
 	}
-	b.WriteString(commentOccasion(v.Backwards, v.Day))
+	if v.PicksSides {
+		b.WriteString(sideMood(v.Pledge))
+	}
+	b.WriteString(commentOccasion(v.Backwards || v.PicksSides, v.Day))
 	b.WriteString(swingFeeling(v.Swing))
 	return b.String()
 }
@@ -452,27 +456,15 @@ func backwardsMood(score float64) string {
 	return scale + mood + " Your angle this time: " + angles[pickAngle(len(angles))]
 }
 
-// pledgeTwist tells a judge that scores backwards what the artist promised him before drawing,
-// and whether the doodle kept that promise, so he calls it out. "" when they never answered.
-func pledgeTwist(score float64, pledge *bool) string {
-	if pledge == nil {
-		return ""
+// sideMood tells a judge that has players pick a side (the Grinch) whose side this artist
+// took, and how to take their doodle. He scores both sides fairly; it's only his mood that
+// differs.
+func sideMood(pledge *bool) string {
+	const fair = " Your scores are fair, and you stand by them, but never mention them."
+	if pledge != nil && *pledge {
+		return fair + " This artist JOINED you and drew Christmas getting wrecked, for you. Point out the good things they did, gleefully, like a proud villain admiring a henchman's handiwork; whatever fell short, grumble that a real henchman would've done better."
 	}
-	joined := *pledge
-	switch {
-	case joined && score >= AccompliceScore:
-		return " Before drawing, they SWORE to join your plot, and they kept their word. Mention that they're as good as their word, a true villain."
-	case joined && score <= DefierScore:
-		return " Before drawing, they SWORE to join your plot, then drew it well anyway. A TRAITOR! Call out the betrayal, outraged."
-	case joined:
-		return " Before drawing, they swore to join your plot, then only went halfway. Hold them to their promise."
-	case score <= DefierScore:
-		return " Before drawing, they REFUSED to join your plot, to your face, and they meant it. Call out their defiance."
-	case score >= AccompliceScore:
-		return " Before drawing, they REFUSED to join your plot, yet drew this gloriously awful thing. A secret accomplice after all? Gloat that they couldn't resist."
-	default:
-		return " Before drawing, they refused to join your plot, and still couldn't commit either way. Needle them about it."
-	}
+	return fair + " This artist stuck with Santa and drew the cheery version, and you HATE that. Whatever the score, you're mad at them for it: point out the good things they did, every one, but with disdain, as if each were a personal insult, grudgingly unable to deny it's good."
 }
 
 // extrasText names each item of extra quality and where it is, for the comment call.

@@ -52,7 +52,7 @@ func MentionsJudge(text, name string) bool {
 func ListAIMentions(repo *sql.DB, ctx context.Context, cfg *config.Config) ([]AIMention, error) {
 	// Only comments with an @ can mention anyone; whether it's the reviewer is checked below
 	rows, err := repo.QueryContext(ctx, `
-		SELECT c.id, c.submission_id, s.user_id, COALESCE(dp.prompt, ''), u.username, c.text,
+		SELECT c.id, c.submission_id, s.user_id, COALESCE(`+SidePrompt("s", "dp")+`, ''), u.username, c.text,
 			`+isoTime("c.created_at")+`, j.name, `+isoTime("r.created_at")+`, ku.username, `+isoTime("k.checked_at")+`
 		FROM comments c
 		JOIN users u ON u.id = c.user_id

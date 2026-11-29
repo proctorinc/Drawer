@@ -1,7 +1,6 @@
 package stats
 
 import (
-	"drawer-service-backend/internal/ai"
 	"drawer-service-backend/internal/db/models"
 	"drawer-service-backend/internal/db/queries"
 	"drawer-service-backend/internal/events"
@@ -13,7 +12,7 @@ import (
 
 // The extra Doodlemas achievements (migrations/1795132700_doodlemas_extras.up.sql). The EVENT_
 // ones count inside the achievement's event; the GRINCH_ ones count the player's locked-in
-// answers to the Grinch (judge_pledges), and how they drew after.
+// picks of a side on the Grinch's days (judge_pledges).
 var (
 	// The event's own reactions given to friends
 	EVENT_REACTION_TOTAL StatsField = "EVENT_REACTION_TOTAL"
@@ -32,13 +31,9 @@ var (
 	// Days doodled after the countdown ended, while the event still runs
 	EVENT_AFTER_CHRISTMAS_TOTAL StatsField = "EVENT_AFTER_CHRISTMAS_TOTAL"
 
-	GRINCH_JOINED_TOTAL       StatsField = "GRINCH_JOINED_TOTAL"
-	GRINCH_REFUSED_TOTAL      StatsField = "GRINCH_REFUSED_TOTAL"
-	GRINCH_BOTH_SIDES         StatsField = "GRINCH_BOTH_SIDES"
-	GRINCH_LOYAL_TOTAL        StatsField = "GRINCH_LOYAL_TOTAL"
-	GRINCH_DOUBLE_AGENT_TOTAL StatsField = "GRINCH_DOUBLE_AGENT_TOTAL"
-	GRINCH_TRUE_WHO_TOTAL     StatsField = "GRINCH_TRUE_WHO_TOTAL"
-	GRINCH_ALL_TALK_TOTAL     StatsField = "GRINCH_ALL_TALK_TOTAL"
+	GRINCH_JOINED_TOTAL  StatsField = "GRINCH_JOINED_TOTAL"
+	GRINCH_REFUSED_TOTAL StatsField = "GRINCH_REFUSED_TOTAL"
+	GRINCH_BOTH_SIDES    StatsField = "GRINCH_BOTH_SIDES"
 	// Grinch days answered either way, for seeing every one of them through
 	GRINCH_DAYS_TOTAL StatsField = "GRINCH_DAYS_TOTAL"
 )
@@ -52,12 +47,6 @@ var EVENT_DAY_FIELDS = []string{
 var GRINCH_PLEDGE_FIELDS = []string{
 	string(GRINCH_JOINED_TOTAL), string(GRINCH_REFUSED_TOTAL), string(GRINCH_BOTH_SIDES),
 	string(GRINCH_DAYS_TOTAL),
-}
-
-// GRINCH_SCORE_FIELDS turn on the Grinch's score, so they move when he reviews a doodle
-var GRINCH_SCORE_FIELDS = []string{
-	string(GRINCH_LOYAL_TOTAL), string(GRINCH_DOUBLE_AGENT_TOTAL),
-	string(GRINCH_TRUE_WHO_TOTAL), string(GRINCH_ALL_TALK_TOTAL),
 }
 
 // doodlemasCount is the count behind one of the extra Doodlemas achievements; ok is false for
@@ -88,10 +77,9 @@ func (ss *StatsService) doodlemasCount(userId string, achievement models.Achieve
 		}
 		return count, true, err
 
-	case GRINCH_JOINED_TOTAL, GRINCH_REFUSED_TOTAL, GRINCH_BOTH_SIDES, GRINCH_LOYAL_TOTAL,
-		GRINCH_DOUBLE_AGENT_TOTAL, GRINCH_TRUE_WHO_TOTAL, GRINCH_ALL_TALK_TOTAL, GRINCH_DAYS_TOTAL:
+	case GRINCH_JOINED_TOTAL, GRINCH_REFUSED_TOTAL, GRINCH_BOTH_SIDES, GRINCH_DAYS_TOTAL:
 		if ss.grinch == nil {
-			g, err := queries.GetGrinchSundays(ss.DB, ss.Ctx, userId, ai.AccompliceScore, ai.DefierScore)
+			g, err := queries.GetGrinchSundays(ss.DB, ss.Ctx, userId)
 			if err != nil {
 				return 0, true, err
 			}
@@ -105,14 +93,6 @@ func (ss *StatsService) doodlemasCount(userId string, achievement models.Achieve
 			count = g.Refused
 		case GRINCH_BOTH_SIDES:
 			count = min(g.Joined, g.Refused, 1)
-		case GRINCH_LOYAL_TOTAL:
-			count = g.Loyal
-		case GRINCH_DOUBLE_AGENT_TOTAL:
-			count = g.Double
-		case GRINCH_TRUE_WHO_TOTAL:
-			count = g.TrueWho
-		case GRINCH_ALL_TALK_TOTAL:
-			count = g.AllTalk
 		case GRINCH_DAYS_TOTAL:
 			count = g.Joined + g.Refused
 		}

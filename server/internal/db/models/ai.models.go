@@ -20,14 +20,31 @@ type AIPersonality struct {
 	// Its criteria measure faults (gloom, mess, missing the prompt), so the better the doodle,
 	// the lower its scores; a 0 is the best a doodle can do. Players aren't told.
 	ScoresBackwards bool `json:"scoresBackwards"`
+	// Has players pick a side before drawing (the Grinch): his, or Santa's. On a day with
+	// sides (models.DailyPrompt.Grinch), each side draws its own prompt and is scored on its
+	// own criteria.
+	PicksSides bool `json:"picksSides"`
 	// How kind the judge is: the lowest score a real attempt gets from it, 1 (no kinder than
 	// fair) up to MaxAIScoreFloor. Scores in between stretch up to fit, so a 10 stays as rare.
 	// A judge that scores backwards ignores it.
 	ScoreFloor float64 `json:"scoreFloor"`
 	// Its own criteria, at most MaxAICriteria; none means one gut-feeling score. Every judge
 	// also scores the prompt (PromptCriterion), so players see ScoredCriteria.
-	Criteria  []AICriterion `json:"criteria"`
-	CreatedAt time.Time     `json:"createdAt"`
+	Criteria []AICriterion `json:"criteria"`
+	// What it scores instead for doodles drawn on the Grinch's side (PicksSides); edited only
+	// by migrations
+	GrinchCriteria []AICriterion `json:"grinchCriteria,omitempty"`
+	CreatedAt      time.Time     `json:"createdAt"`
+}
+
+// ForSide is the judge as it scores a doodle drawn on a side: with its Grinch-side criteria
+// when the artist joined him (joined true), else as it is.
+func (p AIPersonality) ForSide(joined *bool) AIPersonality {
+	if !p.PicksSides || joined == nil || !*joined || len(p.GrinchCriteria) == 0 {
+		return p
+	}
+	p.Criteria = p.GrinchCriteria
+	return p
 }
 
 // MaxAICriteria is how many criteria of its own a judge can score, besides the prompt.
@@ -101,11 +118,13 @@ type AIJudge struct {
 	Decoration string `json:"decoration"`
 	// Scores faults, so its scores earn nothing (no XP bonus, gold frame or score achievements)
 	ScoresBackwards bool `json:"scoresBackwards,omitempty"`
+	// Has players pick a side before drawing (AIPersonality.PicksSides)
+	PicksSides bool `json:"picksSides,omitempty"`
 }
 
 // Judge is the personality's public face, as players see it.
 func (p AIPersonality) Judge() AIJudge {
-	return AIJudge{ID: p.ID, Name: p.Name, Bio: p.Bio, AvatarURL: p.AvatarURL, Decoration: p.Decoration, ScoresBackwards: p.ScoresBackwards}
+	return AIJudge{ID: p.ID, Name: p.Name, Bio: p.Bio, AvatarURL: p.AvatarURL, Decoration: p.Decoration, ScoresBackwards: p.ScoresBackwards, PicksSides: p.PicksSides}
 }
 
 // AICriterionScore is a criterion as it was when the doodle was judged, and its score

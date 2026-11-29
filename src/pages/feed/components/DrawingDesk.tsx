@@ -31,6 +31,7 @@ import { useChristmas } from '@/events/useChristmas';
 import { UnfinishedDoodleButton } from '@/daily/UnfinishedDoodleButton';
 import { RedoButton } from '@/daily/RedoButton';
 import { stickerDraftKey } from '@/daily/drafts';
+import { SideBadge } from '@/daily/sides';
 import { StickerProvider, useStickers } from '@/stickers/StickerContext';
 import { StickerLayer } from '@/stickers/StickerLayer';
 import { AddStickerButton, StickerControls } from '@/stickers/StickerControls';
@@ -462,20 +463,29 @@ const Desk: FC<DrawingDeskProps> = ({
                     squeezed ? 'items-center' : 'flex-col items-start',
                   )}
                 >
+                  <SideBadge dailyPrompt={dailyPrompt} className="min-w-0" />
                   <UnfinishedDoodleButton className="min-w-0" />
                   <RedoButton className="flex-none" />
                 </div>
               )}
-              <PromptTitle
-                prompt={dailyPrompt.prompt}
-                colors={dailyPrompt.colors}
-                className={cn(
-                  compact &&
-                    !tiny &&
-                    'text-[clamp(24px,7.5vw,30px)] leading-[1]',
-                  tiny && 'text-[clamp(18px,5.5vw,22px)] leading-[1.05]',
-                )}
-              />
+              {!past && dailyPrompt.sides && !dailyPrompt.side ? (
+                // Your prompt depends on your side, which you pick in his intro
+                <p className="flex items-center gap-3 font-accent font-bold text-[28px] leading-[0.95]">
+                  <JudgeIntroReplayButton />
+                  the grinch wants a word before you draw
+                </p>
+              ) : (
+                <PromptTitle
+                  prompt={dailyPrompt.prompt}
+                  colors={dailyPrompt.colors}
+                  className={cn(
+                    compact &&
+                      !tiny &&
+                      'text-[clamp(24px,7.5vw,30px)] leading-[1]',
+                    tiny && 'text-[clamp(18px,5.5vw,22px)] leading-[1.05]',
+                  )}
+                />
+              )}
             </div>
 
             <ZoomableCanvas

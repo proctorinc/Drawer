@@ -8,39 +8,28 @@ import (
 	"testing"
 )
 
-// Each Grinch Sunday lands in the right box by the answer and his score, and only once the
-// doodle that locks the answer in is drawn
+// Each Grinch Sunday counts by the side picked, and only once the doodle that locks it in is drawn
 func TestGetGrinchSundays(t *testing.T) {
 	db := newTestDB(t)
 	_, err := db.Exec(`
 		INSERT INTO users (id, username, email) VALUES ('me', 'me', 'me@x');
-		INSERT INTO ai_personalities (id, slug, name, system_prompt, scores_backwards) VALUES
-			('ai-grinch', 'grinch', 'The Grinch', '', 1),
-			('ai-santa', 'santa', 'Santa', '', 0);
 		INSERT INTO judge_pledges (user_id, day, personality_id, joined) VALUES
-			('me', '2026-11-29', 'ai-grinch', 1), -- joined, drew badly: loyal
-			('me', '2026-12-06', 'ai-grinch', 1), -- joined, drew well: double agent
-			('me', '2026-12-13', 'ai-grinch', 0), -- refused, drew well: a true who
-			('me', '2026-12-20', 'ai-grinch', 0), -- refused, drew badly: all talk
-			('me', '2026-12-27', 'ai-grinch', 1), -- joined, not judged yet: just joined
+			('me', '2026-11-29', 'ai-grinch', 1),
+			('me', '2026-12-06', 'ai-grinch', 1),
+			('me', '2026-12-13', 'ai-grinch', 0),
 			('me', '2027-01-03', 'ai-grinch', 0); -- never drew: doesn't count
 		INSERT INTO user_submissions (id, user_id, day) VALUES
-			('s1', 'me', '2026-11-29'), ('s2', 'me', '2026-12-06'), ('s3', 'me', '2026-12-13'),
-			('s4', 'me', '2026-12-20'), ('s5', 'me', '2026-12-27');
-		INSERT INTO ai_reviews (submission_id, personality_id, status, score) VALUES
-			('s1', 'ai-grinch', 'done', 8), ('s2', 'ai-grinch', 'done', 1),
-			('s3', 'ai-grinch', 'done', 3), ('s4', 'ai-grinch', 'done', 7);
+			('s1', 'me', '2026-11-29'), ('s2', 'me', '2026-12-06'), ('s3', 'me', '2026-12-13');
 	`)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	got, err := GetGrinchSundays(db, context.Background(), "me", 7, 3)
+	got, err := GetGrinchSundays(db, context.Background(), "me")
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := GrinchSundays{Joined: 3, Refused: 2, Loyal: 1, Double: 1, TrueWho: 1, AllTalk: 1}
-	if got != want {
+	if want := (GrinchSundays{Joined: 2, Refused: 1}); got != want {
 		t.Errorf("Grinch Sundays = %+v, want %+v", got, want)
 	}
 }
@@ -97,7 +86,7 @@ func TestGetGrinchDays(t *testing.T) {
 	db := newTestDB(t)
 	_, err := db.Exec(`
 		INSERT INTO users (id, username, email) VALUES ('me', 'me', 'me@x');
-		INSERT INTO ai_personalities (id, slug, name, system_prompt, scores_backwards) VALUES
+		INSERT INTO ai_personalities (id, slug, name, system_prompt, picks_sides) VALUES
 			('ai-grinch', 'grinch', 'The Grinch', '', 1),
 			('ai-santa', 'santa', 'Santa', '', 0);
 		INSERT INTO daily_prompts (day, colors, prompt, judge_id) VALUES

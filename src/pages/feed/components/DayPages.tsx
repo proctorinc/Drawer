@@ -4,7 +4,12 @@ import Polaroid from './Polaroid';
 import { FriendsToday } from './FriendsToday';
 import { ColorDabs, PromptCredit, PromptTitle } from './PromptTitle';
 import type { FC, ReactNode } from 'react';
-import type { DailyPrompt, UserPromptSubmission } from '@/api/Api';
+import type {
+  DailyPrompt,
+  PromptSide,
+  Side,
+  UserPromptSubmission,
+} from '@/api/Api';
 import { useFeed, useGetRedos } from '@/api/Api';
 import { useChristmas } from '@/events/useChristmas';
 import Lights from '@/events/christmas/Lights';
@@ -12,6 +17,8 @@ import { useMyProfilePage } from '@/pages/profile/context/MyProfileContext';
 import { useDailyPrompt } from '@/daily/DailyPromptContext';
 import { PencilIcon, RedoIcon } from '@/components/icons';
 import { isSameDay, parseDay } from '@/days';
+import { SIDES, SIDE_ORDER } from '@/daily/sides';
+import { cn } from '@/utils';
 
 type DayGroup = {
   day: string;
@@ -47,30 +54,112 @@ const StillDrawing = ({ count }: { count: number }) => (
   </div>
 );
 
-/** A day's prompt, its colors and who came up with it */
+type DaySides = Partial<Record<Side, PromptSide>>;
+
+/**
+ * A Grinch day's sides, each with the prompt its drawings answered, or
+ * undefined on any other day. Past days only know a side someone drew for.
+ */
+const sidesOf = (
+  submissions: Array<UserPromptSubmission>,
+): DaySides | undefined => {
+  if (!submissions.some((submission) => submission.side)) return undefined;
+  const sides: DaySides = {};
+  for (const submission of submissions) {
+    sides[submission.side ?? 'santa'] ??= submission;
+  }
+  return sides;
+};
+
+/**
+ * A day's prompt, its colors and who came up with it. A Grinch day (split)
+ * leaves the prompts to each side's section.
+ */
 const DayHeader = ({
   label,
   prompt,
   pinned,
+  split = false,
   children,
 }: {
   /** Small line above the prompt, like the date */
   label?: ReactNode;
   prompt: DailyPrompt;
   pinned: number;
+  split?: boolean;
   children?: ReactNode;
 }) => (
   <div className="flex flex-col gap-3">
     {label}
-    <PromptTitle prompt={prompt.prompt} colors={prompt.colors} />
+    {split ? (
+      <h2 className="font-accent font-bold text-[clamp(28px,9vw,38px)] leading-[0.95] text-balance">
+        the grinch stole this one: two sides, two prompts
+      </h2>
+    ) : (
+      <PromptTitle prompt={prompt.prompt} colors={prompt.colors} />
+    )}
     {prompt.createdBy && <PromptCredit user={prompt.createdBy} />}
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-pencil">
-      <ColorDabs colors={prompt.colors} />
+      {!split && <ColorDabs colors={prompt.colors} />}
       <span className="ml-auto">{pinned} pinned</span>
     </div>
     {children}
   </div>
 );
+
+/** One side of a Grinch day: its team, its prompt and colors, and its polaroids */
+const SideSection: FC<{
+  side: Side;
+  option: PromptSide;
+  submissions: Array<UserPromptSubmission>;
+  festive: boolean;
+}> = ({ side, option, submissions, festive }) => {
+  const grinch = side === 'grinch';
+  return (
+    <section
+      aria-label={SIDES[side].team}
+      className={cn(
+        'flex flex-col gap-3 -mx-3 p-3 pb-5 border-2 border-dashed rounded-sketch',
+        grinch ? 'bg-grinch-tint border-grinch-green' : 'border-xmas-red',
+      )}
+    >
+      <span className="flex items-center gap-2">
+        <img
+          src={SIDES[side].face}
+          alt=""
+          className="size-9 rounded-full border-2 border-ink bg-white"
+        />
+        <span
+          className={cn(
+            'font-accent font-bold text-2xl leading-none',
+            grinch ? 'text-grinch-green' : 'text-xmas-red',
+          )}
+        >
+          {SIDES[side].team}
+        </span>
+        <span className="ml-auto text-pencil">{submissions.length} pinned</span>
+      </span>
+      <PromptTitle prompt={option.prompt} colors={option.colors} />
+      <ColorDabs colors={option.colors} />
+      {submissions.length > 0 ? (
+        <div className="grid grid-cols-2 gap-x-3.5 gap-y-5 pt-3">
+          {submissions.map((submission, index) => (
+            <Polaroid
+              key={submission.id}
+              submission={submission}
+              index={index}
+              festive={festive}
+            />
+          ))}
+        </div>
+      ) : (
+        <p className="py-4 text-center text-pencil">
+          nobody's drawn for this side yet
+        </p>
+      )}
+    </section>
+  );
+};
 
 /** Under a day you missed but can still draw: its doodles stay locked till you do */
 const RedoDayLink = ({ day }: { day: string }) => (
@@ -88,6 +177,8 @@ const RedoDayLink = ({ day }: { day: string }) => (
 type DayPageProps = {
   /** Defaults to the day's prompt under a small date line */
   header?: ReactNode;
+  /** A Grinch day's sides: its polaroids split into a section per side */
+  sides?: DaySides;
   title?: string;
   submissions: Array<UserPromptSubmission>;
   /** Extra tile at the end of the grid */
@@ -101,6 +192,7 @@ type DayPageProps = {
 /** One day's prompt and its pinned polaroids */
 const DayPage: FC<DayPageProps> = ({
   header,
+  sides,
   title,
   submissions,
   lastTile,
@@ -114,22 +206,45 @@ const DayPage: FC<DayPageProps> = ({
           label={<span className="-mb-2 text-lg text-pencil">{title}</span>}
           prompt={submissions[0]}
           pinned={submissions.length}
+          split={!!sides}
         >
           {aside}
         </DayHeader>
       )}
       {festive && <Lights bulbs={8} className="-mx-6 -mb-6" />}
-      <div className="grid grid-cols-2 gap-x-3.5 gap-y-5 pt-3">
-        {submissions.map((submission, index) => (
-          <Polaroid
-            key={submission.id}
-            submission={submission}
-            index={index}
-            festive={festive}
-          />
-        ))}
-        {lastTile}
-      </div>
+      {sides ? (
+        <>
+          {SIDE_ORDER.map((side) => {
+            const option = sides[side];
+            return (
+              option && (
+                <SideSection
+                  key={side}
+                  side={side}
+                  option={option}
+                  submissions={submissions.filter(
+                    (submission) => (submission.side ?? 'santa') === side,
+                  )}
+                  festive={festive}
+                />
+              )
+            );
+          })}
+          {lastTile}
+        </>
+      ) : (
+        <div className="grid grid-cols-2 gap-x-3.5 gap-y-5 pt-3">
+          {submissions.map((submission, index) => (
+            <Polaroid
+              key={submission.id}
+              submission={submission}
+              index={index}
+              festive={festive}
+            />
+          ))}
+          {lastTile}
+        </div>
+      )}
     </section>
   );
 };
@@ -176,6 +291,7 @@ export const TodayWall = () => {
   return (
     <DayPage
       festive={!!christmas}
+      sides={dailyPrompt.sides}
       header={
         <DayHeader
           label={
@@ -187,6 +303,7 @@ export const TodayWall = () => {
           }
           prompt={dailyPrompt}
           pinned={today.length}
+          split={!!dailyPrompt.sides}
         >
           <FriendsToday />
         </DayHeader>
@@ -238,6 +355,7 @@ export const PastPages = () => {
         <DayPage
           key={group.day}
           title={dayLabel(group.day)}
+          sides={sidesOf(group.submissions)}
           submissions={group.submissions}
           aside={canRedo(group.day) && <RedoDayLink day={group.day} />}
         />

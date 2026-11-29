@@ -85,7 +85,7 @@ func GetActivityFeed(repo *sql.DB, ctx context.Context, userID string, cfg *conf
 	// catches you up on that thread.
 	var comment models.Comment
 	err := queryEach(repo, ctx, `
-		SELECT c.id, c.text, c.created_at, s.id, dp.prompt, `+activityUserColumns("u")+`, `+activityUserColumns("a")+`
+		SELECT c.id, c.text, c.created_at, s.id, `+SidePrompt("s", "dp")+`, `+activityUserColumns("u")+`, `+activityUserColumns("a")+`
 		FROM comments c
 		JOIN user_submissions s ON s.id = c.submission_id
 		JOIN daily_prompts dp ON dp.day = s.day
@@ -120,7 +120,7 @@ func GetActivityFeed(repo *sql.DB, ctx context.Context, userID string, cfg *conf
 	}
 
 	err = queryEach(repo, ctx, `
-		SELECT r.reaction_id, r.created_at, s.id, dp.prompt, `+activityUserColumns("u")+`, `+activityUserColumns("a")+`
+		SELECT r.reaction_id, r.created_at, s.id, `+SidePrompt("s", "dp")+`, `+activityUserColumns("u")+`, `+activityUserColumns("a")+`
 		FROM reactions r
 		JOIN user_submissions s ON r.content_type = 'submission' AND s.id = r.content_id
 		JOIN daily_prompts dp ON dp.day = s.day
@@ -140,7 +140,7 @@ func GetActivityFeed(repo *sql.DB, ctx context.Context, userID string, cfg *conf
 	}
 
 	err = queryEach(repo, ctx, `
-		SELECT r.reaction_id, r.created_at, c.id, c.text, c.created_at, s.id, dp.prompt, `+activityUserColumns("u")+`, `+activityUserColumns("a")+`
+		SELECT r.reaction_id, r.created_at, c.id, c.text, c.created_at, s.id, `+SidePrompt("s", "dp")+`, `+activityUserColumns("u")+`, `+activityUserColumns("a")+`
 		FROM reactions r
 		JOIN comments c ON r.content_type = 'comment' AND c.id = r.content_id
 		JOIN user_submissions s ON s.id = c.submission_id

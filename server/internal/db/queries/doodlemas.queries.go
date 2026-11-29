@@ -77,51 +77,31 @@ func CountFriendsCheered(repo *sql.DB, ctx context.Context, userID, eventID, fir
 	return n, nil
 }
 
-// GrinchSundays is how a player's days with a judge that scores backwards (the Grinch) went.
-// A day only counts once its answer is locked in, by drawing that day's doodle. Following
-// through and going against him are by his score for that doodle: followScore and up means
-// they drew it badly for him, defyScore and down that they drew it well.
+// GrinchSundays is whose side a player took on the days a judge had them pick one (the
+// Grinch's). A day only counts once its pick is locked in, by drawing that day's doodle.
 type GrinchSundays struct {
-	Joined  int // joined his plot
-	Refused int // turned him down
-	Loyal   int // joined, then drew badly for him
-	Double  int // joined, then drew well anyway
-	TrueWho int // refused, then drew well
-	AllTalk int // refused, then drew badly anyway
+	Joined  int // joined his side
+	Refused int // stuck with Santa
 }
 
-// GetGrinchSundays tallies a player's locked-in answers to the Grinch (see GrinchSundays).
-func GetGrinchSundays(repo *sql.DB, ctx context.Context, userID string, followScore, defyScore float64) (GrinchSundays, error) {
+// GetGrinchSundays tallies a player's locked-in picks (see GrinchSundays).
+func GetGrinchSundays(repo *sql.DB, ctx context.Context, userID string) (GrinchSundays, error) {
 	var g GrinchSundays
 	err := repo.QueryRowContext(ctx, `
-		WITH locked AS (
-			SELECT jp.joined, (
-				SELECT r.score FROM ai_reviews r
-				JOIN ai_personalities p ON p.id = r.personality_id AND p.scores_backwards = 1
-				WHERE r.submission_id = s.id AND r.status = 'done'
-			) AS score
-			FROM judge_pledges jp
-			JOIN user_submissions s ON s.user_id = jp.user_id AND s.day = jp.day
-			WHERE jp.user_id = ?
-		)
-		SELECT
-			COALESCE(SUM(joined = 1), 0),
-			COALESCE(SUM(joined = 0), 0),
-			COALESCE(SUM(joined = 1 AND score >= ?), 0),
-			COALESCE(SUM(joined = 1 AND score <= ?), 0),
-			COALESCE(SUM(joined = 0 AND score <= ?), 0),
-			COALESCE(SUM(joined = 0 AND score >= ?), 0)
-		FROM locked`,
-		userID, followScore, defyScore, defyScore, followScore,
-	).Scan(&g.Joined, &g.Refused, &g.Loyal, &g.Double, &g.TrueWho, &g.AllTalk)
+		SELECT COALESCE(SUM(jp.joined = 1), 0), COALESCE(SUM(jp.joined = 0), 0)
+		FROM judge_pledges jp
+		JOIN user_submissions s ON s.user_id = jp.user_id AND s.day = jp.day
+		WHERE jp.user_id = ?`,
+		userID,
+	).Scan(&g.Joined, &g.Refused)
 	if err != nil {
 		return GrinchSundays{}, fmt.Errorf("tallying Grinch Sundays: %w", err)
 	}
 	return g, nil
 }
 
-// GrinchDay is one day judged by a judge that scores backwards (the Grinch), and whose side
-// a player took that day: Joined is nil if they never answered.
+// GrinchDay is one day judged by a judge that has players pick a side (the Grinch), and whose
+// side a player took that day: Joined is nil if they never picked.
 type GrinchDay struct {
 	Day    string `json:"day"`
 	Joined *bool  `json:"joined"`
@@ -132,7 +112,7 @@ type GrinchDay struct {
 func GetGrinchDays(repo *sql.DB, ctx context.Context, userID, firstDay, lastDay string) ([]GrinchDay, error) {
 	rows, err := repo.QueryContext(ctx, `
 		SELECT dp.day, jp.joined FROM daily_prompts dp
-		JOIN ai_personalities p ON p.id = dp.judge_id AND p.scores_backwards = 1
+		JOIN ai_personalities p ON p.id = dp.judge_id AND p.picks_sides = 1
 		LEFT JOIN judge_pledges jp ON jp.user_id = ? AND jp.day = dp.day
 		WHERE dp.day BETWEEN ? AND ?
 		ORDER BY dp.day`, userID, firstDay, lastDay)

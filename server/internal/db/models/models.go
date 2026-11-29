@@ -15,6 +15,26 @@ type DailyPrompt struct {
 	CreatedBy *User    `json:"createdBy"`
 	// The sticker players can put on their drawing, or nil for none
 	Sticker *Sticker `json:"sticker,omitempty"`
+	// On a day players pick a side (the Grinch's days), what his side draws instead; nil on
+	// any other day. Prompt, Colors and Pencils are Santa's side.
+	Grinch *PromptSide `json:"grinch,omitempty"`
+}
+
+// PromptSide is what one side draws on a day players pick a side.
+type PromptSide struct {
+	Prompt  string   `json:"prompt"`
+	Colors  []string `json:"colors"`
+	Pencils []Pencil `json:"pencils,omitempty"`
+}
+
+// ForSide is the prompt as a player draws it: the Grinch side's when they joined him (joined
+// true) on a day with sides, else as it is.
+func (p DailyPrompt) ForSide(joined *bool) DailyPrompt {
+	if p.Grinch == nil || joined == nil || !*joined {
+		return p
+	}
+	p.Prompt, p.Colors, p.Pencils = p.Grinch.Prompt, p.Grinch.Colors, p.Grinch.Pencils
+	return p
 }
 
 // Sticker is one a prompt hands out: which kind, how wide it starts as a percent of
@@ -122,6 +142,9 @@ type UserPromptSubmission struct {
 	Late bool `json:"late,omitempty"`
 	// Drawn with a redo, after its prompt had closed
 	Redo bool `json:"redo,omitempty"`
+	// Which side it was drawn on ("santa" or "grinch"), on a day players pick a side; Prompt
+	// and Colors are that side's
+	Side *string `json:"side,omitempty"`
 	// Someone else's drawing of a day the viewer can still draw: no image or AI verdict, and
 	// no commenting or reacting until they've drawn it (queries.HideLockedDrawings)
 	Locked bool `json:"locked,omitempty"`

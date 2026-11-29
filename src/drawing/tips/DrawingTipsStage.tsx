@@ -413,8 +413,8 @@ function tipPages(
       body: (
         <Body>
           Every judge wants something different.{' '}
-          {judge.judge.scoresBackwards
-            ? "Today's scores backwards, so check what he's after"
+          {judge.judge.picksSides
+            ? "Today's judge scores each side on its own things, so check yours"
             : 'Draw well, answer the prompt exactly, and give them what they score'}
           : it's listed under the canvas.
         </Body>

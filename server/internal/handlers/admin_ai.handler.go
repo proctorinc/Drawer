@@ -551,14 +551,14 @@ func HandleAdminRerunAIReview(c *gin.Context) {
 		return
 	}
 
-	// A re-run hears the artist's promise to the Grinch, like the first run did
+	// A re-run judges the artist's side, like the first run did
 	pledge, err := ai.PledgeFor(appCtx.DB, ctx, p, sub.UserID, sub.Day)
 	if err != nil {
 		log.Printf("Error loading the artist's judge pledge: %v", err)
 	}
 	provider := ai.NewProvider(settings)
 	meta := ai.RunMeta{Kind: queries.AIRunRerun, SubmissionID: submissionID, UserID: middleware.GetUser(c).ID}
-	verdict, run, err := ai.RunAndLog(ctx, appCtx.DB, provider, ai.Request{Personality: p, Prompt: sub.Prompt, PromptContext: sub.PromptContext, Image: image, Pledge: pledge, Day: sub.Day}, meta)
+	verdict, run, err := ai.RunAndLog(ctx, appCtx.DB, provider, ai.Request{Personality: p.ForSide(pledge), Prompt: sub.Prompt, PromptContext: sub.PromptContext, Image: image, Pledge: pledge, Day: sub.Day}, meta)
 	if err != nil {
 		c.AbortWithStatusJSON(http.StatusBadGateway, Error(err.Error()))
 		return
@@ -602,8 +602,8 @@ func HandleAdminListAIReviews(c *gin.Context) {
 type TodaysJudge struct {
 	Judge    models.AIJudge       `json:"judge"`
 	Criteria []models.AICriterion `json:"criteria"`
-	// Only for a judge that scores backwards: whether you joined him (true), refused (false),
-	// or haven't answered (null)
+	// Only for a judge that has players pick a side: whether you joined him (true), stuck with
+	// Santa (false), or haven't picked (null). Criteria are your side's.
 	Pledge *bool `json:"pledge"`
 }
 
@@ -633,10 +633,11 @@ func HandleGetTodaysJudge(c *gin.Context) {
 		c.AbortWithStatusJSON(http.StatusInternalServerError, Error("Failed to load today's judge"))
 		return
 	}
+	pledge := todaysPledge(c, p)
 	c.JSON(http.StatusOK, TodaysJudge{
 		Judge:    p.Judge(),
-		Criteria: p.ScoredCriteria(),
-		Pledge:   todaysPledge(c, p),
+		Criteria: p.ForSide(pledge).ScoredCriteria(),
+		Pledge:   pledge,
 	})
 }
 
@@ -655,18 +656,20 @@ func HandleListAIJudgeNames(c *gin.Context) {
 
 // TodaysJudgeIntro is the judge asking you for today's doodle, a line at a time.
 type TodaysJudgeIntro struct {
-	Judge  models.AIJudge `json:"judge"`
-	Day    string         `json:"day"`
-	Prompt string         `json:"prompt"`
-	Lines  []string       `json:"lines"`
-	// Only for a judge that scores backwards: your answer to his ask, as in TodaysJudge
+	Judge models.AIJudge `json:"judge"`
+	Day   string         `json:"day"`
+	// The prompt the judge asks for; "" for one that has players pick a side, which keeps it
+	// a secret till they pick
+	Prompt string   `json:"prompt"`
+	Lines  []string `json:"lines"`
+	// Only for a judge that has players pick a side: your pick, as in TodaysJudge
 	Pledge *bool `json:"pledge"`
-	// He's asking whose side you're on and you can still answer (you haven't drawn yet)
+	// He's asking whose side you're on and you can still answer (you haven't picked or drawn)
 	CanPledge bool `json:"canPledge"`
-	// Only for a judge that scores backwards: what he remembers of your last visit, which
+	// Only for a judge that has players pick a side: what he remembers of your last visit, which
 	// picks the ask you heard (ai.IntroHistory)
 	History ai.IntroHistory `json:"history,omitempty"`
-	// Only for a judge that scores backwards: what he says after you answer, before you draw
+	// Only for a judge that has players pick a side: what he says after you pick, before you draw
 	Replies *ai.IntroReplies `json:"replies,omitempty"`
 }
 
@@ -712,21 +715,25 @@ func HandleGetTodaysJudgeIntro(c *gin.Context) {
 	var (
 		history ai.IntroHistory
 		replies *ai.IntroReplies
+		asked   = prompt.Prompt
 	)
-	if p.ScoresBackwards {
-		// He remembers your last visit, and asks you accordingly
+	if p.PicksSides {
+		// He remembers your last visit, and asks you accordingly. The prompt stays a secret
+		// till you pick a side.
 		history = lastVisitHistory(c, today)
 		lines, replies = ai.StolenIntro(lines, history)
+		asked = ""
 	}
+	pledge := todaysPledge(c, p)
 	c.JSON(http.StatusOK, TodaysJudgeIntro{
 		Judge:     p.Judge(),
 		Day:       today,
-		Prompt:    prompt.Prompt,
+		Prompt:    asked,
 		History:   history,
 		Replies:   replies,
 		Lines:     lines,
-		Pledge:    todaysPledge(c, p),
-		CanPledge: canPledge(c, p),
+		Pledge:    pledge,
+		CanPledge: canPledge(c, p, pledge),
 	})
 }
 

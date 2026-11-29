@@ -34,8 +34,9 @@ func HandleGetSubmissionByID(c *gin.Context) {
 		SELECT
 			us.id,
 			us.day,
-			dp.colors,
-			dp.prompt,
+			` + queries.SideColors("us", "dp") + `,
+			` + queries.SidePrompt("us", "dp") + `,
+			` + queries.SideOf("us", "dp") + `,
 			u.id as user_id,
 			u.username,
 			u.email,
@@ -52,12 +53,14 @@ func HandleGetSubmissionByID(c *gin.Context) {
 		subID, day, colorsJSON, prompt, userID, username, email, userAvatarType, userAvatarURL, userDecoration string
 		userCreatedAt, submissionCreatedAt                                                                     sql.NullTime
 		userColorHue                                                                                           *int
+		side                                                                                                   *string
 	)
 	err := appCtx.DB.QueryRowContext(c.Request.Context(), query, submissionID).Scan(
 		&subID,
 		&day,
 		&colorsJSON,
 		&prompt,
+		&side,
 		&userID,
 		&username,
 		&email,
@@ -164,6 +167,7 @@ func HandleGetSubmissionByID(c *gin.Context) {
 		Day:    day,
 		Colors: colors,
 		Prompt: prompt,
+		Side:   side,
 		User: models.User{
 			ID:         userID,
 			Username:   username,

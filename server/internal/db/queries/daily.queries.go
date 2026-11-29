@@ -34,7 +34,7 @@ func CheckUserSubmittedToday(repo *sql.DB, ctx context.Context, userID string) (
 
 func GetDailyPrompt(repo *sql.DB, ctx context.Context, dateStr string) (models.DailyPrompt, error) {
 	query := `SELECT dp.day, dp.colors, dp.pencils, dp.prompt, dp.created_by, u.username, u.email, u.created_at, u.avatar_type, u.avatar_url, u.decoration, u.color_hue,
-			ps.kind, ps.size, ps.max_chars
+			ps.kind, ps.size, ps.max_chars, dp.grinch_prompt, dp.grinch_colors, dp.grinch_pencils
 		FROM daily_prompts dp
 		LEFT JOIN users u ON dp.created_by = u.id
 		LEFT JOIN prompt_stickers ps ON ps.day = dp.day
@@ -56,9 +56,13 @@ func GetDailyPrompt(repo *sql.DB, ctx context.Context, dateStr string) (models.D
 		stickerKind   sql.NullString
 		stickerSize   sql.NullInt64
 		stickerChars  sql.NullInt64
+		grinchPrompt  sql.NullString
+		grinchColors  sql.NullString
+		grinchPencils sql.NullString
 	)
 
-	err := row.Scan(&prompt.Day, &colorsJSON, &pencilsJSON, &prompt.Prompt, &userID, &username, &email, &userCreatedAt, &avatarType, &avatarURL, &decoration, &colorHue, &stickerKind, &stickerSize, &stickerChars)
+	err := row.Scan(&prompt.Day, &colorsJSON, &pencilsJSON, &prompt.Prompt, &userID, &username, &email, &userCreatedAt, &avatarType, &avatarURL, &decoration, &colorHue, &stickerKind, &stickerSize, &stickerChars,
+		&grinchPrompt, &grinchColors, &grinchPencils)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return models.DailyPrompt{}, sql.ErrNoRows
@@ -72,6 +76,12 @@ func GetDailyPrompt(repo *sql.DB, ctx context.Context, dateStr string) (models.D
 		return models.DailyPrompt{}, fmt.Errorf("error parsing colors JSON: %w", err)
 	}
 	prompt.Pencils = parsePencils(pencilsJSON)
+	if grinchPrompt.Valid {
+		prompt.Grinch = &models.PromptSide{Prompt: grinchPrompt.String, Pencils: parsePencils(grinchPencils)}
+		if err := json.Unmarshal([]byte(grinchColors.String), &prompt.Grinch.Colors); err != nil {
+			return models.DailyPrompt{}, fmt.Errorf("error parsing the Grinch side's colors for %s: %w", dateStr, err)
+		}
+	}
 	if stickerKind.Valid {
 		prompt.Sticker = &models.Sticker{
 			Kind:     stickerKind.String,

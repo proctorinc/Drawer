@@ -27,7 +27,7 @@ type Props = {
 
 /**
  * A head for each day the Grinch judges, filling in with whose side you took:
- * his grinning face if you joined him, a heart if you turned him down. Shows up
+ * his grinning face if you joined his team, a heart if you stuck with Santa. Shows up
  * once his first day comes around.
  */
 const GrinchDays: FC<Props> = ({ event, days, className }) => {
@@ -37,8 +37,8 @@ const GrinchDays: FC<Props> = ({ event, days, className }) => {
   const picked = days.filter((d) => d.joined !== null).length;
 
   const look = (d: GrinchDay): [GrinchHeadState, string] => {
-    if (d.joined === true) return ['joined', 'joined him'];
-    if (d.joined === false) return ['refused', 'turned him down'];
+    if (d.joined === true) return ['joined', 'team grinch'];
+    if (d.joined === false) return ['refused', 'team santa'];
     if (d.day === today) return ['empty', 'pick a side'];
     if (d.day < today) return ['empty', 'sat it out'];
     return ['empty', 'coming up'];
