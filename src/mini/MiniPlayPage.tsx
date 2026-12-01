@@ -1,6 +1,7 @@
 import { useParams } from '@tanstack/react-router';
 import { formatDay, isNotFound, useMini } from './api';
-import { MiniGame, MiniMessage } from './MiniGame';
+import { MiniGame } from './MiniGame';
+import { MiniMessage } from './MiniMessage';
 
 /** One mini from the archive */
 const MiniPlayPage = () => {

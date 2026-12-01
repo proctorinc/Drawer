@@ -262,6 +262,29 @@ func initializeDevData(db *sql.DB, devUserEmail string) error {
 			('user1', 'user7', 'user1', 'pending'),
 			('user1', 'user8', 'user8', 'pending');
 
+		-- Late Edition: user1 hasn't joined, so the join screen shows first. Friends user2-5
+		-- have (user5 hasn't solved today's), and so has user9, who isn't user1's friend and
+		-- never shows. Today's puzzle is the NYT's from 30 days ago, by local time like the
+		-- server's day; the scrape brings the puzzles after start, and nothing here checks
+		-- the solves' foreign keys.
+		INSERT OR IGNORE INTO crossword_players (user_id, joined_at) VALUES
+			('user2', date('now', '-20 days')),
+			('user3', date('now', '-12 days')),
+			('user4', date('now', '-5 days')),
+			('user5', date('now', '-2 days')),
+			('user9', date('now', '-9 days'));
+
+		INSERT OR IGNORE INTO crossword_solves (user_id, nyt_date, seconds, assisted, solved_at) VALUES
+			('user2', date('now', 'localtime', '-30 days'), 38, 0, datetime('now', '-3 hours')),
+			('user3', date('now', 'localtime', '-30 days'), 95, 0, datetime('now', '-2 hours')),
+			('user4', date('now', 'localtime', '-30 days'), 52, 1, datetime('now', '-1 hours')),
+			('user9', date('now', 'localtime', '-30 days'), 21, 0, datetime('now', '-4 hours')),
+			('user2', date('now', 'localtime', '-31 days'), 61, 0, datetime('now', '-1 days')),
+			('user3', date('now', 'localtime', '-31 days'), 47, 1, datetime('now', '-1 days')),
+			('user5', date('now', 'localtime', '-31 days'), 120, 0, datetime('now', '-1 days')),
+			('user2', date('now', 'localtime', '-32 days'), 44, 0, datetime('now', '-2 days')),
+			('user4', date('now', 'localtime', '-32 days'), 88, 0, datetime('now', '-2 days'));
+
 		INSERT OR IGNORE INTO daily_prompts (day, colors, prompt, created_by) VALUES
 			(date('now', '-13 days'), '["#2C3E50", "#34495E", "#7F8C8D"]', 'A sunset over mountains', 'user1'),
 			(date('now', '-8 days'), '["#2C3E50", "#34495E", "#7F8C8D"]', 'A test thing', 'user1'),

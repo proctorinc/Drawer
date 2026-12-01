@@ -26,24 +26,23 @@ const Cover: FC<{ clock: Clock; onStart: () => void }> = ({
   </div>
 );
 
+/** One line, so the page has room under the board for everyone's times */
 const Finish: FC<{ seconds: number; assisted: boolean }> = ({
   seconds,
   assisted,
 }) => (
-  <div
+  <p
     role="status"
-    className="flex flex-col items-center gap-1 w-full p-4 bg-butter border-2 border-ink rounded-sketch text-center animate-pop"
+    className="flex items-center justify-center gap-2 w-full px-3 py-1.5 bg-butter border-2 border-ink rounded-sketch animate-pop"
   >
-    <p className="flex items-center gap-2 font-accent font-bold text-3xl leading-none">
-      {/* The bolt is for a solve with no checks or reveals */}
-      {!assisted && <FontAwesomeIcon icon={faBolt} />}
-      solved it!
-    </p>
-    <p className="text-lg">
-      in <b className="font-accent text-2xl">{formatTime(seconds)}</b>
-      {assisted && ' — with a little help'}
-    </p>
-  </div>
+    {/* The bolt is for a solve with no checks or reveals */}
+    {!assisted && <FontAwesomeIcon icon={faBolt} />}
+    <b className="font-accent text-2xl leading-none">solved it!</b>
+    <span>
+      in <b className="font-accent text-xl">{formatTime(seconds)}</b>
+      {assisted && ' with a little help'}
+    </span>
+  </p>
 );
 
 /** The daily mini, played like the NYT Mini */

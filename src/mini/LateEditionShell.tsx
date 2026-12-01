@@ -1,5 +1,8 @@
 import { useEffect, useLayoutEffect } from 'react';
 import { Link, Outlet } from '@tanstack/react-router';
+import { useMiniMembership, useSendNotJoinedToJoin } from './api';
+import JoinScreen from './JoinScreen';
+import { MiniMessage } from './MiniMessage';
 import type { FC } from 'react';
 import AuthRoute from '@/auth/AuthRoute';
 import { useTabIcon } from '@/components/logo/BrandProvider';
@@ -38,24 +41,30 @@ const NavLink: FC<{ to: '/mini' | '/mini/archive'; label: string }> = ({
   </Link>
 );
 
-const Masthead = () => (
-  <header className="flex flex-col gap-1.5 px-4 pt-[max(0.75rem,env(safe-area-inset-top))]">
-    <div className="flex items-center justify-between gap-3">
-      <Link to="/mini" className="flex items-center gap-2">
-        <img src={MARK} alt="" className="size-8 -rotate-3" />
-        <span className="font-accent font-bold text-2xl leading-none lowercase">
-          {BRAND}
-        </span>
-      </Link>
-      <nav className="flex">
-        <NavLink to="/mini" label="today" />
-        <NavLink to="/mini/archive" label="archive" />
-      </nav>
-    </div>
-    {/* A newspaper's double rule under the masthead */}
-    <div className="border-y-2 border-ink h-1.5" />
-  </header>
-);
+/** The nav only shows once you've joined: before that there's nowhere to go */
+const Masthead = () => {
+  const joined = useMiniMembership().data?.joined === true;
+  return (
+    <header className="flex flex-col gap-1.5 px-4 pt-[max(0.75rem,env(safe-area-inset-top))]">
+      <div className="flex items-center justify-between gap-3">
+        <Link to="/mini" className="flex items-center gap-2">
+          <img src={MARK} alt="" className="size-8 -rotate-3" />
+          <span className="font-accent font-bold text-2xl leading-none lowercase">
+            {BRAND}
+          </span>
+        </Link>
+        {joined && (
+          <nav className="flex">
+            <NavLink to="/mini" label="today" />
+            <NavLink to="/mini/archive" label="archive" />
+          </nav>
+        )}
+      </div>
+      {/* A newspaper's double rule under the masthead */}
+      <div className="border-y-2 border-ink h-1.5" />
+    </header>
+  );
+};
 
 /**
  * Holds the page still at the screen's height, like the drawing desk: it can't scroll, so
@@ -75,6 +84,18 @@ const useFixedPage = () => {
   }, []);
 };
 
+/** The page you asked for once you've joined, and the way in until then */
+const Pages = () => {
+  useSendNotJoinedToJoin();
+  const membership = useMiniMembership();
+
+  if (membership.data)
+    return membership.data.joined ? <Outlet /> : <JoinScreen />;
+  if (membership.isError)
+    return <MiniMessage error>{membership.error.message}</MiniMessage>;
+  return <MiniMessage>loading…</MiniMessage>;
+};
+
 /**
  * Late Edition's own frame: its masthead and nav instead of the Daily Doodle's, and
  * none of the doodle app's navbar, snow or popups. Signing in is still the app's.
@@ -90,7 +111,7 @@ const LateEditionShell = () => {
         <div className="flex flex-col w-full max-w-md h-full">
           <Masthead />
           <main className="flex flex-col flex-1 min-h-0 items-center px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] animate-rise">
-            <Outlet />
+            <Pages />
           </main>
         </div>
       </div>

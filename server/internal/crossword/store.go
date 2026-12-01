@@ -50,16 +50,21 @@ type Solve struct {
 	SolvedAt time.Time `json:"solvedAt"`
 }
 
-// ArchiveDay is a puzzle in the archive, with how the player did on it.
+// ArchiveDay is a puzzle in the archive, with how the player and their joined friends did on it.
 type ArchiveDay struct {
-	NYTDate string `json:"nytDate"`
-	Width   int    `json:"width"`
-	Height  int    `json:"height"`
-	Solve   *Solve `json:"solve"`
+	NYTDate string       `json:"nytDate"`
+	Width   int          `json:"width"`
+	Height  int          `json:"height"`
+	Solve   *Solve       `json:"solve"`
+	Players []PlayerTime `json:"players"`
 }
 
 // Archive lists every puzzle up to and including the given NYT date, newest first.
 func Archive(ctx context.Context, db *sql.DB, userID, upTo string) ([]ArchiveDay, error) {
+	players, err := playersByDay(ctx, db, userID, upTo)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := db.QueryContext(ctx, `
 		SELECT p.nyt_date, p.width, p.height, s.seconds, s.assisted, s.solved_at
 		FROM crossword_puzzles p
@@ -81,6 +86,10 @@ func Archive(ctx context.Context, db *sql.DB, userID, upTo string) ([]ArchiveDay
 		}
 		if seconds.Valid {
 			d.Solve = &Solve{int(seconds.Int64), assisted.Bool, solvedAt.Time}
+		}
+		d.Players = players[d.NYTDate]
+		if d.Players == nil {
+			d.Players = []PlayerTime{}
 		}
 		days = append(days, d)
 	}

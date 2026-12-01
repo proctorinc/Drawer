@@ -14,6 +14,7 @@ import (
 )
 
 // maxSolveSeconds caps a reported solve time: past a day, the clock was left running.
+// 0 is fine: revealing the whole puzzle the moment it starts finishes it in no time.
 const maxSolveSeconds = 24 * 60 * 60
 
 // todaysNYTDate is the NYT date of today's mini, on the server's day like the rest of the app.
@@ -99,7 +100,7 @@ func HandleSaveMiniSolve(c *gin.Context) {
 		Seconds  int  `json:"seconds"`
 		Assisted bool `json:"assisted"`
 	}
-	if err := c.ShouldBindJSON(&body); err != nil || body.Seconds < 1 || body.Seconds > maxSolveSeconds {
+	if err := c.ShouldBindJSON(&body); err != nil || body.Seconds < 0 || body.Seconds > maxSolveSeconds {
 		c.AbortWithStatusJSON(http.StatusBadRequest, Error("That solve time doesn't look right"))
 		return
 	}
