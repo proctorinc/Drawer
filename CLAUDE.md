@@ -27,3 +27,7 @@ cd server && DATABASE_URL="libsql://drawer-db-proctorinc.aws-us-west-2.turso.io"
 
 `geni up` applies every pending file in `server/migrations`, including uncommitted ones in
 the working tree, so check `geni status` against what you mean to ship.
+
+`geni up` (and `geni dump`) rewrite `server/migrations/schema.sql` from the database. Keep that
+dump, but delete its `CREATE TABLE sqlite_sequence(name,seq);` line: the dev database and the Go
+tests execute `schema.sql`, and SQLite refuses to create `sqlite_sequence`.

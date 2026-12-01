@@ -46,7 +46,6 @@ CREATE TABLE activity_reads (
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 CREATE TABLE "reactions" (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, content_type TEXT NOT NULL CHECK (content_type IN ('submission', 'comment')), content_id TEXT NOT NULL, reaction_id TEXT NOT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, UNIQUE (user_id, content_type, content_id, reaction_id), FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE);
-CREATE INDEX idx_reactions_content_id ON reactions (content_id, content_type);
 CREATE INDEX idx_reactions_user ON reactions (user_id);
 CREATE INDEX idx_reactions_created_at ON reactions (created_at);
 CREATE TABLE user_favorite_submissions (
@@ -118,8 +117,6 @@ CREATE INDEX idx_ai_reviews_created_at ON ai_reviews (created_at);
 CREATE TABLE ai_runs (id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('submission', 'rerun', 'test')), batch_id TEXT NOT NULL DEFAULT '', personality_id TEXT NOT NULL, judge_name TEXT NOT NULL, judge_avatar_url TEXT NOT NULL DEFAULT '', judge_decoration TEXT NOT NULL DEFAULT '', system_prompt TEXT NOT NULL DEFAULT '', submission_id TEXT, prompt TEXT NOT NULL DEFAULT '', image_data TEXT NOT NULL DEFAULT '', user_id TEXT, status TEXT NOT NULL CHECK (status IN ('done', 'failed')), score REAL, criteria_scores TEXT NOT NULL DEFAULT '[]', comment TEXT NOT NULL DEFAULT '', model TEXT NOT NULL DEFAULT '', error TEXT NOT NULL DEFAULT '', duration_ms INTEGER NOT NULL DEFAULT 0, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, metadata TEXT NOT NULL DEFAULT '{}', applied_at TIMESTAMP);
 CREATE INDEX idx_ai_runs_created_at ON ai_runs (created_at);
 CREATE INDEX idx_ai_runs_kind ON ai_runs (kind);
-CREATE TABLE ai_replies (id TEXT PRIMARY KEY, submission_id TEXT NOT NULL, personality_id TEXT NOT NULL, text TEXT NOT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (submission_id) REFERENCES user_submissions (id) ON DELETE CASCADE, FOREIGN KEY (personality_id) REFERENCES ai_personalities (id));
-CREATE INDEX idx_ai_replies_submission ON ai_replies (submission_id, created_at);
 CREATE TABLE user_avatars (user_id TEXT NOT NULL, slot INTEGER NOT NULL CHECK (slot BETWEEN 0 AND 2), url TEXT NOT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (user_id, slot), FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE);
 CREATE TABLE announcements (id TEXT PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', art TEXT NOT NULL DEFAULT 'none', image_url TEXT NOT NULL DEFAULT '', cta_label TEXT NOT NULL DEFAULT '', cta_url TEXT NOT NULL DEFAULT '', position INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 0, starts_at TIMESTAMP NOT NULL, expires_at TIMESTAMP NOT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);
 CREATE INDEX idx_announcements_window ON announcements (active, starts_at, expires_at);
@@ -161,16 +158,49 @@ CREATE TABLE judge_pledges (
 CREATE TABLE drawing_starts (user_id TEXT NOT NULL, day TEXT NOT NULL, started_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (user_id, day), FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE);
 CREATE TABLE redo_grants (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, day TEXT, note TEXT NOT NULL DEFAULT '', granted_by TEXT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, used_at TIMESTAMP, used_day TEXT, reset_at TIMESTAMP, reset_redo INTEGER NOT NULL DEFAULT 0, FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE, FOREIGN KEY (granted_by) REFERENCES users (id) ON DELETE SET NULL);
 CREATE INDEX idx_redo_grants_user ON redo_grants (user_id, used_at);
+CREATE TABLE ai_replies (
+    id TEXT PRIMARY KEY,
+    submission_id TEXT NOT NULL,
+    personality_id TEXT NOT NULL,
+    text TEXT NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (submission_id) REFERENCES user_submissions (id) ON DELETE CASCADE,
+    FOREIGN KEY (personality_id) REFERENCES ai_personalities (id)
+);
+CREATE INDEX idx_ai_replies_submission ON ai_replies (submission_id, created_at);
 CREATE INDEX idx_comments_submission_id ON comments (submission_id);
 CREATE INDEX idx_comments_user_id_created_at ON comments (user_id, created_at);
 CREATE INDEX idx_comments_created_at ON comments (created_at);
 CREATE INDEX idx_pokes_pokee_id_created_at ON pokes (pokee_id, created_at);
-CREATE TABLE ai_mention_checks (comment_id INTEGER PRIMARY KEY, checked_by TEXT, checked_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (comment_id) REFERENCES comments (id) ON DELETE CASCADE, FOREIGN KEY (checked_by) REFERENCES users (id) ON DELETE SET NULL);
-CREATE TABLE ai_auto_replies (submission_id TEXT PRIMARY KEY, started_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, replied_at TIMESTAMP, FOREIGN KEY (submission_id) REFERENCES user_submissions (id) ON DELETE CASCADE);
-CREATE TABLE avatar_faces (user_id TEXT PRIMARY KEY, face TEXT NOT NULL, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE);
-CREATE TABLE prompt_stickers (day TEXT PRIMARY KEY, kind TEXT NOT NULL, size INTEGER NOT NULL, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, max_chars INTEGER NOT NULL DEFAULT 0, FOREIGN KEY (day) REFERENCES daily_prompts (day) ON DELETE CASCADE);
-CREATE TABLE crossword_puzzles (day TEXT PRIMARY KEY, width INTEGER NOT NULL, height INTEGER NOT NULL, grid TEXT NOT NULL, clues TEXT NOT NULL, author TEXT NOT NULL DEFAULT '', source_url TEXT NOT NULL DEFAULT '', created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, title TEXT NOT NULL DEFAULT '', theme TEXT NOT NULL DEFAULT '', emoji TEXT NOT NULL DEFAULT '');
-CREATE TABLE crossword_solves (user_id TEXT NOT NULL, day TEXT NOT NULL, seconds INTEGER NOT NULL, assisted INTEGER NOT NULL DEFAULT 0, solved_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, checks TEXT NOT NULL DEFAULT '[]', cell_times TEXT, PRIMARY KEY (user_id, day), FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE, FOREIGN KEY (day) REFERENCES crossword_puzzles (day) ON DELETE CASCADE);
+CREATE INDEX idx_reactions_content_id ON reactions (content_id, content_type);
+CREATE TABLE ai_mention_checks (
+    comment_id INTEGER PRIMARY KEY,
+    checked_by TEXT,
+    checked_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (comment_id) REFERENCES comments (id) ON DELETE CASCADE,
+    FOREIGN KEY (checked_by) REFERENCES users (id) ON DELETE SET NULL
+);
+CREATE TABLE ai_auto_replies (
+    submission_id TEXT PRIMARY KEY,
+    started_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    replied_at TIMESTAMP,
+    FOREIGN KEY (submission_id) REFERENCES user_submissions (id) ON DELETE CASCADE
+);
+CREATE TABLE avatar_faces (
+    user_id TEXT PRIMARY KEY,
+    face TEXT NOT NULL,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+);
+CREATE TABLE prompt_stickers (
+    day TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, max_chars INTEGER NOT NULL DEFAULT 0,
+    FOREIGN KEY (day) REFERENCES daily_prompts (day) ON DELETE CASCADE
+);
 CREATE TABLE crossword_syncs (id INTEGER PRIMARY KEY AUTOINCREMENT, ran_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, fetched INTEGER NOT NULL DEFAULT 0, failed TEXT NOT NULL DEFAULT '');
 CREATE TABLE crossword_players (user_id TEXT PRIMARY KEY, joined_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE);
+CREATE TABLE "crossword_puzzles" (day TEXT PRIMARY KEY, width INTEGER NOT NULL, height INTEGER NOT NULL, grid TEXT NOT NULL, clues TEXT NOT NULL, author TEXT NOT NULL DEFAULT '', source_url TEXT NOT NULL DEFAULT '', created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, title TEXT NOT NULL DEFAULT '', theme TEXT NOT NULL DEFAULT '', emoji TEXT NOT NULL DEFAULT '');
+CREATE TABLE "crossword_solves" (user_id TEXT NOT NULL, day TEXT NOT NULL, seconds INTEGER NOT NULL, assisted INTEGER NOT NULL DEFAULT 0, solved_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, checks TEXT NOT NULL DEFAULT '[]', cell_times TEXT, PRIMARY KEY (user_id, day), FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE, FOREIGN KEY (day) REFERENCES "crossword_puzzles" (day) ON DELETE CASCADE);
 CREATE TABLE crossword_alerts (day TEXT PRIMARY KEY, problems TEXT NOT NULL, sent_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);
