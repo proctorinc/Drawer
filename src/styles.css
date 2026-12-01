@@ -44,6 +44,7 @@
   --animate-wiggle: wiggle 0.6s ease-in-out;
   --animate-nudge: nudge 8s ease-in-out infinite;
   --animate-flicker: flicker 1.8s ease-in-out infinite;
+  --animate-flash: flash 1.2s ease-in-out infinite;
   --animate-pop: pop 0.45s var(--ease-spring);
   /* backwards, not both: a transform left on after the animation would
      trap position:fixed children (modals) inside the animated element */
@@ -189,6 +190,17 @@
     }
     50% {
       box-shadow: 0 0 0 4px rgb(229 72 59 / 0.28);
+    }
+  }
+
+  /* Something that needs doing, glowing butter yellow */
+  @keyframes flash {
+    0%,
+    100% {
+      background-color: var(--color-butter);
+    }
+    50% {
+      background-color: var(--color-white);
     }
   }
 

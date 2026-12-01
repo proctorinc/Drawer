@@ -29,9 +29,10 @@ import useUser from '@/auth/hooks/useUser';
 import { TreeIcon } from '@/events/christmas/Decorations';
 import { useChristmas } from '@/events/useChristmas';
 import { UnfinishedDoodleButton } from '@/daily/UnfinishedDoodleButton';
-import { RedoButton } from '@/daily/RedoButton';
 import { stickerDraftKey } from '@/daily/drafts';
 import { StickerProvider, useStickers } from '@/stickers/StickerContext';
+import { STICKERS } from '@/stickers/stickers';
+import { useStickerDemo } from '@/stickers/stickerDemo';
 import { StickerLayer } from '@/stickers/StickerLayer';
 import { AddStickerButton, StickerControls } from '@/stickers/StickerControls';
 import { UserProfileIcon } from '@/pages/profile/components/profile-icons/UserProfileIcon';
@@ -47,40 +48,45 @@ export type Pinning = { imageUrl: string; from: DOMRect };
 
 /**
  * From most room to least, the first one that fits wins:
- * - roomy: the full toolbar, a big pin button and the judge's criteria
- * - compact (short, wide screens like an iPhone mini in Safari): the tools
- *   and the pin share one row and the judge is a single line, so the canvas
- *   can still take the whole width
- * - tight: compact, with the blank space above the prompt squeezed out
+ * - roomy: the full toolbar, a big pin button and the judge's criteria, with
+ *   room to spare under a full-width canvas
+ * - snug: roomy, with the blank space above the prompt squeezed out, as long
+ *   as the canvas still takes the whole width
+ * - compact (short, wide screens like an iPhone mini in Safari): snug, but
+ *   the tools and the pin share one row and the judge is a single line, so
+ *   the canvas can still take the whole width
  * - minimal: the pin moves up to a small button in the header
  * - tiny, the last resort (landscape phones, split screens, a busy day on a
  *   small phone): a smaller prompt and a canvas as small as it has to be. If
  *   even that won't fit, the column scrolls rather than cut anything off.
  */
-type Fit = 'roomy' | 'compact' | 'tight' | 'minimal' | 'tiny';
-const FITS: Array<Fit> = ['roomy', 'compact', 'tight', 'minimal', 'tiny'];
+type Fit = 'roomy' | 'snug' | 'compact' | 'minimal' | 'tiny';
+const FITS: Array<Fit> = ['roomy', 'snug', 'compact', 'minimal', 'tiny'];
 
 // Space between the pieces of the desk, in px
 const GAP: Record<Fit, number> = {
   roomy: 12,
-  compact: 8,
-  tight: 6,
+  snug: 12,
+  compact: 6,
   minimal: 6,
   tiny: 4,
 };
 // The blank space above the prompt: over the header, and between it and the column
+const SQUEEZED_TOP = 'gap-1 pt-[max(6px,env(safe-area-inset-top))]';
 const DESK_SPACING: Record<Fit, string> = {
   roomy: 'gap-3 pt-[max(14px,env(safe-area-inset-top))]',
-  compact: 'gap-2 pt-[max(14px,env(safe-area-inset-top))]',
-  tight: 'gap-1 pt-[max(6px,env(safe-area-inset-top))]',
-  minimal: 'gap-1 pt-[max(6px,env(safe-area-inset-top))]',
-  tiny: 'gap-1 pt-[max(6px,env(safe-area-inset-top))]',
+  snug: SQUEEZED_TOP,
+  compact: SQUEEZED_TOP,
+  minimal: SQUEEZED_TOP,
+  tiny: SQUEEZED_TOP,
 };
-// Until a layout's been on screen, how much room it takes next to the others
+// Until a layout's been on screen, how much room it takes next to the others.
+// On the low side, so a roomier layout gets tried (and measured) rather than
+// passed over for good.
 const GUESS: Record<Fit, number> = {
-  roomy: 1.5,
-  compact: 1,
-  tight: 0.9,
+  roomy: 1.35,
+  snug: 1.15,
+  compact: 0.9,
   minimal: 0.75,
   tiny: 0.6,
 };
@@ -90,8 +96,9 @@ const MAX_CANVAS = 420;
 const MIN_CANVAS = 160;
 // Only on the last resort: a tiny canvas beats tools you can't reach
 const TINY_CANVAS = 80;
-// Roomy only if it leaves the canvas nearly the full width
-const ROOMY_ENOUGH = 0.94;
+// Roomy only with this much to spare under a full-width canvas, so the pin is
+// never close to the bottom edge with blank space still up top
+const ROOMY_SPARE = 24;
 
 /** Who came up with the prompt, or nobody, and how long is left to draw it */
 const DeskByline: FC<{ createdBy: User | null; fit: Fit }> = ({
@@ -260,9 +267,14 @@ function useDeskFit() {
       const room = (layout: Fit) =>
         deskHeight -
         (chrome.current[layout] ?? (seen * GUESS[layout]) / GUESS[current]);
-      const fits = (layout: Fit) =>
-        room(layout) >=
-        (layout === 'roomy' ? width * ROOMY_ENOUGH : MIN_CANVAS);
+      const needs: Record<Fit, number> = {
+        roomy: width + ROOMY_SPARE,
+        snug: width,
+        compact: MIN_CANVAS,
+        minimal: MIN_CANVAS,
+        tiny: MIN_CANVAS,
+      };
+      const fits = (layout: Fit) => room(layout) >= needs[layout];
       const next = FITS.find(fits) ?? 'tiny';
       if (next !== current) {
         setFit(next);
@@ -324,13 +336,18 @@ const Desk: FC<DrawingDeskProps> = ({
   const judge = past ? undefined : todaysJudge;
   const { canvasRef, hasInk, whyUnfinished, getPng } = useDrawing();
   const stickers = useStickers();
+  useStickerDemo(
+    dailyPrompt.day.slice(0, 10),
+    stickers.sticker,
+    stickers.unused,
+  );
   const confirm = useConfirm();
   const zoomRef = useRef<PinchZoomHandle>(null);
   // A pinch anywhere on the desk zooms the canvas, never the page
   const deskRef = useRef<HTMLDivElement>(null);
   const { mainRef, areaRef, contentRef, fit, size } = useDeskFit();
-  const compact = fit !== 'roomy';
-  const squeezed = compact && fit !== 'compact';
+  const roomy = fit === 'roomy';
+  const compact = !roomy && fit !== 'snug';
   const pinInHeader = fit === 'minimal' || fit === 'tiny';
   const tiny = fit === 'tiny';
   // Just the canvas: the shell's masthead and navbar step aside
@@ -367,20 +384,24 @@ const Desk: FC<DrawingDeskProps> = ({
   }
 
   const pinIcon = christmas ? <TreeIcon /> : <PinIcon size={22} />;
+  // The day's sticker has to be on the doodle before it can go up
+  const stickerFirst =
+    stickers.unused && stickers.sticker
+      ? `use the ${STICKERS[stickers.sticker.kind].label} first`
+      : undefined;
   const submit = (
     <Button
       className={cn(compact ? 'grow px-4 max-[359px]:px-3 text-xl' : 'w-full')}
       onClick={handleSubmit}
-      disabled={!hasInk}
+      disabled={!hasInk || !!stickerFirst}
     >
       {compact ? (
         <span className="max-[359px]:sr-only">
-          {christmas ? 'hang it' : 'pin it'}
+          {stickerFirst ?? (christmas ? 'hang it' : 'pin it')}
         </span>
-      ) : christmas ? (
-        'hang it on the tree'
       ) : (
-        'pin it to the wall'
+        (stickerFirst ??
+        (christmas ? 'hang it on the tree' : 'pin it to the wall'))
       )}
       {pinIcon}
     </Button>
@@ -390,10 +411,14 @@ const Desk: FC<DrawingDeskProps> = ({
     <Button
       size="sm"
       disableLoad
-      aria-label={christmas ? 'hang it on the tree' : 'pin it to the wall'}
+      aria-label={
+        stickerFirst ??
+        (christmas ? 'hang it on the tree' : 'pin it to the wall')
+      }
+      title={stickerFirst}
       className="flex-none size-10 p-0 rounded-sketch-alt shadow-pencil-sm"
       onClick={handleSubmit}
-      disabled={!hasInk}
+      disabled={!hasInk || !!stickerFirst}
     >
       {pinIcon}
     </Button>
@@ -435,9 +460,11 @@ const Desk: FC<DrawingDeskProps> = ({
         </header>
 
         {/*
-          Whatever height is left; the column inside sits in its middle, or
-          at the top if it overflows (auto margins never go negative). Only
-          the last resort lets an overflowing column scroll.
+          Whatever height is left; the column inside sits in its middle when
+          roomy, or at the top when room's short (and always if it overflows:
+          auto margins never go negative), so no blank space sits over the
+          prompt while the pin's pushed to the bottom. Only the last resort
+          lets an overflowing column scroll.
         */}
         <div
           ref={areaRef}
@@ -450,22 +477,16 @@ const Desk: FC<DrawingDeskProps> = ({
         >
           <div
             ref={contentRef}
-            className={cn('flex flex-col my-auto', tiny && 'py-1.5')}
+            className={cn(
+              'flex flex-col',
+              roomy ? 'my-auto' : 'mb-auto',
+              tiny && 'py-1.5',
+            )}
             style={{ gap: GAP[fit] }}
           >
-            <div className={cn('flex flex-col', squeezed ? 'gap-1' : 'gap-2')}>
-              {!past && (
-                // Squeezed, the two share a row: the unfinished one truncates
-                <div
-                  className={cn(
-                    'flex gap-2 empty:hidden',
-                    squeezed ? 'items-center' : 'flex-col items-start',
-                  )}
-                >
-                  <UnfinishedDoodleButton className="min-w-0" />
-                  <RedoButton className="flex-none" />
-                </div>
-              )}
+            <div className={cn('flex flex-col', roomy ? 'gap-2' : 'gap-1')}>
+              {/* Redos wait for the feed, once today's is drawn */}
+              {!past && <UnfinishedDoodleButton className="self-start" />}
               <PromptTitle
                 prompt={dailyPrompt.prompt}
                 colors={dailyPrompt.colors}

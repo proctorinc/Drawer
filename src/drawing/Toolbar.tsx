@@ -21,6 +21,8 @@ type ToolButtonProps = {
   compact?: boolean;
   isActive?: boolean;
   disabled?: boolean;
+  /** Flashes butter yellow: this needs doing */
+  flash?: boolean;
   onClick: () => void;
   children: ReactNode;
 };
@@ -31,6 +33,7 @@ export const ToolButton: FC<ToolButtonProps> = ({
   compact,
   isActive,
   disabled,
+  flash,
   onClick,
   children,
 }) => (
@@ -44,6 +47,8 @@ export const ToolButton: FC<ToolButtonProps> = ({
       'press flex items-center justify-center border-2 border-ink rounded-sketch-alt shadow-pencil-sm cursor-pointer disabled:cursor-default disabled:opacity-35 disabled:shadow-none',
       compact ? 'size-10 max-[359px]:size-9' : 'size-[46px]',
       isActive ? 'bg-me -rotate-6' : 'bg-white',
+      // Holding still in butter for anyone who'd rather nothing flashed
+      flash && 'animate-flash motion-reduce:bg-butter',
     )}
   >
     {children}

@@ -24,6 +24,11 @@ type StickerContextType = {
   sticker: PromptSticker | null;
   /** The sticker on the page, or null until it's added */
   placed: PlacedSticker | null;
+  /**
+   * The prompt hands out a sticker that isn't on the drawing yet (or a word
+   * bubble that says nothing): the doodle can't be pinned until it is
+   */
+  unused: boolean;
   /** Being moved and edited: the toolbar swaps for its controls */
   selected: boolean;
   add: () => void;
@@ -152,6 +157,9 @@ export const StickerProvider: FC<Props> = ({
     () => ({
       sticker,
       placed,
+      unused:
+        !!sticker &&
+        (!placed || (placed.kind === 'bubble' && !placed.text.trim())),
       selected: selected && !!placed,
       add,
       remove,
