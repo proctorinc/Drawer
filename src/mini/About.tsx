@@ -29,7 +29,8 @@ const WEEK = [
   ['#....', '.....', '..#..', '.....', '....#'],
   ['#......', '.......', '...#...', '.......', '...#...', '.......', '......#'],
 ];
-const WEEK_DAYS = ['m', 't', 'w', 't', 'f', 's', 's'];
+// Sunday first, so the week ends on the Saturday special
+const WEEK_DAYS = ['s', 'm', 't', 'w', 't', 'f', 's'];
 
 /** A blank week, a day solved at a time, then a long look at the full week */
 const WEEK_STEPS = [800, ...WEEK.slice(1).map(() => 420), 2600];
