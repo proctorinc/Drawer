@@ -10,7 +10,7 @@ import (
 func CorsMiddleware(cfg *config.Config) gin.HandlerFunc {
 	corsConfig := cors.DefaultConfig()
 	corsConfig.AllowCredentials = true
-	corsConfig.AllowOrigins = []string{cfg.AllowedOrigin}
+	corsConfig.AllowOrigins = cfg.AllowedOrigins
 
 	return cors.New(corsConfig)
 }

@@ -10,9 +10,11 @@ import (
 )
 
 type Config struct {
-	Port           string
-	DatabaseURL    string
-	AllowedOrigin  string
+	Port        string
+	DatabaseURL string
+	// Origins the browser app is served from (ALLOWED_ORIGINS, comma-separated), e.g.
+	// doodle.mattyp.app and crossword.mattyp.app. The first is the app's main address.
+	AllowedOrigins []string
 	Env            string
 	ClerkSecretKey string
 	DevUserEmail   string
@@ -75,12 +77,20 @@ func LoadConfig() *Config {
 		log.Fatal("CLERK_SECRET_KEY is required")
 	}
 
-	allowedOrigin := getEnv("ALLOWED_ORIGINS", "http://localhost:3000")
+	var allowedOrigins []string
+	for _, origin := range strings.Split(getEnv("ALLOWED_ORIGINS", "http://localhost:3000"), ",") {
+		if origin = strings.TrimRight(strings.TrimSpace(origin), "/"); origin != "" {
+			allowedOrigins = append(allowedOrigins, origin)
+		}
+	}
+	if len(allowedOrigins) == 0 {
+		log.Fatal("ALLOWED_ORIGINS has no origins")
+	}
 
 	return &Config{
 		Port:            getEnv("PORT", "8080"),
 		DatabaseURL:     dbURL,
-		AllowedOrigin:   allowedOrigin,
+		AllowedOrigins:  allowedOrigins,
 		Env:             env,
 		ClerkSecretKey:  clerkSecretKey,
 		DevUserEmail:    getEnv("DEV_USER_EMAIL", ""),
@@ -97,7 +107,7 @@ func LoadConfig() *Config {
 		VAPIDPublicKey:  getEnv("VAPID_PUBLIC_KEY", ""),
 		// Contact for push services: an https URL or an email address. webpush-go
 		// adds "mailto:" to anything that isn't https, and Apple rejects an empty one.
-		VAPIDSubject:  strings.TrimPrefix(getEnv("VAPID_SUBJECT", allowedOrigin), "mailto:"),
+		VAPIDSubject:  strings.TrimPrefix(getEnv("VAPID_SUBJECT", allowedOrigins[0]), "mailto:"),
 		OpenAIAPIKey:  getEnv("OPENAI_API_KEY", ""),
 		OpenAIBaseURL: getEnv("OPENAI_BASE_URL", ""),
 		CronSecret:    getEnv("CRON_SECRET", ""),
