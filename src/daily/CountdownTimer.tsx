@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { refreshForNewDay } from './newDay';
 import type { FC } from 'react';
 import { cn } from '@/utils';
 
@@ -44,8 +45,8 @@ export const CountDownTimer: FC<Props> = ({
     // pause timers in background tabs and a countdown would fall behind
     const interval = setInterval(() => {
       const remaining = secondsUntilNextPage();
-      // Wrapped past midnight: it's a new page, so refetch everything
-      if (remaining > previous) queryClient.invalidateQueries();
+      // Wrapped past midnight: it's a new page, so refetch (see refreshForNewDay)
+      if (remaining > previous) refreshForNewDay(queryClient);
       previous = remaining;
       setSeconds(remaining);
     }, 1000);
