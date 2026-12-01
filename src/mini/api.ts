@@ -8,9 +8,12 @@ import type {
 import type {
   MiniArchive,
   MiniFriends,
+  MiniHeatmap,
   MiniMembership,
   MiniPuzzle,
   MiniSolve,
+  MiniSolveResult,
+  MiniStats,
   MiniTimes,
 } from './types';
 import { fetchAPI } from '@/api/apiClient';
@@ -22,8 +25,10 @@ export const miniKeys = {
   friends: ['mini', 'friends'] as const,
   today: ['mini', 'today'] as const,
   archive: ['mini', 'archive'] as const,
-  one: (nytDate: string) => ['mini', 'puzzle', nytDate] as const,
-  times: (nytDate: string) => ['mini', 'times', nytDate] as const,
+  one: (day: string) => ['mini', 'puzzle', day] as const,
+  times: (day: string) => ['mini', 'times', day] as const,
+  heatmap: (day: string) => ['mini', 'heatmap', day] as const,
+  stats: ['mini', 'stats'] as const,
 };
 
 /**
@@ -139,10 +144,10 @@ export const useMiniArchive = () =>
     retry,
   });
 
-export const useMini = (nytDate: string) =>
+export const useMini = (day: string) =>
   useQuery({
-    queryKey: miniKeys.one(nytDate),
-    queryFn: () => call<MiniPuzzle>('GET', `/crossword/${nytDate}`),
+    queryKey: miniKeys.one(day),
+    queryFn: () => call<MiniPuzzle>('GET', `/crossword/${day}`),
     retry,
   });
 
@@ -153,23 +158,40 @@ const LIVE_REFRESH_MS = 10_000;
  * Who's finished a puzzle and who hasn't. Live, it keeps asking while the tab is
  * showing (react-query skips the interval in a background tab)
  */
-export const useMiniTimes = (nytDate: string, { live = false } = {}) =>
+export const useMiniTimes = (day: string, { live = false } = {}) =>
   useQuery({
-    queryKey: miniKeys.times(nytDate),
-    queryFn: () => call<MiniTimes>('GET', `/crossword/${nytDate}/times`),
+    queryKey: miniKeys.times(day),
+    queryFn: () => call<MiniTimes>('GET', `/crossword/${day}/times`),
     retry,
     refetchInterval: live ? LIVE_REFRESH_MS : false,
+  });
+
+/** Your finishes, streak, best times and places; refreshed with everything else on a solve */
+export const useMiniStats = () =>
+  useQuery({
+    queryKey: miniKeys.stats,
+    queryFn: () => call<MiniStats>('GET', '/crossword/stats'),
+    retry,
+  });
+
+/** Where everyone got stuck on a puzzle: only once you've solved it */
+export const useMiniHeatmap = (day: string, { enabled = true } = {}) =>
+  useQuery({
+    queryKey: miniKeys.heatmap(day),
+    queryFn: () => call<MiniHeatmap>('GET', `/crossword/${day}/heatmap`),
+    retry,
+    enabled,
   });
 
 /**
  * Records a finish. Only the first one counts, so the answer may be an earlier solve.
  * Refreshes everything under 'mini', the puzzle's times included.
  */
-export const useSaveMiniSolve = (nytDate: string) => {
+export const useSaveMiniSolve = (day: string) => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (result: { seconds: number; assisted: boolean }) =>
-      call<{ solve: MiniSolve }>('POST', `/crossword/${nytDate}/solve`, result),
+    mutationFn: (result: MiniSolveResult) =>
+      call<{ solve: MiniSolve }>('POST', `/crossword/${day}/solve`, result),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: miniKeys.all }),
   });
 };

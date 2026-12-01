@@ -65,6 +65,11 @@
   /* The Grinch's side on his days: his green, and a soft tint of it */
   --color-grinch-green: #4f8a1f;
   --color-grinch-tint: #eef6e4;
+
+  /* Late Edition (/mini), the mini crossword: drawn like the Daily Doodle, with its own
+     wordmark face (loaded from mini.html, or by LateEditionShell) and newsprint page */
+  --font-headline: 'Playfair Display', Georgia, serif;
+  --color-news-paper: #f2f0ea;
   --animate-blink: blink 1.8s ease-in-out infinite;
   --animate-twinkle: twinkle 1.4s ease-in-out infinite;
   /* Today's slot in a day tally: a slow, soft red glow that swells and fades */
@@ -377,6 +382,31 @@
   background-image: radial-gradient(#e9e3d7 1.1px, transparent 1.1px);
   background-size: 18px 18px;
 }
+/*
+ * Late Edition's page: newsprint with a faint crossword behind it, black squares and all,
+ * fading out toward the middle so the page's own content reads first.
+ */
+@utility crossword-paper {
+  position: relative;
+  isolation: isolate;
+  background-color: var(--color-news-paper);
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='260' viewBox='0 0 260 260'%3E%3Cg fill='%23141414' fill-opacity='.07'%3E%3Crect x='104' y='0' width='26' height='26'/%3E%3Crect x='104' y='26' width='26' height='26'/%3E%3Crect x='0' y='52' width='26' height='26'/%3E%3Crect x='26' y='52' width='26' height='26'/%3E%3Crect x='156' y='78' width='26' height='26'/%3E%3Crect x='52' y='104' width='26' height='26'/%3E%3Crect x='234' y='104' width='26' height='26'/%3E%3Crect x='234' y='0' width='26' height='26'/%3E%3Crect x='130' y='234' width='26' height='26'/%3E%3Crect x='130' y='208' width='26' height='26'/%3E%3Crect x='234' y='182' width='26' height='26'/%3E%3Crect x='208' y='182' width='26' height='26'/%3E%3Crect x='78' y='156' width='26' height='26'/%3E%3Crect x='182' y='130' width='26' height='26'/%3E%3Crect x='0' y='130' width='26' height='26'/%3E%3Crect x='0' y='234' width='26' height='26'/%3E%3C/g%3E%3Cg fill='%23141414' fill-opacity='.16' font-family='Arial,sans-serif' font-size='7'%3E%3Ctext x='2' y='8'%3E1%3C/text%3E%3Ctext x='132' y='8'%3E5%3C/text%3E%3Ctext x='184' y='86'%3E18%3C/text%3E%3Ctext x='28' y='138'%3E24%3C/text%3E%3Ctext x='106' y='164'%3E31%3C/text%3E%3Ctext x='158' y='216'%3E40%3C/text%3E%3C/g%3E%3Cpath d='M0 .5H260M0 26.5H260M0 52.5H260M0 78.5H260M0 104.5H260M0 130.5H260M0 156.5H260M0 182.5H260M0 208.5H260M0 234.5H260M.5 0V260M26.5 0V260M52.5 0V260M78.5 0V260M104.5 0V260M130.5 0V260M156.5 0V260M182.5 0V260M208.5 0V260M234.5 0V260' stroke='%23141414' stroke-opacity='.075'/%3E%3C/svg%3E");
+    background-size: 260px 260px;
+    background-position: center top;
+    mask-image: radial-gradient(
+      ellipse 70% 60% at 50% 45%,
+      rgb(0 0 0 / 0.35),
+      #000 100%
+    );
+  }
+}
+
 /* Highlighter swipe behind text; set --hl to change the ink */
 @utility highlight {
   background-image: linear-gradient(

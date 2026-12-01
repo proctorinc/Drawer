@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- Late Edition, the mini crossword at /mini: the same app as index.html, dressed as
+         its own thing from the first paint (and in link previews), not the Daily Doodle -->
+    <link rel="icon" href="/mini/favicon-32x32.png" sizes="32x32" />
+    <link rel="icon" href="/mini/favicon.svg" type="image/svg+xml" />
+    <meta name="theme-color" content="#f2f0ea" />
+    <meta
+      name="description"
+      content="A tiny crossword every day, raced with friends."
+    />
+    <meta property="og:title" content="Late Edition" />
+    <meta
+      property="og:description"
+      content="A tiny crossword every day, raced with friends."
+    />
+    <link rel="apple-touch-icon" href="/mini/apple-touch-icon.png" />
+    <link rel="manifest" href="/mini/manifest.json" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <!-- The Daily Doodle's hand-drawn type for everything, and Playfair for the wordmark only -->
+    <link
+      href="https://fonts.googleapis.com/css2?family=Caveat:wght@700&family=Gaegu:wght@400;700&family=Patrick+Hand&family=Playfair+Display:wght@900&display=swap"
+      rel="stylesheet"
+    />
+    <title>Late Edition</title>
+    <style>
+      /* Newsprint before the styles load, so the first paint isn't the doodle app's */
+      html,
+      body {
+        background: #f2f0ea;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

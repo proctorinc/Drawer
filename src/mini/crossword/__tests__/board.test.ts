@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  MAX_CHECKS,
   buildLayout,
+  canCheckPuzzle,
+  cellTimes,
   currentWord,
   formatTime,
   isFull,
@@ -131,18 +134,11 @@ describe('typing', () => {
     expect(isSolved(layout, p.letters)).toBe(true);
   });
 
-  it('does not overwrite locked squares', () => {
-    let p = run(start, { type: 'reveal', scope: 'square' });
-    p = typed(p, 'X');
+  it('does not overwrite squares checked right', () => {
+    let p = run(typed(start, 'B'), { type: 'checkPuzzle' });
+    p = typed(run(p, { type: 'select', cell: 2 }), 'X');
     expect(p.letters[2]).toBe('B');
     expect(p.cursor).toBe(3);
-  });
-
-  it('marks letters as you go with autocheck on', () => {
-    let p = run(start, { type: 'autocheck', on: true });
-    p = typed(p, 'BX');
-    expect(p.marks.slice(2, 4)).toEqual(['checked', 'wrong']);
-    expect(p.assisted).toBe(true);
   });
 });
 
@@ -195,15 +191,11 @@ describe('word jumps', () => {
   });
 });
 
-describe('check, reveal and clear', () => {
+describe('puzzle checks and clear', () => {
   const guessed = typed(at(10), 'TIGER'); // TIBET: the G and R are wrong
 
-  it('checks a word: right letters lock, wrong ones are marked', () => {
-    const p = run(
-      guessed,
-      { type: 'select', cell: 10 },
-      { type: 'check', scope: 'word' },
-    );
+  it('checks every filled square: right letters lock, wrong ones are marked', () => {
+    const p = run({ ...guessed, seconds: 17 }, { type: 'checkPuzzle' });
     expect(p.marks.slice(10, 15)).toEqual([
       'checked',
       'checked',
@@ -211,76 +203,66 @@ describe('check, reveal and clear', () => {
       'checked',
       'wrong',
     ]);
-    expect(p.assisted).toBe(true);
+    expect(p.marks.filter((m) => m !== null)).toHaveLength(5);
+    expect(p.checks).toEqual([17]);
   });
 
-  it('leaves empty squares alone when checking', () => {
-    expect(
-      run(start, { type: 'check', scope: 'puzzle' }).marks.every(
-        (m) => m === null,
-      ),
-    ).toBe(true);
+  it("won't spend a check with nothing new to check", () => {
+    expect(canCheckPuzzle(layout, start)).toBe(false);
+    expect(run(start, { type: 'checkPuzzle' })).toBe(start);
+    const checked = run(typed(start, 'B'), { type: 'checkPuzzle' });
+    expect(run(checked, { type: 'checkPuzzle' }).checks).toHaveLength(1);
+  });
+
+  it(`stops after ${MAX_CHECKS} checks, noting when each was used`, () => {
+    let p = start;
+    for (const [second, letter] of [
+      [5, 'X'],
+      [9, 'Y'],
+      [30, 'Z'],
+      [41, 'Q'],
+    ] as const) {
+      p = typed(
+        run({ ...p, seconds: second }, { type: 'select', cell: 10 }),
+        letter,
+      );
+      p = run(p, { type: 'checkPuzzle' });
+    }
+    expect(p.checks).toEqual([5, 9, 30]);
+    expect(p.marks[10]).toBeNull(); // the fourth guess went unchecked
+    expect(canCheckPuzzle(layout, p)).toBe(false);
   });
 
   it('typing over a wrong letter clears its mark', () => {
-    let p = run(
-      guessed,
-      { type: 'select', cell: 12 },
-      { type: 'check', scope: 'square' },
-    );
+    let p = run(guessed, { type: 'checkPuzzle' });
     expect(p.marks[12]).toBe('wrong');
-    p = typed(p, 'B');
+    p = typed(run(p, { type: 'select', cell: 12 }), 'B');
     expect(p.marks[12]).toBeNull();
-  });
-
-  it('reveals only what is wrong or missing', () => {
-    const p = run(
-      guessed,
-      { type: 'select', cell: 10 },
-      { type: 'reveal', scope: 'word' },
-    );
-    expect(rows(p)?.[2]).toBe('TIBET');
-    expect(p.marks.slice(10, 15)).toEqual([
-      null,
-      null,
-      'revealed',
-      null,
-      'revealed',
-    ]);
-  });
-
-  it('reveals the puzzle into a solve', () => {
-    const p = run(start, { type: 'reveal', scope: 'puzzle' });
-    expect(isSolved(layout, p.letters)).toBe(true);
-    expect(p.assisted).toBe(true);
   });
 
   it('clears incomplete words but keeps full ones and locked squares', () => {
     let p = typed(start, 'BAT');
     p = typed(run(p, { type: 'select', cell: 10 }), 'TI');
-    p = run(
-      p,
-      { type: 'select', cell: 11 },
-      { type: 'check', scope: 'square' },
-    );
+    p = run(p, { type: 'checkPuzzle' });
     p = run(p, { type: 'clear', scope: 'incomplete' });
-    expect(rows(p)?.slice(0, 3)).toEqual(['##BAT', '#....', '.I...']);
+    expect(rows(p)?.slice(0, 3)).toEqual(['##BAT', '#....', 'TI...']);
   });
 
-  it('clears the puzzle and the timer', () => {
+  it('clears the puzzle but keeps the clock and the checks used', () => {
     const p = run(
       { ...typed(start, 'BAT'), seconds: 40 },
+      { type: 'checkPuzzle' },
       { type: 'clear', scope: 'puzzle' },
     );
     expect(p.letters.every((l) => l === '')).toBe(true);
     expect(p.seconds).toBe(40);
-    expect(run(p, { type: 'clear', scope: 'timer' }).seconds).toBe(0);
+    expect(p.checks).toEqual([40]);
   });
 });
 
 describe('solving', () => {
   it('is solved only when every letter is right', () => {
-    const solved = solvedProgress(layout, 30, false);
+    const solved = solvedProgress(layout, 30, []);
     expect(isSolved(layout, solved.letters)).toBe(true);
     const wrong = {
       ...solved,
@@ -294,5 +276,36 @@ describe('solving', () => {
     expect(formatTime(5)).toBe('0:05');
     expect(formatTime(75)).toBe('1:15');
     expect(formatTime(600)).toBe('10:00');
+  });
+});
+
+describe('when letters went in', () => {
+  const later = (progress: Progress, seconds: number) =>
+    run(progress, { type: 'tick', seconds });
+
+  it('stamps each letter with the clock, and a changed one with the new time', () => {
+    let p = typed(later(at(2), 5), 'BA');
+    expect(p.letterAt?.slice(2, 4)).toEqual([5, 5]);
+    p = later(p, 9);
+    // Back over A and type it again: unchanged, so it keeps 0:05
+    p = typed(run(p, { type: 'select', cell: 3 }), 'A');
+    expect(p.letterAt?.[3]).toBe(5);
+    // A different letter is a new answer, with a new time
+    p = typed(run(p, { type: 'select', cell: 3 }), 'X');
+    expect(p.letterAt?.[3]).toBe(9);
+    // Rubbed out, it has no time
+    p = run(p, { type: 'select', cell: 3 }, { type: 'backspace' });
+    expect(p.letterAt?.[3]).toBeNull();
+  });
+
+  it('gives every white square a time once filled, or nothing if one is missing', () => {
+    const filled = typed(later(at(2), 7), 'BATTOWNTIBETORBSKEY');
+    const times = cellTimes(layout, filled);
+    expect(times?.filter((t) => t !== null)).toHaveLength(19);
+    expect(times?.[0]).toBeNull(); // black
+    // Saved before times were kept: no heatmap from this solve
+    expect(
+      cellTimes(layout, { ...filled, letterAt: undefined }),
+    ).toBeUndefined();
   });
 });

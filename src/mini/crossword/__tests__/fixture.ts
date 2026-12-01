@@ -55,13 +55,12 @@ export function puzzleFromGrid(
     }
   }
   return {
-    nytDate: '2026-10-31',
-    playDay: '2026-11-30',
+    day: '2026-10-31',
+    special: false,
     width,
     height,
     grid,
     clues: [...across, ...down],
-    author: 'test',
     solve: null,
     ...overrides,
   };

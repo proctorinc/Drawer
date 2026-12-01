@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"drawer-service-backend/internal/ai"
 	"drawer-service-backend/internal/config"
 	"drawer-service-backend/internal/crossword"
 	"drawer-service-backend/internal/db"
@@ -42,7 +44,11 @@ func main() {
 	notifications.StartEventNotifier(cfg, repo)
 	duel.StartReminders(cfg, repo)
 	if cfg.CrosswordSync {
-		crossword.StartWeeklySync(repo)
+		crossword.StartWeeklySync(repo, crossword.NewScraper(cfg.CrosswordSourceURL), func(ctx context.Context) ai.Talker {
+			return duel.LoadTalker(ctx, repo, cfg)
+		}, func(ctx context.Context, problems []string) error {
+			return notifications.AlertAdmins(ctx, repo, cfg, crossword.AlertTitle, problems)
+		})
 	}
 
 	// --- Gin Router Setup ---

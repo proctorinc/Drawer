@@ -24,7 +24,7 @@ const maxWidth = 9
 //
 // Every square must belong to an Across word, so a grid with a lone letter between black
 // squares in a row can't be rebuilt.
-func Rebuild(nytDate string, across, down []ListedClue) (Puzzle, error) {
+func Rebuild(day string, across, down []ListedClue) (Puzzle, error) {
 	if len(across) == 0 || len(down) == 0 {
 		return Puzzle{}, errors.New("no clues")
 	}
@@ -54,7 +54,7 @@ func Rebuild(nytDate string, across, down []ListedClue) (Puzzle, error) {
 		return Puzzle{}, errors.New("more than one grid fits the clues")
 	}
 
-	p := Puzzle{NYTDate: nytDate, Grid: r.found[0]}
+	p := Puzzle{Day: day, Grid: r.found[0]}
 	listed := map[Direction][]ListedClue{Across: across, Down: down}
 	used := map[Direction]int{}
 	for _, e := range p.Entries() {

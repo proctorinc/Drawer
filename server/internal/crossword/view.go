@@ -12,23 +12,21 @@ type ViewClue struct {
 
 // View is a puzzle as the player gets it (src/mini/types.ts MiniPuzzle).
 type View struct {
-	NYTDate string     `json:"nytDate"`
-	PlayDay string     `json:"playDay"`
+	Day     string     `json:"day"`
+	Special bool       `json:"special"`
 	Width   int        `json:"width"`
 	Height  int        `json:"height"`
 	Grid    []string   `json:"grid"`
 	Clues   []ViewClue `json:"clues"`
-	Author  string     `json:"author"`
-	Solve   *Solve     `json:"solve"`
+	Details
+	Solve *Solve `json:"solve"`
+	// Still open to play: today's or yesterday's (set by the handler, which knows today)
+	Playable bool `json:"playable"`
 }
 
 // NewView pairs each of the grid's words with its clue: across first, then down, each
 // in number order.
-func NewView(p Puzzle, solve *Solve) (View, error) {
-	playDay, err := PlayDayFor(p.NYTDate)
-	if err != nil {
-		return View{}, err
-	}
+func NewView(p Puzzle, solve *Solve) View {
 	type key struct {
 		dir Direction
 		num int
@@ -46,24 +44,5 @@ func NewView(p Puzzle, solve *Solve) (View, error) {
 			}
 		}
 	}
-	return View{p.NYTDate, playDay, p.Width(), p.Height(), p.Grid, clues, p.Author, solve}, nil
-}
-
-// DayView is an archive day with the day it's played here (src/mini/types.ts MiniArchiveDay).
-type DayView struct {
-	ArchiveDay
-	PlayDay string `json:"playDay"`
-}
-
-// NewDayViews adds each archive day's play day.
-func NewDayViews(days []ArchiveDay) ([]DayView, error) {
-	views := make([]DayView, 0, len(days))
-	for _, d := range days {
-		playDay, err := PlayDayFor(d.NYTDate)
-		if err != nil {
-			return nil, err
-		}
-		views = append(views, DayView{d, playDay})
-	}
-	return views, nil
+	return View{p.Day, IsSpecial(p.Day), p.Width(), p.Height(), p.Grid, clues, p.Details, solve, false}
 }

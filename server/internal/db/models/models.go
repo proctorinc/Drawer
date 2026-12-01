@@ -242,6 +242,8 @@ const (
 	NotificationTypeEvent            NotificationType = "event"
 	NotificationTypeAIReview         NotificationType = "ai_review"
 	NotificationTypeDailyPrompt      NotificationType = "daily_prompt"
+	// Something needs an admin's attention, like a mini crossword that's missing
+	NotificationTypeAdminAlert NotificationType = "admin_alert"
 )
 
 type NotificationData struct {

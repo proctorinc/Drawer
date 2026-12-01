@@ -6,6 +6,7 @@ import (
 	"drawer-service-backend/internal/middleware"
 	"log"
 	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
 )
@@ -70,15 +71,44 @@ func HandleGetMiniFriends(c *gin.Context) {
 // puzzle, best first, and who hasn't yet. Polled for today's live leaderboard.
 func HandleGetMiniTimes(c *gin.Context) {
 	appCtx := requestContext.GetCtx(c)
-	nytDate, ok := playableDate(c)
+	day, ok := playableDate(c)
 	if !ok {
 		return
 	}
-	times, err := crossword.GetTimes(c.Request.Context(), appCtx.DB, middleware.GetUser(c).ID, nytDate)
+	times, err := crossword.GetTimes(c.Request.Context(), appCtx.DB, middleware.GetUser(c).ID, day, todaysDay())
 	if err != nil {
-		log.Printf("HandleGetMiniTimes %s: %v", nytDate, err)
+		log.Printf("HandleGetMiniTimes %s: %v", day, err)
 		c.AbortWithStatusJSON(http.StatusInternalServerError, Error("Couldn't load the times"))
 		return
 	}
 	c.JSON(http.StatusOK, times)
+}
+
+// HandleGetMiniStats is how the player's done: finishes, clean solves, streaks, best and
+// average times, and their 1st, 2nd and 3rd places among joined friends.
+func HandleGetMiniStats(c *gin.Context) {
+	appCtx := requestContext.GetCtx(c)
+	stats, err := crossword.GetStats(c.Request.Context(), appCtx.DB, middleware.GetUser(c).ID, todaysDay())
+	if err != nil {
+		log.Printf("HandleGetMiniStats: %v", err)
+		c.AbortWithStatusJSON(http.StatusInternalServerError, Error("Couldn't load your stats"))
+		return
+	}
+	c.JSON(http.StatusOK, stats)
+}
+
+// HandleAdminGetMiniHealth lists anything wrong with the minis that an admin should fix
+// (see crossword.CheckHealth); an empty list when all's well.
+func HandleAdminGetMiniHealth(c *gin.Context) {
+	appCtx := requestContext.GetCtx(c)
+	problems, err := crossword.CheckHealth(c.Request.Context(), appCtx.DB, time.Now(), appCtx.Config.CrosswordSync)
+	if err != nil {
+		log.Printf("HandleAdminGetMiniHealth: %v", err)
+		c.AbortWithStatusJSON(http.StatusInternalServerError, Error("Couldn't check the minis"))
+		return
+	}
+	if problems == nil {
+		problems = []string{}
+	}
+	c.JSON(http.StatusOK, gin.H{"problems": problems})
 }

@@ -23,8 +23,8 @@ type Props = {
 
 /**
  * The clue's text, at the biggest size that fits the bar's three lines. The bar never
- * changes height, so the grid above it never moves; the odd long clue (the longest NYT
- * Minis' run past a hundred characters) just sets smaller.
+ * changes height, so the grid above it never moves; the odd long clue (some run
+ * past a hundred characters) just sets smaller.
  */
 const FittedClue: FC<{ text: string }> = ({ text }) => {
   const ref = useRef<HTMLSpanElement>(null);

@@ -15,8 +15,17 @@ describe('ranks', () => {
     ).toEqual([1, 2, 2, 4]);
   });
 
-  it("doesn't tie a solve with help to the same time without", () => {
-    expect(ranks([time('a', 45), time('b', 45, true)])).toEqual([1, 2]);
+  it("doesn't tie a solve with checks to the same time without", () => {
+    expect(ranks([time('a', 45), time('b', 45, [20])])).toEqual([1, 2]);
+    expect(ranks([time('a', 45, [9]), time('b', 45, [30])])).toEqual([1, 1]);
+    expect(ranks([time('a', 45), time('b', 45, [], true)])).toEqual([1, 2]);
+  });
+
+  it('puts time first: a quicker solve with checks still places ahead', () => {
+    // Best-first as the server sends them: 0:30 with three checks beats 0:45 clean
+    expect(
+      ranks([time('a', 30, [5, 9, 20]), time('b', 45), time('c', 45, [30])]),
+    ).toEqual([1, 2, 3]);
   });
 });
 

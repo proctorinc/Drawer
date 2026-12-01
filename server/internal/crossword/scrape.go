@@ -14,25 +14,42 @@ import (
 	"time"
 )
 
-// Source is a site that publishes NYT Mini answers.
+// Source fetches the puzzle for a play day.
 type Source interface {
-	Fetch(ctx context.Context, nytDate string) (Puzzle, error)
+	Fetch(ctx context.Context, day string) (Puzzle, error)
 }
 
-// NYTMiniCrossword scrapes nytminicrossword.com: a page per day lists the clues in grid
-// order, each linking to a page with its answer. A puzzle takes one request for the day
-// and one per clue, made one at a time with a pause between, so one shouldn't be shared
-// between goroutines.
-type NYTMiniCrossword struct {
+// Fallback is a Source that can also fetch a stand-in for a play day the source has
+// nothing for: the puzzle from whole years of weeks earlier, so it's the same weekday (a
+// Saturday's big one for a Saturday).
+type Fallback interface {
+	FetchYearsBack(ctx context.Context, day string, years int) (Puzzle, error)
+}
+
+// sourceLagDays is how long after the source publishes a puzzle it's played here: four
+// weeks. A whole number of weeks keeps every puzzle on the weekday it was published, so
+// the source's big Saturday puzzle is played on a Saturday. And as a count of days, not a
+// calendar month, it never skips or repeats a puzzle around short months or leap years.
+const sourceLagDays = 28
+
+// weeksInAYear is how far back a stand-in comes from per year: 52 weeks, the same weekday.
+const weeksInAYear = 52
+
+// Scraper reads puzzles from an answer site set by CROSSWORD_SOURCE_URL: a page per date
+// (the base URL, a slash, then M-D-YY) lists the clues in grid order, each linking to a
+// page with its answer. A puzzle takes one request for the day and one per clue, made one
+// at a time with a pause between, so one shouldn't be shared between goroutines.
+type Scraper struct {
 	baseURL string
 	client  *http.Client
 	pause   time.Duration
 	last    time.Time
 }
 
-func NewNYTMiniCrossword() *NYTMiniCrossword {
-	return &NYTMiniCrossword{
-		baseURL: "https://nytminicrossword.com",
+// NewScraper reads from the site at baseURL (see Scraper).
+func NewScraper(baseURL string) *Scraper {
+	return &Scraper{
+		baseURL: strings.TrimRight(baseURL, "/"),
 		client:  &http.Client{Timeout: 20 * time.Second},
 		pause:   400 * time.Millisecond,
 	}
@@ -41,12 +58,19 @@ func NewNYTMiniCrossword() *NYTMiniCrossword {
 // The site turns away clients that don't look like a browser.
 const userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
 
-func (s *NYTMiniCrossword) Fetch(ctx context.Context, nytDate string) (Puzzle, error) {
-	day, err := time.Parse(dateLayout, nytDate)
+func (s *Scraper) Fetch(ctx context.Context, day string) (Puzzle, error) {
+	return s.FetchYearsBack(ctx, day, 0)
+}
+
+// FetchYearsBack is the puzzle the source published sourceLagDays before day, and then
+// years × 52 weeks earlier still: a stand-in from the same weekday when day's own is missing.
+func (s *Scraper) FetchYearsBack(ctx context.Context, day string, years int) (Puzzle, error) {
+	t, err := time.Parse(dateLayout, day)
 	if err != nil {
 		return Puzzle{}, err
 	}
-	dayURL := s.baseURL + "/nyt-mini-crossword/" + day.Format("1-2-06")
+	published := t.AddDate(0, 0, -sourceLagDays-years*weeksInAYear*7)
+	dayURL := s.baseURL + "/" + published.Format("1-2-06")
 	page, err := s.get(ctx, dayURL)
 	if err != nil {
 		return Puzzle{}, err
@@ -64,7 +88,7 @@ func (s *NYTMiniCrossword) Fetch(ctx context.Context, nytDate string) (Puzzle, e
 		return Puzzle{}, err
 	}
 
-	p, err := Rebuild(nytDate, across, down)
+	p, err := Rebuild(day, across, down)
 	if err != nil {
 		return Puzzle{}, fmt.Errorf("%s: %w", dayURL, err)
 	}
@@ -73,7 +97,7 @@ func (s *NYTMiniCrossword) Fetch(ctx context.Context, nytDate string) (Puzzle, e
 }
 
 // answer fetches each clue's page for its answers.
-func (s *NYTMiniCrossword) answer(ctx context.Context, dayURL string, links []clueLink) ([]ListedClue, error) {
+func (s *Scraper) answer(ctx context.Context, dayURL string, links []clueLink) ([]ListedClue, error) {
 	var clues []ListedClue
 	for _, link := range links {
 		clueURL, err := sameSite(dayURL, link.href)
@@ -112,7 +136,7 @@ func sameSite(pageURL, href string) (string, error) {
 var errServer = errors.New("server error")
 
 // get fetches a page, trying once more if the server fails.
-func (s *NYTMiniCrossword) get(ctx context.Context, pageURL string) (string, error) {
+func (s *Scraper) get(ctx context.Context, pageURL string) (string, error) {
 	page, err := s.getOnce(ctx, pageURL)
 	if errors.Is(err, errServer) {
 		page, err = s.getOnce(ctx, pageURL)
@@ -120,7 +144,7 @@ func (s *NYTMiniCrossword) get(ctx context.Context, pageURL string) (string, err
 	return page, err
 }
 
-func (s *NYTMiniCrossword) getOnce(ctx context.Context, pageURL string) (string, error) {
+func (s *Scraper) getOnce(ctx context.Context, pageURL string) (string, error) {
 	select {
 	case <-time.After(time.Until(s.last.Add(s.pause))):
 	case <-ctx.Done():

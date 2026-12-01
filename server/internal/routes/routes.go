@@ -55,7 +55,12 @@ func InitRouter(cfg *config.Config, repo *sql.DB) *gin.Engine {
 		}
 		router.Group("/draw").GET("/*filepath", serveIndex)
 		router.Group("/auth").GET("/*filepath", serveIndex)
-		router.Group("/mini").GET("/*filepath", serveIndex) // Late Edition, the mini crossword
+		// Late Edition, the mini crossword, has its own page: its name, icon and manifest
+		// before any script runs, and in link previews
+		router.Group("/mini").GET("/*filepath", func(c *gin.Context) {
+			setFrontendCacheHeaders(c, "/mini.html")
+			c.File("./frontend/mini.html")
+		})
 	}
 
 	// API routes
@@ -159,7 +164,7 @@ func InitRouter(cfg *config.Config, repo *sql.DB) *gin.Engine {
 			authGroup.GET("/announcements", handlers.HandleGetAnnouncements)
 			authGroup.POST("/announcements/seen", handlers.HandleMarkAnnouncementsSeen)
 
-			// Late Edition, the mini crossword: NYT Minis replayed crossword.LagDays late.
+			// Late Edition, the mini crossword: a puzzle a day, raced with friends.
 			// Its pages are under /mini, served by the fallback above.
 			crosswordGroup := authGroup.Group("/crossword")
 			crosswordGroup.GET("/me", handlers.HandleGetMiniMembership)
@@ -169,9 +174,11 @@ func InitRouter(cfg *config.Config, repo *sql.DB) *gin.Engine {
 			miniPlayers := crosswordGroup.Group("", handlers.MiniJoinRequired)
 			miniPlayers.GET("/today", handlers.HandleGetTodaysMini)
 			miniPlayers.GET("/archive", handlers.HandleGetMiniArchive)
-			miniPlayers.GET("/:nytDate", handlers.HandleGetMini)
-			miniPlayers.GET("/:nytDate/times", handlers.HandleGetMiniTimes)
-			miniPlayers.POST("/:nytDate/solve", handlers.HandleSaveMiniSolve)
+			miniPlayers.GET("/stats", handlers.HandleGetMiniStats)
+			miniPlayers.GET("/:day", handlers.HandleGetMini)
+			miniPlayers.GET("/:day/times", handlers.HandleGetMiniTimes)
+			miniPlayers.GET("/:day/heatmap", handlers.HandleGetMiniHeatmap)
+			miniPlayers.POST("/:day/solve", handlers.HandleSaveMiniSolve)
 
 			// The beta zone: features tried out with a few people first
 			betaGroup := authGroup.Group("/beta")
@@ -270,6 +277,7 @@ func InitRouter(cfg *config.Config, repo *sql.DB) *gin.Engine {
 			{
 				// Admin dashboard endpoints will be added here
 				adminGroup.GET("/dashboard", handlers.HandleGetAdminDashboard)
+				adminGroup.GET("/crossword/health", handlers.HandleAdminGetMiniHealth)
 				adminGroup.POST("/impersonate", handlers.HandleImpersonateUser)
 				adminGroup.GET("/users/:id/avatars", handlers.HandleAdminGetUserAvatars)
 				adminGroup.PUT("/users/:id/picture", handlers.HandleAdminSetUserPicture)

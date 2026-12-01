@@ -1,5 +1,4 @@
--- The mini crossword: NYT Minis replayed a month late, scraped from public answer sites.
--- A puzzle is keyed by the NYT date it first ran; it's played here LagDays later (see internal/crossword).
+-- The mini crossword, gathered by a weekly scrape (see internal/crossword).
 
 -- grid: JSON array of rows, one letter per square and '#' for a black square
 -- clues: JSON array of {"direction": "across"|"down", "number": 1, "text": "..."}

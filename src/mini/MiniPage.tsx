@@ -1,48 +1,34 @@
-import { Link, useNavigate } from '@tanstack/react-router';
+import { Link } from '@tanstack/react-router';
 import { format, parseISO } from 'date-fns';
-import { formatDay, isNotFound, useTodayMini } from './api';
-import { PuzzleLeaderboard, SolveTime } from './Leaderboard';
-import { MiniMessage } from './MiniMessage';
-import { Dateline, Kicker } from './paper';
-import type { FC } from 'react';
-import type { MiniPuzzle } from './types';
-import Button from '@/components/Button';
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
+import { faTableCells } from '@fortawesome/free-solid-svg-icons';
+import { isNotFound, useTodayMini } from './api';
+import { PuzzleLeaderboard } from './Leaderboard';
+import { MiniLoading, MiniMessage } from './MiniMessage';
+import PuzzleCard from './PuzzleCard';
+import MiniStats from './MiniStats';
+import { GridGlyph } from './ui';
 
-/** Play today's, or your time on it once you have */
-const YourTurn: FC<{ puzzle: MiniPuzzle }> = ({ puzzle }) => {
-  const navigate = useNavigate();
-  const toPuzzle = {
-    to: '/mini/$nytDate',
-    params: { nytDate: puzzle.nytDate },
-  } as const;
+/** Before the sync has today's: an empty grid, and the way to an old one */
+const NotReady = () => (
+  <div className="flex flex-col items-center gap-4 pt-8 text-center">
+    <GridGlyph
+      shape={['#....', '.....', '.....', '.....', '....#']}
+      className="w-28 opacity-40"
+    />
+    <p className="font-accent font-bold text-3xl">still at the printer</p>
+    <Link
+      to="/mini/archive"
+      aria-label="play an old one"
+      className="press inline-flex items-center gap-2 px-4 py-2 bg-white border-2 border-ink rounded-sketch-alt shadow-pencil-sm font-accent font-bold text-lg leading-none hover:-rotate-1"
+    >
+      <FontAwesomeIcon icon={faTableCells} />
+      archive
+    </Link>
+  </div>
+);
 
-  if (!puzzle.solve) {
-    return (
-      <Button className="w-full" onClick={() => navigate(toPuzzle)}>
-        play
-      </Button>
-    );
-  }
-  return (
-    <div className="flex items-center justify-between gap-3 w-full px-4 py-3 bg-butter border-2 border-ink rounded-sketch shadow-pencil-sm">
-      <span className="flex flex-col gap-0.5">
-        <Kicker>your time</Kicker>
-        <SolveTime
-          seconds={puzzle.solve.seconds}
-          assisted={puzzle.solve.assisted}
-        />
-      </span>
-      <Link
-        {...toPuzzle}
-        className="font-accent font-bold text-lg underline decoration-2 underline-offset-4"
-      >
-        see your grid
-      </Link>
-    </div>
-  );
-};
-
-/** Today's mini (the NYT Mini from 30 days ago): your go, and everyone's times live */
+/** Today's mini: your go, and everyone's times live */
 const MiniPage = () => {
   const today = useTodayMini();
 
@@ -50,31 +36,41 @@ const MiniPage = () => {
     // The frame holds still, so the hub scrolls inside it
     <div className="flex flex-col gap-5 self-stretch -mx-4 px-4 pb-4 overflow-y-auto overscroll-contain">
       {today.isPending ? (
-        <MiniMessage>loading…</MiniMessage>
+        <MiniLoading />
       ) : isNotFound(today.error) ? (
-        <MiniMessage>
-          today&apos;s mini isn&apos;t ready yet. check back soon, or play an
-          old one.
-        </MiniMessage>
+        <NotReady />
       ) : today.isError ? (
         <MiniMessage error>{today.error.message}</MiniMessage>
       ) : (
         <>
-          <Dateline playDay={today.data.playDay} />
-          <header className="flex flex-col gap-1">
-            <Kicker>today&apos;s mini</Kicker>
-            <h1 className="font-accent font-bold text-4xl leading-none text-balance">
-              {format(parseISO(today.data.nytDate), 'EEEE').toLowerCase()}
-              &apos;s puzzle
-            </h1>
-            <p className="text-sm text-pencil">
-              as it ran in the times on {formatDay(today.data.nytDate)} ·{' '}
-              {today.data.width}×{today.data.height}
-              {today.data.author && ` · by ${today.data.author.toLowerCase()}`}
-            </p>
+          <header className="flex items-center gap-3 pt-1">
+            {/* Today's date in a crossword square, clue number and all */}
+            <span
+              aria-hidden
+              className="relative grid place-items-center size-12 flex-none bg-butter border-2 border-ink rounded-sketch-alt -rotate-6"
+            >
+              <span className="absolute top-0.5 left-1 text-[0.6rem] font-bold leading-none">
+                1
+              </span>
+              <b className="font-accent text-3xl leading-none">
+                {format(parseISO(today.data.day), 'd')}
+              </b>
+            </span>
+            <div className="flex flex-col gap-0.5">
+              <h1 className="font-accent font-bold text-[2rem] leading-none">
+                <span className="highlight [--hl:var(--color-butter)]">
+                  daily
+                </span>{' '}
+                crosswords
+              </h1>
+              <p className="text-sm text-pencil">
+                a new mini every day. race your friends
+              </p>
+            </div>
           </header>
-          <YourTurn puzzle={today.data} />
-          <PuzzleLeaderboard nytDate={today.data.nytDate} live />
+          <MiniStats />
+          <PuzzleCard puzzle={today.data} />
+          <PuzzleLeaderboard day={today.data.day} live />
         </>
       )}
     </div>

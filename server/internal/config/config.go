@@ -40,8 +40,12 @@ type Config struct {
 	OpenAIBaseURL string
 	// Shared secret Cloud Scheduler sends to the cron tick endpoint; unset turns the endpoint off
 	CronSecret string
-	// false stops the weekly mini crossword scrape, at start and on the cron tick
+	// false stops the weekly mini crossword scrape, at start and on the cron tick. Off
+	// without a CrosswordSourceURL.
 	CrosswordSync bool
+	// The answer site the mini crossword scrape reads (CROSSWORD_SOURCE_URL; see
+	// crossword.Scraper). Kept out of the repo.
+	CrosswordSourceURL string
 }
 
 func LoadConfig() *Config {
@@ -87,7 +91,7 @@ func LoadConfig() *Config {
 		log.Fatal("ALLOWED_ORIGINS has no origins")
 	}
 
-	return &Config{
+	cfg := &Config{
 		Port:            getEnv("PORT", "8080"),
 		DatabaseURL:     dbURL,
 		AllowedOrigins:  allowedOrigins,
@@ -107,12 +111,18 @@ func LoadConfig() *Config {
 		VAPIDPublicKey:  getEnv("VAPID_PUBLIC_KEY", ""),
 		// Contact for push services: an https URL or an email address. webpush-go
 		// adds "mailto:" to anything that isn't https, and Apple rejects an empty one.
-		VAPIDSubject:  strings.TrimPrefix(getEnv("VAPID_SUBJECT", allowedOrigins[0]), "mailto:"),
-		OpenAIAPIKey:  getEnv("OPENAI_API_KEY", ""),
-		OpenAIBaseURL: getEnv("OPENAI_BASE_URL", ""),
-		CronSecret:    getEnv("CRON_SECRET", ""),
-		CrosswordSync: getEnv("CROSSWORD_SYNC", "true") != "false",
+		VAPIDSubject:       strings.TrimPrefix(getEnv("VAPID_SUBJECT", allowedOrigins[0]), "mailto:"),
+		OpenAIAPIKey:       getEnv("OPENAI_API_KEY", ""),
+		OpenAIBaseURL:      getEnv("OPENAI_BASE_URL", ""),
+		CronSecret:         getEnv("CRON_SECRET", ""),
+		CrosswordSync:      getEnv("CROSSWORD_SYNC", "true") != "false",
+		CrosswordSourceURL: getEnv("CROSSWORD_SOURCE_URL", ""),
 	}
+	if cfg.CrosswordSync && cfg.CrosswordSourceURL == "" {
+		log.Println("CROSSWORD_SOURCE_URL is unset: the mini crossword sync is off")
+		cfg.CrosswordSync = false
+	}
+	return cfg
 }
 
 // Helper function to get environment variable with a default value

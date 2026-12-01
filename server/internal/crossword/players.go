@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"drawer-service-backend/internal/db/models"
+	"slices"
+	"strings"
 	"time"
 )
 
@@ -41,10 +43,25 @@ type PlayerTime struct {
 }
 
 // Times is who has finished a puzzle and who hasn't yet (src/mini/types.ts MiniTimes).
+//
+// Until the player has finished the puzzle themselves it's Locked: no times and no order,
+// just who has finished (Finished, by username) and who hasn't (Waiting).
 type Times struct {
-	NYTDate string        `json:"nytDate"`
-	Times   []PlayerTime  `json:"times"`
-	Waiting []models.User `json:"waiting"`
+	Day      string        `json:"day"`
+	Locked   bool          `json:"locked"`
+	Times    []PlayerTime  `json:"times"`
+	Finished []models.User `json:"finished"`
+	Waiting  []models.User `json:"waiting"`
+}
+
+// finishedByName is who finished, by username: all a player may see before they finish.
+func finishedByName(times []PlayerTime) []models.User {
+	users := make([]models.User, 0, len(times))
+	for _, t := range times {
+		users = append(users, t.User)
+	}
+	slices.SortFunc(users, func(a, b models.User) int { return strings.Compare(a.Username, b.Username) })
+	return users
 }
 
 // joinedCircle selects, as circle(id), the player and their accepted friends who have
@@ -62,8 +79,9 @@ const joinedCircle = `
 // userColumns are the Doodle profile fields of users u, in userFields' order.
 const userColumns = `u.id, u.username, u.created_at, u.avatar_type, u.avatar_url, u.decoration, u.color_hue`
 
-// bestFirst orders solves s: no-help before assisted, then fastest, then earliest.
-const bestFirst = `s.assisted, s.seconds, s.solved_at`
+// bestFirst orders solves s: fastest first; on the same time, fewer checks (an old
+// unlimited-help solve after that); then whoever finished earliest.
+const bestFirst = `s.seconds, json_array_length(s.checks), s.assisted, s.solved_at`
 
 func userFields(u *models.User) []any {
 	return []any{&u.ID, &u.Username, &u.CreatedAt, &u.AvatarType, &u.AvatarURL, &u.Decoration, &u.ColorHue}
@@ -92,44 +110,58 @@ func JoinedFriends(ctx context.Context, db *sql.DB, userID string) ([]models.Use
 
 // GetTimes is the finishes on a puzzle by the player and their joined friends, best
 // first, and who among them hasn't finished it, by username.
-func GetTimes(ctx context.Context, db *sql.DB, userID, nytDate string) (Times, error) {
+//
+// Its times stay locked from a player who hasn't finished it while it's still playable;
+// once it's over (see Playable, against today), everyone can see how it went.
+func GetTimes(ctx context.Context, db *sql.DB, userID, day, today string) (Times, error) {
 	rows, err := db.QueryContext(ctx, joinedCircle+`
-		SELECT `+userColumns+`, s.seconds, s.assisted, s.solved_at
+		SELECT `+userColumns+`, s.seconds, s.checks, s.assisted, s.solved_at
 		FROM circle JOIN users u ON u.id = circle.id
-		LEFT JOIN crossword_solves s ON s.user_id = u.id AND s.nyt_date = ?
+		LEFT JOIN crossword_solves s ON s.user_id = u.id AND s.day = ?
 		ORDER BY s.seconds IS NULL, `+bestFirst+`, u.username`,
-		userID, userID, userID, nytDate)
+		userID, userID, userID, day)
 	if err != nil {
 		return Times{}, err
 	}
 	defer rows.Close()
-	times := Times{NYTDate: nytDate, Times: []PlayerTime{}, Waiting: []models.User{}}
+	times := Times{Day: day, Times: []PlayerTime{}, Finished: []models.User{}, Waiting: []models.User{}}
+	playerFinished := false
 	for rows.Next() {
 		var u models.User
 		var seconds sql.NullInt64
+		var checks sql.NullString
 		var assisted sql.NullBool
 		var solvedAt sql.NullTime
-		if err := rows.Scan(append(userFields(&u), &seconds, &assisted, &solvedAt)...); err != nil {
+		if err := rows.Scan(append(userFields(&u), &seconds, &checks, &assisted, &solvedAt)...); err != nil {
 			return Times{}, err
 		}
 		if seconds.Valid {
-			times.Times = append(times.Times, PlayerTime{u, Solve{int(seconds.Int64), assisted.Bool, solvedAt.Time}})
+			playerFinished = playerFinished || u.ID == userID
+			times.Times = append(times.Times, PlayerTime{u, Solve{int(seconds.Int64), parseChecks(checks), assisted.Bool, solvedAt.Time}})
 		} else {
 			times.Waiting = append(times.Waiting, u)
 		}
 	}
-	return times, rows.Err()
+	if err := rows.Err(); err != nil {
+		return Times{}, err
+	}
+	if !playerFinished && Playable(day, today) {
+		times.Locked = true
+		times.Finished = finishedByName(times.Times)
+		times.Times = []PlayerTime{}
+	}
+	return times, nil
 }
 
 // playersByDay is every finish by the player and their joined friends on puzzles up to
-// the given NYT date, best first within each day.
+// the given day, best first within each day.
 func playersByDay(ctx context.Context, db *sql.DB, userID, upTo string) (map[string][]PlayerTime, error) {
 	rows, err := db.QueryContext(ctx, joinedCircle+`
-		SELECT s.nyt_date, `+userColumns+`, s.seconds, s.assisted, s.solved_at
+		SELECT s.day, `+userColumns+`, s.seconds, s.checks, s.assisted, s.solved_at
 		FROM circle JOIN users u ON u.id = circle.id
 		JOIN crossword_solves s ON s.user_id = u.id
-		WHERE s.nyt_date <= ?
-		ORDER BY s.nyt_date, `+bestFirst+`, u.username`,
+		WHERE s.day <= ?
+		ORDER BY s.day, `+bestFirst+`, u.username`,
 		userID, userID, userID, upTo)
 	if err != nil {
 		return nil, err
@@ -137,13 +169,15 @@ func playersByDay(ctx context.Context, db *sql.DB, userID, upTo string) (map[str
 	defer rows.Close()
 	byDay := map[string][]PlayerTime{}
 	for rows.Next() {
-		var nytDate string
+		var day string
 		var t PlayerTime
-		fields := append([]any{&nytDate}, userFields(&t.User)...)
-		if err := rows.Scan(append(fields, &t.Seconds, &t.Assisted, &t.SolvedAt)...); err != nil {
+		var checks sql.NullString
+		fields := append([]any{&day}, userFields(&t.User)...)
+		if err := rows.Scan(append(fields, &t.Seconds, &checks, &t.Assisted, &t.SolvedAt)...); err != nil {
 			return nil, err
 		}
-		byDay[nytDate] = append(byDay[nytDate], t)
+		t.Checks = parseChecks(checks)
+		byDay[day] = append(byDay[day], t)
 	}
 	return byDay, rows.Err()
 }

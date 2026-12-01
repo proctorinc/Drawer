@@ -42,8 +42,17 @@ func HandleCronTick(c *gin.Context) {
 	)
 	// Last, as it can take a minute or two when due: a request for every clue
 	if appCtx.Config.CrosswordSync {
-		err = errors.Join(err, crossword.RunWeekly(ctx, appCtx.DB, time.Now()))
+		src := crossword.NewScraper(appCtx.Config.CrosswordSourceURL)
+		err = errors.Join(err,
+			crossword.RunWeekly(ctx, appCtx.DB, src, time.Now()),
+			crossword.RunFillSoon(ctx, appCtx.DB, src, time.Now()),
+			crossword.RunDescribe(ctx, appCtx.DB, duel.LoadTalker(ctx, appCtx.DB, appCtx.Config)))
 	}
+	// Whether or not the sync's on: if it's off, that's itself worth telling the admins
+	err = errors.Join(err, crossword.RunHealth(ctx, appCtx.DB, time.Now(), appCtx.Config.CrosswordSync,
+		func(problems []string) error {
+			return notifications.AlertAdmins(ctx, appCtx.DB, appCtx.Config, crossword.AlertTitle, problems)
+		}))
 	if err != nil {
 		log.Printf("cron tick: %v", err)
 		c.Status(http.StatusInternalServerError)

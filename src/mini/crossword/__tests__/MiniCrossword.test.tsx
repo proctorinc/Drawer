@@ -70,10 +70,15 @@ describe('MiniCrossword', () => {
     const onSolved = startGame();
     act(() => vi.advanceTimersByTime(3000));
     type(answers);
-    expect(onSolved).toHaveBeenCalledExactlyOnceWith({
-      seconds: 3,
-      assisted: false,
-    });
+    expect(onSolved).toHaveBeenCalledOnce();
+    const { seconds, checks, cellTimes } = onSolved.mock.calls[0][0];
+    expect({ seconds, checks }).toEqual({ seconds: 3, checks: [] });
+    // Every letter went in at 0:03, black squares have no time
+    expect(cellTimes).toEqual(
+      [...'##BAT#TOWNTIBETORBS#KEY##'].map((square) =>
+        square === '#' ? null : 3,
+      ),
+    );
     expect(screen.getByText('solved it!')).toBeTruthy();
     act(() => vi.advanceTimersByTime(3000));
     type('Q');
@@ -81,11 +86,45 @@ describe('MiniCrossword', () => {
     expect(onSolved).toHaveBeenCalledOnce();
   });
 
-  it('counts a reveal as assisted', () => {
+  it('has no reveal or per-square check, only the three puzzle checks', () => {
+    startGame();
+    expect(screen.queryByRole('button', { name: /reveal/ })).toBeNull();
+    expect(
+      screen.getByRole('button', { name: 'check puzzle, 3 of 3 left' }),
+    ).toHaveProperty('disabled', true); // nothing filled in to check yet
+  });
+
+  it('records when each puzzle check is used, once confirmed in a dialog', () => {
+    vi.useFakeTimers();
     const onSolved = startGame();
-    fireEvent.click(screen.getByRole('button', { name: /reveal/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'puzzle' }));
-    expect(onSolved).toHaveBeenCalledWith({ seconds: 0, assisted: true });
+    act(() => vi.advanceTimersByTime(4000));
+    type('X');
+    const check = () => screen.getByRole('button', { name: /check puzzle/ });
+
+    // Backing out uses nothing
+    fireEvent.click(check());
+    expect(screen.getByRole('alertdialog')).toBeTruthy();
+    // Keys go nowhere while it's open
+    type('Q');
+    expect(cell(1, 4).textContent).not.toContain('Q');
+    fireEvent.click(screen.getByRole('button', { name: 'not yet' }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(check().getAttribute('aria-label')).toBe(
+      'check puzzle, 3 of 3 left',
+    );
+
+    fireEvent.click(check());
+    fireEvent.click(screen.getByRole('button', { name: 'check' }));
+    expect(check().getAttribute('aria-label')).toBe(
+      'check puzzle, 2 of 3 left',
+    );
+    // The only letter is checked already: nothing new to check
+    expect(check()).toHaveProperty('disabled', true);
+    fireEvent.click(cell(1, 3));
+    type(answers);
+    expect(onSolved).toHaveBeenCalledWith(
+      expect.objectContaining({ seconds: 4, checks: [4] }),
+    );
   });
 
   it('shows a finished puzzle filled in, with its recorded time', () => {
@@ -95,6 +134,7 @@ describe('MiniCrossword', () => {
           ...fixture,
           solve: {
             seconds: 95,
+            checks: [],
             assisted: false,
             solvedAt: '2026-11-30T10:00:00Z',
           },
@@ -107,28 +147,73 @@ describe('MiniCrossword', () => {
     expect(screen.queryByRole('button', { name: 'start' })).toBeNull();
   });
 
-  it('picks up where you left off after a refresh, paused', () => {
+  it('picks up where you left off after a refresh, the clock still running', () => {
+    vi.useFakeTimers();
     startGame();
     type('BA');
+    act(() => vi.advanceTimersByTime(5000));
     cleanup();
+    // Away for a minute: no pausing, so that counts
+    vi.advanceTimersByTime(60_000);
     render(<MiniCrossword puzzle={fixture} onSolved={vi.fn()} />);
     expect(cell(1, 4).textContent).toContain('A');
-    fireEvent.click(screen.getAllByRole('button', { name: 'resume' })[0]);
+    expect(screen.queryByRole('button', { name: 'start' })).toBeNull();
+    expect(screen.getByLabelText('time').textContent).toBe('1:05');
     type('T');
     expect(cell(1, 5).textContent).toContain('T');
   });
 
-  it('pauses when the tab is hidden', () => {
+  it("has no pause: the clock runs on while the tab's hidden", () => {
+    vi.useFakeTimers();
     startGame();
+    expect(screen.queryByRole('button', { name: /pause|resume/ })).toBeNull();
     Object.defineProperty(document, 'hidden', {
       value: true,
       configurable: true,
     });
     fireEvent(document, new Event('visibilitychange'));
-    expect(screen.getByText('paused')).toBeTruthy();
+    act(() => vi.advanceTimersByTime(30_000));
+    expect(screen.getByLabelText('time').textContent).toBe('0:30');
     Object.defineProperty(document, 'hidden', {
       value: false,
       configurable: true,
     });
+  });
+
+  it('opens the rules by itself before the first puzzle only, then on request', () => {
+    render(<MiniCrossword puzzle={fixture} onSolved={vi.fn()} />);
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    expect(screen.getByText('the clock never stops')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'next page' }));
+    expect(screen.getByText('fill it in')).toBeTruthy();
+    // Just playing: the checks are the last page, nothing about the rest of the app
+    fireEvent.click(screen.getByRole('button', { name: 'next page' }));
+    expect(screen.getByText("three checks, that's all")).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'got it' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'close how to play' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    cleanup();
+
+    render(<MiniCrossword puzzle={fixture} onSolved={vi.fn()} />);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'see the rules' }));
+    expect(screen.getByRole('dialog')).toBeTruthy();
+  });
+
+  it('says when it starts and stops running', () => {
+    const onPlayingChange = vi.fn();
+    render(
+      <MiniCrossword
+        puzzle={fixture}
+        onSolved={vi.fn()}
+        onPlayingChange={onPlayingChange}
+      />,
+    );
+    expect(onPlayingChange).toHaveBeenLastCalledWith(false);
+    fireEvent.click(screen.getByRole('button', { name: 'start' }));
+    expect(onPlayingChange).toHaveBeenLastCalledWith(true);
+    // The cursor starts on 1 across, so the answers fill the grid in order
+    type(answers);
+    expect(onPlayingChange).toHaveBeenLastCalledWith(false);
   });
 });

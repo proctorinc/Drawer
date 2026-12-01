@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
 import LogoIcon from '../src/components/logo/LogoIcon';
+import { MARK_SVG } from '../src/mini/brand';
 
 const PUBLIC = join(import.meta.dirname, '..', 'public');
 const work = mkdtempSync(join(tmpdir(), 'doodle-icons-'));
@@ -18,6 +19,10 @@ function render(name: string, theme: string | null, paper = false) {
     // Home screens show transparent corners as black, so fill them
     svg = svg.replace('>', '><rect width="52" height="52" fill="#fbf8f1"/>');
   }
+  return rasterize(name, svg);
+}
+
+function rasterize(name: string, svg: string) {
   const file = join(work, `${name}.svg`);
   writeFileSync(file, svg);
   execFileSync('qlmanage', ['-t', '-s', '512', '-o', work, file], {
@@ -58,6 +63,25 @@ resize(onPaper.png, 192, 'android-chrome-192x192.png');
 resize(onPaper.png, 180, 'apple-touch-icon.png');
 // Push icon for event notifications (see server/internal/notifications/events.go)
 resize(christmas.png, 192, 'icons/logo-christmas.png');
+
+// Late Edition, the mini crossword at /mini, has its own (see mini.html and src/mini/brand.ts)
+const mark = rasterize(
+  'late-edition',
+  MARK_SVG.replace('<svg ', '<svg width="512" height="512" '),
+);
+const markOnPaper = rasterize(
+  'late-edition-paper',
+  // Inset on newsprint, since home screens crop their icons' corners
+  MARK_SVG.replace(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">',
+    '<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="-6 -6 44 44"><rect x="-6" y="-6" width="44" height="44" fill="#f2f0ea"/>',
+  ),
+);
+writeFileSync(join(PUBLIC, 'mini/favicon.svg'), MARK_SVG);
+resize(mark.png, 32, 'mini/favicon-32x32.png');
+resize(markOnPaper.png, 512, 'mini/icon-512.png');
+resize(markOnPaper.png, 192, 'mini/icon-192.png');
+resize(markOnPaper.png, 180, 'mini/apple-touch-icon.png');
 
 console.log(
   `Icons written to ${PUBLIC}`,

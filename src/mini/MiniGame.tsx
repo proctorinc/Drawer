@@ -1,46 +1,57 @@
 import { useState } from 'react';
-import { useSaveMiniSolve, useTodayMini } from './api';
-import { PuzzleLeaderboard } from './Leaderboard';
+import { useBlocker } from '@tanstack/react-router';
+import { useSaveMiniSolve } from './api';
 import { MiniMessage } from './MiniMessage';
 import type { FC } from 'react';
 import type { MiniPuzzle } from './types';
+import { useConfirm } from '@/components/Confirm';
 import MiniCrossword from '@/mini/crossword/MiniCrossword';
-import { cn } from '@/utils';
 
 /**
- * A puzzle to play. Once it's solved, the keyboard's room goes to how everyone else
- * did on it: live for today's puzzle, so friends' times turn up as they finish.
+ * While the clock's running, leaving asks first: there's no pausing, so the time keeps
+ * going while you're away. In-app links and the back button get the app's own dialog;
+ * closing or reloading the tab gets the browser's.
+ */
+const useAskBeforeLeaving = (playing: boolean) => {
+  const confirm = useConfirm();
+  useBlocker({
+    disabled: !playing,
+    enableBeforeUnload: () => playing,
+    shouldBlockFn: async () =>
+      !(await confirm({
+        title: 'leave mid-puzzle?',
+        message:
+          "your clock keeps running while you're gone. it only stops when you finish.",
+        confirmLabel: 'leave',
+        cancelLabel: 'keep solving',
+      })),
+  });
+};
+
+/**
+ * A puzzle to play. Once the solve's saved, the puzzle comes back finished and the page
+ * swaps to the look-back view (MiniSolvedView): heat, clues, and a way to the standings.
  */
 export const MiniGame: FC<{ puzzle: MiniPuzzle }> = ({ puzzle }) => {
-  const save = useSaveMiniSolve(puzzle.nytDate);
-  const isToday = useTodayMini().data?.nytDate === puzzle.nytDate;
-  const [solved, setSolved] = useState(puzzle.solve !== null);
+  const save = useSaveMiniSolve(puzzle.day);
+  const [playing, setPlaying] = useState(false);
+  useAskBeforeLeaving(playing);
 
   return (
     <div className="flex flex-col gap-3 w-full h-full min-h-0">
-      <div
-        className={cn('flex flex-col min-h-0', solved ? 'flex-3' : 'flex-1')}
-      >
+      <div className="flex flex-col flex-1 min-h-0">
         {/* The board sets itself up once, so a different puzzle needs a fresh one */}
         <MiniCrossword
-          key={puzzle.nytDate}
+          key={puzzle.day}
           puzzle={puzzle}
-          onSolved={(result) => {
-            setSolved(true);
-            save.mutate(result);
-          }}
+          onPlayingChange={setPlaying}
+          onSolved={(result) => save.mutate(result)}
         />
       </div>
       {save.isError && (
         <MiniMessage error>
           couldn&apos;t save your time: {save.error.message}
         </MiniMessage>
-      )}
-      {solved && (
-        // The frame holds still, so the times scroll inside their own room
-        <div className="flex-2 min-h-0 -mx-4 px-4 overflow-y-auto overscroll-contain pt-1 animate-rise">
-          <PuzzleLeaderboard nytDate={puzzle.nytDate} live={isToday} />
-        </div>
       )}
     </div>
   );

@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"time"
+
+	"drawer-service-backend/internal/db/models"
 )
 
 // Save stores a puzzle, replacing any earlier copy of that date.
@@ -18,22 +20,22 @@ func Save(ctx context.Context, db *sql.DB, p Puzzle) error {
 		return err
 	}
 	_, err = db.ExecContext(ctx, `
-		INSERT INTO crossword_puzzles (nyt_date, width, height, grid, clues, author, source_url)
+		INSERT INTO crossword_puzzles (day, width, height, grid, clues, author, source_url)
 		VALUES (?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT (nyt_date) DO UPDATE SET width = excluded.width, height = excluded.height,
+		ON CONFLICT (day) DO UPDATE SET width = excluded.width, height = excluded.height,
 			grid = excluded.grid, clues = excluded.clues, author = excluded.author,
 			source_url = excluded.source_url`,
-		p.NYTDate, p.Width(), p.Height(), string(grid), string(clues), p.Author, p.SourceURL)
+		p.Day, p.Width(), p.Height(), string(grid), string(clues), p.Author, p.SourceURL)
 	return err
 }
 
 // Get loads one puzzle, or sql.ErrNoRows.
-func Get(ctx context.Context, db *sql.DB, nytDate string) (Puzzle, error) {
+func Get(ctx context.Context, db *sql.DB, day string) (Puzzle, error) {
 	var p Puzzle
 	var grid, clues string
 	err := db.QueryRowContext(ctx,
-		`SELECT nyt_date, grid, clues, author, source_url FROM crossword_puzzles WHERE nyt_date = ?`,
-		nytDate).Scan(&p.NYTDate, &grid, &clues, &p.Author, &p.SourceURL)
+		`SELECT day, grid, clues, author, source_url, title, theme, emoji FROM crossword_puzzles WHERE day = ?`,
+		day).Scan(&p.Day, &grid, &clues, &p.Author, &p.SourceURL, &p.Title, &p.Theme, &p.Emoji)
 	if err != nil {
 		return p, err
 	}
@@ -43,34 +45,65 @@ func Get(ctx context.Context, db *sql.DB, nytDate string) (Puzzle, error) {
 	return p, json.Unmarshal([]byte(clues), &p.Clues)
 }
 
+// MaxChecks is how many puzzle checks a solve gets. There's no other help.
+const MaxChecks = 3
+
 // Solve is a player's finished puzzle.
 type Solve struct {
-	Seconds  int       `json:"seconds"`
+	Seconds int `json:"seconds"`
+	// Checks is the second on the clock at each puzzle check used, in order: none is perfect.
+	Checks []int `json:"checks"`
+	// Assisted marks a solve from before checks were limited, when it had unlimited help.
 	Assisted bool      `json:"assisted"`
 	SolvedAt time.Time `json:"solvedAt"`
 }
 
-// ArchiveDay is a puzzle in the archive, with how the player and their joined friends did on it.
-type ArchiveDay struct {
-	NYTDate string       `json:"nytDate"`
-	Width   int          `json:"width"`
-	Height  int          `json:"height"`
-	Solve   *Solve       `json:"solve"`
-	Players []PlayerTime `json:"players"`
+// parseChecks reads the checks column: a JSON array of seconds, never nil.
+func parseChecks(column sql.NullString) []int {
+	checks := []int{}
+	if column.Valid {
+		_ = json.Unmarshal([]byte(column.String), &checks)
+	}
+	if checks == nil {
+		checks = []int{}
+	}
+	return checks
 }
 
-// Archive lists every puzzle up to and including the given NYT date, newest first.
-func Archive(ctx context.Context, db *sql.DB, userID, upTo string) ([]ArchiveDay, error) {
+// ArchiveDay is a puzzle in the archive, with how the player and their joined friends did on it.
+type ArchiveDay struct {
+	Day     string `json:"day"`
+	Special bool   `json:"special"`
+	Width   int    `json:"width"`
+	Height  int    `json:"height"`
+	// The grid's black squares, for its thumbnail (see shapeOf)
+	Shape []string `json:"shape"`
+	Details
+	Solve *Solve `json:"solve"`
+	// The player and their joined friends who finished it, best first: only once the
+	// player has finished it too. Until then it's empty, and Finished has who's done.
+	Players []PlayerTime `json:"players"`
+	// Before the player's finished: who has, by username, with no times or order
+	Finished []models.User `json:"finished"`
+	// Still open to play: today's or yesterday's. Once it's over, its times are open to all.
+	Playable bool `json:"playable"`
+}
+
+// Archive lists every puzzle up to and including the given day, newest first.
+//
+// It starts the day before from, so a player isn't shown days that were over before they
+// joined (from is the day they joined); any day they did solve still shows.
+func Archive(ctx context.Context, db *sql.DB, userID, upTo, from string) ([]ArchiveDay, error) {
 	players, err := playersByDay(ctx, db, userID, upTo)
 	if err != nil {
 		return nil, err
 	}
 	rows, err := db.QueryContext(ctx, `
-		SELECT p.nyt_date, p.width, p.height, s.seconds, s.assisted, s.solved_at
+		SELECT p.day, p.width, p.height, p.grid, p.title, p.theme, p.emoji, s.seconds, s.checks, s.assisted, s.solved_at
 		FROM crossword_puzzles p
-		LEFT JOIN crossword_solves s ON s.nyt_date = p.nyt_date AND s.user_id = ?
-		WHERE p.nyt_date <= ?
-		ORDER BY p.nyt_date DESC`, userID, upTo)
+		LEFT JOIN crossword_solves s ON s.day = p.day AND s.user_id = ?
+		WHERE p.day <= ? AND (p.day >= ? OR s.seconds IS NOT NULL)
+		ORDER BY p.day DESC`, userID, upTo, Yesterday(from))
 	if err != nil {
 		return nil, err
 	}
@@ -78,17 +111,32 @@ func Archive(ctx context.Context, db *sql.DB, userID, upTo string) ([]ArchiveDay
 	days := []ArchiveDay{}
 	for rows.Next() {
 		var d ArchiveDay
+		var grid string
 		var seconds sql.NullInt64
+		var checks sql.NullString
 		var assisted sql.NullBool
 		var solvedAt sql.NullTime
-		if err := rows.Scan(&d.NYTDate, &d.Width, &d.Height, &seconds, &assisted, &solvedAt); err != nil {
+		if err := rows.Scan(&d.Day, &d.Width, &d.Height, &grid, &d.Title, &d.Theme, &d.Emoji, &seconds, &checks, &assisted, &solvedAt); err != nil {
 			return nil, err
 		}
-		if seconds.Valid {
-			d.Solve = &Solve{int(seconds.Int64), assisted.Bool, solvedAt.Time}
+		var rowsOfGrid []string
+		if err := json.Unmarshal([]byte(grid), &rowsOfGrid); err != nil {
+			return nil, err
 		}
-		d.Players = players[d.NYTDate]
+		d.Shape = shapeOf(rowsOfGrid)
+		d.Special = IsSpecial(d.Day)
+		if seconds.Valid {
+			d.Solve = &Solve{int(seconds.Int64), parseChecks(checks), assisted.Bool, solvedAt.Time}
+		}
+		d.Players = players[d.Day]
 		if d.Players == nil {
+			d.Players = []PlayerTime{}
+		}
+		d.Finished = []models.User{}
+		d.Playable = Playable(d.Day, upTo)
+		if d.Solve == nil && d.Playable {
+			// No peeking at times or order before you've finished it yourself
+			d.Finished = finishedByName(d.Players)
 			d.Players = []PlayerTime{}
 		}
 		days = append(days, d)
@@ -97,11 +145,13 @@ func Archive(ctx context.Context, db *sql.DB, userID, upTo string) ([]ArchiveDay
 }
 
 // GetSolve is the player's solve of a puzzle, or nil before they've finished it.
-func GetSolve(ctx context.Context, db *sql.DB, userID, nytDate string) (*Solve, error) {
+func GetSolve(ctx context.Context, db *sql.DB, userID, day string) (*Solve, error) {
 	var s Solve
+	var checks sql.NullString
 	err := db.QueryRowContext(ctx,
-		`SELECT seconds, assisted, solved_at FROM crossword_solves WHERE user_id = ? AND nyt_date = ?`,
-		userID, nytDate).Scan(&s.Seconds, &s.Assisted, &s.SolvedAt)
+		`SELECT seconds, checks, assisted, solved_at FROM crossword_solves WHERE user_id = ? AND day = ?`,
+		userID, day).Scan(&s.Seconds, &checks, &s.Assisted, &s.SolvedAt)
+	s.Checks = parseChecks(checks)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
@@ -111,23 +161,49 @@ func GetSolve(ctx context.Context, db *sql.DB, userID, nytDate string) (*Solve, 
 	return &s, nil
 }
 
-// SaveSolve records a finished puzzle. The first finish is the one that counts, so a
-// replay can't overwrite it.
-func SaveSolve(ctx context.Context, db *sql.DB, userID, nytDate string, seconds int, assisted bool) error {
-	_, err := db.ExecContext(ctx, `
-		INSERT INTO crossword_solves (user_id, nyt_date, seconds, assisted) VALUES (?, ?, ?, ?)
-		ON CONFLICT (user_id, nyt_date) DO NOTHING`,
-		userID, nytDate, seconds, assisted)
+// SaveSolve records a finished puzzle and when its checks were used (see Solve.Checks).
+// The first finish is the one that counts, so a replay can't overwrite it.
+//
+// cellTimes is when each square's answer went in (nil when the client didn't keep them).
+func SaveSolve(ctx context.Context, db *sql.DB, userID, day string, seconds int, checks []int, cellTimes []*int) error {
+	if checks == nil {
+		checks = []int{}
+	}
+	encoded, err := json.Marshal(checks)
+	if err != nil {
+		return err
+	}
+	var times sql.NullString
+	if cellTimes != nil {
+		raw, err := json.Marshal(cellTimes)
+		if err != nil {
+			return err
+		}
+		times = sql.NullString{String: string(raw), Valid: true}
+	}
+	_, err = db.ExecContext(ctx, `
+		INSERT INTO crossword_solves (user_id, day, seconds, checks, cell_times) VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT (user_id, day) DO NOTHING`,
+		userID, day, seconds, string(encoded), times)
 	return err
 }
 
-// Missing is which of the given NYT dates have no puzzle yet.
+// SourceUsed says whether a puzzle from this source page is already some day's mini.
+func SourceUsed(ctx context.Context, db *sql.DB, sourceURL string) (bool, error) {
+	var used bool
+	err := db.QueryRowContext(ctx,
+		`SELECT EXISTS (SELECT 1 FROM crossword_puzzles WHERE source_url = ? AND source_url != '')`,
+		sourceURL).Scan(&used)
+	return used, err
+}
+
+// Missing is which of the given days have no puzzle yet.
 func Missing(ctx context.Context, db *sql.DB, dates []string) ([]string, error) {
 	var missing []string
 	for _, date := range dates {
 		var exists bool
 		err := db.QueryRowContext(ctx,
-			`SELECT EXISTS (SELECT 1 FROM crossword_puzzles WHERE nyt_date = ?)`, date).Scan(&exists)
+			`SELECT EXISTS (SELECT 1 FROM crossword_puzzles WHERE day = ?)`, date).Scan(&exists)
 		if err != nil {
 			return nil, err
 		}

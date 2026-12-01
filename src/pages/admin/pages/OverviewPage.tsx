@@ -2,7 +2,7 @@ import { Link } from '@tanstack/react-router';
 import { addDays, format } from 'date-fns';
 import { useAdminDashboard } from '../context/AdminDashboardContext';
 import { ActionStatsChart } from '../components/ActionStatsChart';
-import { useActivityLog, useAdminPrompts } from '../api';
+import { useActivityLog, useAdminMiniHealth, useAdminPrompts } from '../api';
 import {
   AdminPage,
   Loaded,
@@ -14,6 +14,30 @@ import {
 import { LogRow } from './ActivityPage';
 
 const UPCOMING_DAYS = 14;
+
+/** Late Edition's minis: what the automation couldn't fix, if anything */
+const MiniHealth = () => {
+  const health = useAdminMiniHealth();
+  return (
+    <Loaded query={health}>
+      {(problems) =>
+        problems.length === 0 ? (
+          <p className="text-pencil">
+            the minis are running themselves: nothing to fix ✓
+          </p>
+        ) : (
+          <ul className="flex flex-col gap-2">
+            {problems.map((problem) => (
+              <li key={problem} className="text-coral">
+                {problem}
+              </li>
+            ))}
+          </ul>
+        )
+      }
+    </Loaded>
+  );
+};
 
 /** Days in the next two weeks with no prompt scheduled */
 const PromptGaps = () => {
@@ -113,6 +137,9 @@ const OverviewPage = () => {
           }
         >
           <PromptGaps />
+        </Section>
+        <Section title="late edition">
+          <MiniHealth />
         </Section>
       </div>
     </AdminPage>

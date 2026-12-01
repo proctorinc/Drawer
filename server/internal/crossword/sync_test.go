@@ -21,12 +21,14 @@ func newSyncTestDB(t *testing.T) *sql.DB {
 	}
 	db.SetMaxOpenConns(1) // every connection to :memory: is its own database
 	t.Cleanup(func() { db.Close() })
-	schema, err := os.ReadFile("../../migrations/1795133000_mini_crosswords.up.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(string(schema)); err != nil {
-		t.Fatal(err)
+	for _, migration := range []string{"1795133000_mini_crosswords", "1795133020_mini_puzzle_details", "1795133030_mini_puzzle_checks", "1795133040_mini_play_days", "1795133050_mini_cell_times", "1795133060_mini_four_week_lag"} {
+		schema, err := os.ReadFile("../../migrations/" + migration + ".up.sql")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(string(schema)); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return db
 }
@@ -37,29 +39,29 @@ type fakeSource struct {
 	fail    map[string]bool
 }
 
-func (f *fakeSource) Fetch(_ context.Context, nytDate string) (Puzzle, error) {
-	f.fetched = append(f.fetched, nytDate)
-	if f.fail[nytDate] {
+func (f *fakeSource) Fetch(_ context.Context, day string) (Puzzle, error) {
+	f.fetched = append(f.fetched, day)
+	if f.fail[day] {
 		return Puzzle{}, errors.New("site is down")
 	}
 	across, down := listedFrom([]string{"AB", "CD"})
-	return Rebuild(nytDate, across, down)
+	return Rebuild(day, across, down)
 }
 
 func TestSyncFetchesOnlyMissingDaysInTheWindow(t *testing.T) {
 	db := newSyncTestDB(t)
 	ctx := context.Background()
 	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
-	// Play days Nov 23 .. Dec 14 are NYT dates Oct 24 .. Nov 14
-	first, last := "2026-10-24", "2026-11-14"
+	// A week back to two weeks ahead
+	first, last := "2026-11-23", "2026-12-14"
 
 	stored := &fakeSource{}
-	p, _ := stored.Fetch(ctx, "2026-10-30")
+	p, _ := stored.Fetch(ctx, "2026-11-29")
 	if err := Save(ctx, db, p); err != nil {
 		t.Fatal(err)
 	}
 
-	src := &fakeSource{fail: map[string]bool{"2026-11-01": true}}
+	src := &fakeSource{fail: map[string]bool{"2026-12-01": true}}
 	fetched, failed, err := Sync(ctx, db, src, now)
 	if err != nil {
 		t.Fatal(err)
@@ -67,21 +69,21 @@ func TestSyncFetchesOnlyMissingDaysInTheWindow(t *testing.T) {
 	if len(src.fetched) != 21 || src.fetched[0] != first || src.fetched[20] != last {
 		t.Errorf("fetched %d dates, %v", len(src.fetched), src.fetched)
 	}
-	if slices.Contains(src.fetched, "2026-10-30") {
+	if slices.Contains(src.fetched, "2026-11-29") {
 		t.Error("fetched a stored date again")
 	}
 	if fetched != 20 {
 		t.Errorf("saved %d, want 20", fetched)
 	}
-	if failed == nil || !strings.Contains(failed.Error(), "2026-11-01: site is down") {
+	if failed == nil || !strings.Contains(failed.Error(), "2026-12-01: site is down") {
 		t.Errorf("failed: %v", failed)
 	}
 
-	missing, err := Missing(ctx, db, []string{first, "2026-11-01", last})
+	missing, err := Missing(ctx, db, []string{first, "2026-12-01", last})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(missing, []string{"2026-11-01"}) {
+	if !slices.Equal(missing, []string{"2026-12-01"}) {
 		t.Errorf("still missing %v", missing)
 	}
 }
@@ -99,7 +101,7 @@ func TestClaimSyncIsWeekly(t *testing.T) {
 	if err := finishSync(ctx, db, id, 20, "2026-11-01: site is down"); err != nil {
 		t.Fatal(err)
 	}
-	if err := RunWeekly(ctx, db, time.Now()); err != nil {
+	if err := RunWeekly(ctx, db, &fakeSource{}, time.Now()); err != nil {
 		t.Errorf("RunWeekly when not due: %v", err)
 	}
 }

@@ -74,12 +74,6 @@ const Grid: FC<Props> = ({ layout, progress, word, active, onSelect }) => (
               />
             </svg>
           )}
-          {mark === 'revealed' && (
-            <span
-              aria-label="revealed"
-              className="absolute top-0 right-0 size-[28%] bg-coral [clip-path:polygon(0_0,100%_0,100%_100%)]"
-            />
-          )}
         </div>
       );
     })}

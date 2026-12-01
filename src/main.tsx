@@ -75,6 +75,7 @@ import DuelPage from './beta/duel/DuelPage.tsx';
 import MiniPage from './mini/MiniPage.tsx';
 import MiniArchivePage from './mini/MiniArchivePage.tsx';
 import MiniPlayPage from './mini/MiniPlayPage.tsx';
+import MiniStandingsPage from './mini/MiniStandingsPage.tsx';
 import LateEditionShell from './mini/LateEditionShell.tsx';
 import DrawProfilePicPage from './pages/profile/DrawProfilePicPage.tsx';
 import ProfileDrawingsPage from './pages/profile/DrawingsPage.tsx';
@@ -505,8 +506,14 @@ const lateEditionPages = [
   }),
   createRoute({
     getParentRoute: () => lateEditionRoute,
-    path: '$nytDate',
+    path: '$day',
     component: MiniPlayPage,
+  }),
+  // Where a finished mini opens: its standings, with a view button to the grid
+  createRoute({
+    getParentRoute: () => lateEditionRoute,
+    path: '$day/standings',
+    component: MiniStandingsPage,
   }),
 ];
 

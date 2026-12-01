@@ -1,5 +1,5 @@
 // The mini crossword's rules, as pure functions: where the words are, where the cursor
-// goes when you type or press a key, and what check, reveal and clear do.
+// goes when you type or press a key, and what a puzzle check and clear do.
 // Cells are flat indices into the grid: row * width + col.
 
 import type { Direction, MiniClue, MiniPuzzle } from '../types';
@@ -22,8 +22,11 @@ export interface Layout {
   wordIndex: Record<Direction, Array<number>>;
 }
 
-/** wrong: checked and wrong. checked: checked and right, so locked. revealed: given away, so locked */
-export type Mark = 'wrong' | 'checked' | 'revealed';
+/** wrong: checked and wrong. checked: checked and right, so locked */
+export type Mark = 'wrong' | 'checked';
+
+/** The only help: a few checks of the whole grid. Every one counts against your solve. */
+export const MAX_CHECKS = 3;
 
 /** Everything about a solve in progress, as saved between visits */
 export interface Progress {
@@ -33,12 +36,22 @@ export interface Progress {
   cursor: number;
   direction: Direction;
   seconds: number;
-  assisted: boolean;
-  autocheck: boolean;
+  /**
+   * When you hit start, in epoch ms. The clock is wall time from here: it never pauses,
+   * and keeps running while you're away, so seconds is worked out from it, not counted.
+   */
+  startedAt?: number;
+  /** The clock's seconds at each puzzle check used, in order */
+  checks: Array<number>;
+  /**
+   * Per cell, the clock's seconds when its current letter went in (null when empty). A
+   * letter that's changed gets a new time, so once solved these are when each square's
+   * answer went in for good: the heatmap of hard squares is built from them.
+   */
+  letterAt?: Array<number | null>;
 }
 
-export type Scope = 'square' | 'word' | 'puzzle';
-export type ClearScope = 'incomplete' | 'word' | 'puzzle' | 'timer';
+export type ClearScope = 'incomplete' | 'word' | 'puzzle';
 export type ArrowKey = 'up' | 'down' | 'left' | 'right';
 
 export type Action =
@@ -49,11 +62,10 @@ export type Action =
   | { type: 'toggleDirection' }
   | { type: 'jumpWord'; step: 1 | -1 }
   | { type: 'goToWord'; word: number }
-  | { type: 'check'; scope: Scope }
-  | { type: 'reveal'; scope: Scope }
+  | { type: 'checkPuzzle' }
   | { type: 'clear'; scope: ClearScope }
-  | { type: 'autocheck'; on: boolean }
-  | { type: 'tick' };
+  /** The clock reads seconds since startedAt */
+  | { type: 'tick'; seconds: number };
 
 export function buildLayout(puzzle: MiniPuzzle): Layout {
   const { width, height } = puzzle;
@@ -103,7 +115,7 @@ export const currentWord = (layout: Layout, progress: Progress) =>
   wordAt(layout, progress.cursor, progress.direction);
 
 export const isLocked = (progress: Progress, cell: number) =>
-  progress.marks[cell] === 'checked' || progress.marks[cell] === 'revealed';
+  progress.marks[cell] === 'checked';
 
 export const isWordFilled = (word: Word, letters: Array<string>) =>
   word.cells.every((cell) => letters[cell] !== '');
@@ -128,8 +140,7 @@ export function startingProgress(layout: Layout): Progress {
     cursor: first.cells[0],
     direction: first.clue.direction,
     seconds: 0,
-    assisted: false,
-    autocheck: false,
+    checks: [],
   };
 }
 
@@ -137,13 +148,13 @@ export function startingProgress(layout: Layout): Progress {
 export function solvedProgress(
   layout: Layout,
   seconds: number,
-  assisted: boolean,
+  checks: Array<number>,
 ): Progress {
   return {
     ...startingProgress(layout),
     letters: layout.solution.map((letter) => (letter === '#' ? '' : letter)),
     seconds,
-    assisted,
+    checks,
   };
 }
 
@@ -232,7 +243,7 @@ function checkedMark(layout: Layout, letters: Array<string>, cell: number) {
 }
 
 /**
- * Fills the square and moves on like the NYT: to the word's next empty square (wrapping
+ * Fills the square and moves on: to the word's next empty square (wrapping
  * round), or, once the word is done, to the next word with an empty square. Editing a word
  * that was already full just steps along it.
  */
@@ -248,14 +259,10 @@ function typeLetter(
 
   let next = progress;
   if (!isLocked(progress, cursor)) {
-    const letters = replaceAt(progress.letters, cursor, letter);
-    const mark = progress.autocheck
-      ? checkedMark(layout, letters, cursor)
-      : null;
     next = {
       ...progress,
-      letters,
-      marks: replaceAt(progress.marks, cursor, mark),
+      letters: replaceAt(progress.letters, cursor, letter),
+      marks: replaceAt(progress.marks, cursor, null),
     };
   }
 
@@ -310,52 +317,46 @@ function backspace(layout: Layout, progress: Progress): Progress {
   );
 }
 
-function cellsIn(layout: Layout, progress: Progress, scope: Scope) {
-  switch (scope) {
-    case 'square':
-      return [progress.cursor];
-    case 'word':
-      return currentWord(layout, progress)?.cells ?? [];
-    case 'puzzle':
-      return whiteCells(layout);
-  }
-}
+/**
+ * Letters a puzzle check would tell you something about: filled in and not marked yet.
+ * A wrong mark stays until you type over it, so an unchanged wrong letter isn't new.
+ */
+const uncheckedLetters = (layout: Layout, progress: Progress) =>
+  whiteCells(layout).filter(
+    (cell) => progress.letters[cell] !== '' && progress.marks[cell] === null,
+  );
 
-function check(layout: Layout, progress: Progress, cells: Array<number>) {
-  const marks = [...progress.marks];
-  for (const cell of cells) {
-    if (!isLocked(progress, cell)) {
-      marks[cell] = checkedMark(layout, progress.letters, cell);
-    }
-  }
-  return { ...progress, marks, assisted: true };
-}
+/** Whether a puzzle check is yours to use: one left, and something new to check */
+export const canCheckPuzzle = (layout: Layout, progress: Progress) =>
+  progress.checks.length < MAX_CHECKS &&
+  uncheckedLetters(layout, progress).length > 0;
 
-function reveal(layout: Layout, progress: Progress, cells: Array<number>) {
-  const letters = [...progress.letters];
+/**
+ * Checks every filled square: right ones lock, wrong ones get slashed. Uses up one of
+ * the checks, noting when on the clock.
+ */
+function checkPuzzle(layout: Layout, progress: Progress): Progress {
+  if (!canCheckPuzzle(layout, progress)) return progress;
   const marks = [...progress.marks];
-  for (const cell of cells) {
-    if (letters[cell] !== layout.solution[cell]) {
-      letters[cell] = layout.solution[cell];
-      marks[cell] = 'revealed';
-    }
+  for (const cell of uncheckedLetters(layout, progress)) {
+    marks[cell] = checkedMark(layout, progress.letters, cell);
   }
-  return { ...progress, letters, marks, assisted: true };
+  return {
+    ...progress,
+    marks,
+    checks: [...progress.checks, progress.seconds],
+  };
 }
 
 /**
- * Clearing the puzzle wipes everything. Clearing a word, or the incomplete words, spares
- * locked squares, and "incomplete" spares any square in a finished word too.
+ * Clearing the puzzle wipes the letters (not the clock or the checks used). Clearing a
+ * word, or the incomplete words, spares locked squares, and "incomplete" spares any square
+ * in a finished word too.
  */
 function clear(layout: Layout, progress: Progress, scope: ClearScope) {
-  if (scope === 'puzzle' || scope === 'timer') {
+  if (scope === 'puzzle') {
     const fresh = startingProgress(layout);
-    return {
-      ...progress,
-      letters: fresh.letters,
-      marks: fresh.marks,
-      seconds: scope === 'timer' ? 0 : progress.seconds,
-    };
+    return { ...progress, letters: fresh.letters, marks: fresh.marks };
   }
   const inFilledWord = (cell: number) =>
     (['across', 'down'] as const).some((direction) => {
@@ -364,7 +365,7 @@ function clear(layout: Layout, progress: Progress, scope: ClearScope) {
     });
   const cells =
     scope === 'word'
-      ? cellsIn(layout, progress, 'word')
+      ? (currentWord(layout, progress)?.cells ?? [])
       : whiteCells(layout).filter((cell) => !inFilledWord(cell));
   const letters = [...progress.letters];
   const marks = [...progress.marks];
@@ -377,12 +378,46 @@ function clear(layout: Layout, progress: Progress, scope: ClearScope) {
   return { ...progress, letters, marks };
 }
 
-/** The game's reducer: every key, click and menu pick goes through here */
+/** The game's reducer: every key, click and button goes through here */
+/**
+ * Plays an action, then stamps the time on any square whose letter it changed. Typing the
+ * same letter over itself isn't a change, so it keeps its first time.
+ */
 export function play(
   layout: Layout,
   progress: Progress,
   action: Action,
 ): Progress {
+  const next = move(layout, progress, action);
+  if (next.letters === progress.letters) return next;
+  const before = progress.letterAt ?? progress.letters.map(() => null);
+  const letterAt = next.letters.map((letter, cell) =>
+    letter === progress.letters[cell]
+      ? (before[cell] ?? null)
+      : letter
+        ? progress.seconds
+        : null,
+  );
+  return { ...next, letterAt };
+}
+
+/**
+ * When each square's answer went in, for the solve's heatmap: null for black squares.
+ * Undefined if any square's time is missing (letters typed before times were kept).
+ */
+export function cellTimes(
+  layout: Layout,
+  progress: Progress,
+): Array<number | null> | undefined {
+  const times = layout.solution.map((answer, cell) =>
+    answer === '#' ? null : (progress.letterAt?.[cell] ?? undefined),
+  );
+  return times.includes(undefined)
+    ? undefined
+    : (times as Array<number | null>);
+}
+
+function move(layout: Layout, progress: Progress, action: Action): Progress {
   switch (action.type) {
     case 'letter':
       return typeLetter(layout, progress, action.letter.toUpperCase());
@@ -398,17 +433,14 @@ export function play(
       return jumpWord(layout, progress, action.step);
     case 'goToWord':
       return goToWord(layout, progress, action.word);
-    case 'check':
-      return check(layout, progress, cellsIn(layout, progress, action.scope));
-    case 'reveal':
-      return reveal(layout, progress, cellsIn(layout, progress, action.scope));
+    case 'checkPuzzle':
+      return checkPuzzle(layout, progress);
     case 'clear':
       return clear(layout, progress, action.scope);
-    case 'autocheck':
-      return action.on
-        ? { ...check(layout, progress, whiteCells(layout)), autocheck: true }
-        : { ...progress, autocheck: false };
     case 'tick':
-      return { ...progress, seconds: progress.seconds + 1 };
+      // Never backwards, and the same state when nothing changed, so it doesn't re-render
+      return action.seconds > progress.seconds
+        ? { ...progress, seconds: action.seconds }
+        : progress;
   }
 }

@@ -167,6 +167,13 @@ export const useAdminUsers = () =>
   useAdminList<Array<AdminUser>>('users', 'users');
 export const useAdminPrompts = () =>
   useAdminList<Array<AdminPrompt>>('prompts', 'prompts');
+/**
+ * Anything wrong with Late Edition's minis an admin should fix: a day with no puzzle, a
+ * small Saturday, a stand-in, a failing sync. Empty when all's well. The same list is
+ * pushed to admins once a day.
+ */
+export const useAdminMiniHealth = () =>
+  useAdminList<Array<string>>('crossword/health', 'problems');
 export const useAdminSubmissions = () =>
   useAdminList<Array<AdminSubmission>>('submissions', 'submissions');
 export const useAdminAchievements = () =>
