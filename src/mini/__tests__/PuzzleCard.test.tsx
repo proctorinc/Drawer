@@ -17,12 +17,12 @@ vi.mock('@tanstack/react-router', () => ({
   }: {
     children: ReactNode;
     to: string;
-    params: { day: string };
+    params?: { day: string };
     'aria-label'?: string;
     className?: string;
   }) => (
     <a
-      href={to.replace('$day', params.day)}
+      href={params ? to.replace('$day', params.day) : to}
       aria-label={props['aria-label']}
       className={props.className}
     >
@@ -48,7 +48,7 @@ describe('PuzzleCard', () => {
     expect(screen.queryByText('5×5')).toBeNull();
   });
 
-  it('once solved, opens the standings, with your grid and the standings a tap away', () => {
+  it('once solved, opens your grid, with no standings button (they sit below on the home page)', () => {
     render(
       <PuzzleCard
         puzzle={{
@@ -64,12 +64,9 @@ describe('PuzzleCard', () => {
     );
     expect(
       screen.getAllByRole('link').map((link) => link.getAttribute('href')),
-    ).toEqual([
-      '/mini/2026-12-01/standings',
-      '/mini/2026-12-01',
-      '/mini/2026-12-01/standings',
-    ]);
-    // The two buttons sit above the card's own link
+    ).toEqual(['/mini/2026-12-01', '/mini/2026-12-01']);
+    expect(screen.queryByRole('link', { name: 'see the standings' })).toBeNull();
+    // The grid button sits above the card's own link
     expect(
       screen.getByRole('link', { name: 'view your grid' }).className,
     ).toContain('z-10');

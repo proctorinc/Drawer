@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faFire, faTrophy } from '@fortawesome/free-solid-svg-icons';
-import { formatSolveTime, useMiniHeatmap } from './api';
+import { formatSolveTime, useMiniHeatmap, useTodayMini } from './api';
 import { CheckTimeline, ChecksUsed } from './checks';
 import { HeatGrid } from './Heatmap';
 import { MiniMessage } from './MiniMessage';
@@ -22,6 +22,8 @@ const cellsOf = (clue: MiniClue, width: number) =>
 /** Your time, any checks and where they went, and the way to everyone's standings */
 const YourFinish: FC<{ puzzle: MiniPuzzle }> = ({ puzzle }) => {
   const solve = puzzle.solve;
+  // Today's standings are the home page
+  const isToday = useTodayMini().data?.day === puzzle.day;
   if (!solve) return null;
   return (
     <div className="flex flex-col gap-1.5 w-full px-3 pt-2 pb-1.5 bg-butter border-2 border-ink rounded-sketch">
@@ -39,8 +41,9 @@ const YourFinish: FC<{ puzzle: MiniPuzzle }> = ({ puzzle }) => {
           className="text-base"
         />
         <Link
-          to="/mini/$day/standings"
-          params={{ day: puzzle.day }}
+          {...(isToday
+            ? ({ to: '/mini' } as const)
+            : ({ to: '/mini/$day/standings', params: { day: puzzle.day } } as const))}
           className="press ml-auto flex items-center gap-1.5 px-3 py-1 bg-white border-2 border-ink rounded-sketch-alt shadow-pencil-sm font-accent font-bold text-lg leading-none"
         >
           <FontAwesomeIcon icon={faTrophy} className="text-sm" />

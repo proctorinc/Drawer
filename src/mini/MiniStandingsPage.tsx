@@ -1,4 +1,4 @@
-import { Link, useParams } from '@tanstack/react-router';
+import { Link, Navigate, useParams } from '@tanstack/react-router';
 import {
   formatDay,
   formatSolveTime,
@@ -68,13 +68,16 @@ const YourResult: FC<{ puzzle: MiniPuzzle }> = ({ puzzle }) => {
 };
 
 /**
- * A day's standings: where a finished mini opens, rather than its grid. Today's update
- * live as friends finish.
+ * A past day's standings: where a finished mini opens, rather than its grid. Today's
+ * live on the home page, so this sends you there.
  */
 const MiniStandingsPage = () => {
   const { day } = useParams({ from: '/mini/$day/standings' });
   const mini = useMini(day);
   const isToday = useTodayMini().data?.day === day;
+
+  // Today's standings are the home page
+  if (isToday) return <Navigate to="/mini" replace />;
 
   return (
     // The frame holds still, so the standings scroll inside it
@@ -89,7 +92,7 @@ const MiniStandingsPage = () => {
         <>
           <PuzzleLine puzzle={mini.data} />
           <YourResult puzzle={mini.data} />
-          <PuzzleLeaderboard day={day} live={isToday} />
+          <PuzzleLeaderboard day={day} />
         </>
       )}
     </div>

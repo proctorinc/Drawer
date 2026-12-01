@@ -21,10 +21,10 @@ vi.mock('@tanstack/react-router', () => ({
   }: {
     children: ReactNode;
     to: string;
-    params: { day: string };
+    params?: { day: string };
     'aria-label'?: string;
   }) => (
-    <a href={to.replace('$day', params.day)} aria-label={props['aria-label']}>
+    <a href={params ? to.replace('$day', params.day) : to} aria-label={props['aria-label']}>
       {children}
     </a>
   ),
@@ -156,6 +156,25 @@ describe('DayRow', () => {
     expect(
       screen.getByRole('link', { name: 'view your grid' }).getAttribute('href'),
     ).toBe('/mini/2026-10-01');
+  });
+
+  it("opens today's standings on the home page", () => {
+    render(
+      <DayRow
+        day={day([time('me', 30)], {
+          solve: {
+            seconds: 30,
+            checks: [],
+            assisted: false,
+            solvedAt: '2026-11-30T10:00:00Z',
+          },
+        })}
+        isToday
+      />,
+    );
+    expect(
+      screen.getAllByRole('link').map((link) => link.getAttribute('href')),
+    ).toEqual(['/mini', '/mini/2026-10-01']);
   });
 
   it("shows who's done a day you haven't, with no times", () => {

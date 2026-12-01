@@ -144,8 +144,14 @@ export const DayRow: FC<{ day: MiniArchiveDay; isToday: boolean }> = ({
 }) => {
   const weekend = day.special;
   const date = parseISO(day.day);
-  // Still to play opens the grid; done, or over, opens the standings
+  // Still to play opens the grid; done, or over, opens the standings (today's are the
+  // home page)
   const toGrid = !day.solve && day.playable;
+  const to = toGrid
+    ? ({ to: '/mini/$day', params: { day: day.day } } as const)
+    : isToday
+      ? ({ to: '/mini' } as const)
+      : ({ to: '/mini/$day/standings', params: { day: day.day } } as const);
   const lastChance = toGrid && !isToday;
   return (
     <div
@@ -161,8 +167,7 @@ export const DayRow: FC<{ day: MiniArchiveDay; isToday: boolean }> = ({
         )}
       >
         <Link
-          to={toGrid ? '/mini/$day' : '/mini/$day/standings'}
-          params={{ day: day.day }}
+          {...to}
           aria-label={toGrid ? undefined : `standings for ${headline(day)}`}
           className="flex flex-1 items-center gap-3 min-w-0"
         >

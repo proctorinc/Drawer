@@ -12,6 +12,7 @@ vi.mock('../api', async (importOriginal) => ({
     isPending: true,
     isError: false,
   }),
+  useTodayMini: () => ({ data: { day: '2026-12-01' } }),
 }));
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children: ReactNode }) => <a href="#">{children}</a>,

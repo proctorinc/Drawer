@@ -1,6 +1,6 @@
 import { Link } from '@tanstack/react-router';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faClock, faStar, faTrophy } from '@fortawesome/free-solid-svg-icons';
+import { faClock, faStar } from '@fortawesome/free-solid-svg-icons';
 import { format, parseISO } from 'date-fns';
 import { formatSolveTime } from './api';
 import { SPECIAL_NAME } from './brand';
@@ -17,8 +17,8 @@ export const headline = (puzzle: { day: string }) =>
 
 /**
  * Today's puzzle, the page's centerpiece: the date across its top, the grid's shape on a slip of yellow, its headline, and the one button
- * that plays it (once you have: your stamped time, and buttons to your grid and the
- * standings). Only those buttons press; the card itself is just the board it hangs on.
+ * that plays it (once you have: your stamped time, and a button to your grid). The whole
+ * card opens the puzzle; today's standings sit right below it on the home page.
  */
 const PuzzleCard: FC<{ puzzle: MiniPuzzle }> = ({ puzzle }) => {
   const weekend = puzzle.special;
@@ -77,9 +77,9 @@ const PuzzleCard: FC<{ puzzle: MiniPuzzle }> = ({ puzzle }) => {
         <div className="flex flex-col items-start gap-2.5 min-w-0">
           <h1 className="font-accent font-bold text-[2rem] leading-[1.05] text-balance">
             <Link
-              to={solve ? '/mini/$day/standings' : '/mini/$day'}
+              to="/mini/$day"
               params={{ day: puzzle.day }}
-              aria-label={solve ? 'see the standings' : 'play'}
+              aria-label={solve ? undefined : 'play'}
               className="decoration-2 underline-offset-4 group-hover:underline after:absolute after:inset-0 after:z-0"
             >
               {/* The date's up top, so it's just today's mini */}
@@ -107,14 +107,6 @@ const PuzzleCard: FC<{ puzzle: MiniPuzzle }> = ({ puzzle }) => {
                   kind="view"
                   tone={weekend ? 'gold' : 'ink'}
                 />
-              </Link>
-              <Link
-                to="/mini/$day/standings"
-                params={{ day: puzzle.day }}
-                aria-label="see the standings"
-                className="press relative z-10 grid place-items-center size-10 bg-white border-2 border-ink rounded-sketch shadow-pencil-sm hover:-rotate-2"
-              >
-                <FontAwesomeIcon icon={faTrophy} />
               </Link>
             </span>
           ) : (
