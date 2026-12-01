@@ -1,0 +1,23 @@
+/* The mini crossword: letters sized to the squares, and the finish popping in. Flat ink, no glows. */
+
+/* Squares are a share of the grid's width, so the type scales with them on any grid size */
+.crossword-grid {
+  container-type: inline-size;
+}
+.crossword-letter {
+  font-size: calc(100cqw / var(--cols) * 0.62);
+}
+.crossword-number {
+  font-size: calc(100cqw / var(--cols) * 0.24);
+}
+
+/* Slipped across the clue bar when the clue changes */
+@keyframes crossword-clue-in {
+  from {
+    opacity: 0;
+    translate: 0 4px;
+  }
+}
+.crossword-clue-in {
+  animation: crossword-clue-in 0.15s ease-out;
+}

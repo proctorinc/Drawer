@@ -2,6 +2,7 @@ package main
 
 import (
 	"drawer-service-backend/internal/config"
+	"drawer-service-backend/internal/crossword"
 	"drawer-service-backend/internal/db"
 	"drawer-service-backend/internal/duel"
 	"drawer-service-backend/internal/notifications"
@@ -40,6 +41,9 @@ func main() {
 
 	notifications.StartEventNotifier(cfg, repo)
 	duel.StartReminders(cfg, repo)
+	if cfg.CrosswordSync {
+		crossword.StartWeeklySync(repo)
+	}
 
 	// --- Gin Router Setup ---
 	router := routes.InitRouter(cfg, repo)

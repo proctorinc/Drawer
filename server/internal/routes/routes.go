@@ -45,6 +45,7 @@ func InitRouter(cfg *config.Config, repo *sql.DB) *gin.Engine {
 		}
 		router.Group("/draw").GET("/*filepath", serveIndex)
 		router.Group("/auth").GET("/*filepath", serveIndex)
+		router.Group("/mini").GET("/*filepath", serveIndex) // Late Edition, the mini crossword
 	}
 
 	// API routes
@@ -147,6 +148,14 @@ func InitRouter(cfg *config.Config, repo *sql.DB) *gin.Engine {
 			authGroup.GET("/events/:slug/recap", handlers.HandleGetEventRecap)
 			authGroup.GET("/announcements", handlers.HandleGetAnnouncements)
 			authGroup.POST("/announcements/seen", handlers.HandleMarkAnnouncementsSeen)
+
+			// Late Edition, the mini crossword: NYT Minis replayed crossword.LagDays late.
+			// Its pages are under /mini, served by the fallback above.
+			crosswordGroup := authGroup.Group("/crossword")
+			crosswordGroup.GET("/today", handlers.HandleGetTodaysMini)
+			crosswordGroup.GET("/archive", handlers.HandleGetMiniArchive)
+			crosswordGroup.GET("/:nytDate", handlers.HandleGetMini)
+			crosswordGroup.POST("/:nytDate/solve", handlers.HandleSaveMiniSolve)
 
 			// The beta zone: features tried out with a few people first
 			betaGroup := authGroup.Group("/beta")

@@ -4,9 +4,19 @@ import { useLogoTheme } from './useLogoTheme';
 import type { FC, ReactNode } from 'react';
 
 const LogoUrlContext = createContext<string | undefined>(undefined);
+const TabIconContext = createContext<(href: string | null) => void>(() => {});
 
 /** The current logo icon as an SVG data URL, for places that need an image URL */
 export const useLogoIconUrl = () => useContext(LogoUrlContext);
+
+/** Shows another icon in the browser tab while the calling component is mounted */
+export const useTabIcon = (href: string) => {
+  const setTabIconOverride = useContext(TabIconContext);
+  useEffect(() => {
+    setTabIconOverride(href);
+    return () => setTabIconOverride(null);
+  }, [setTabIconOverride, href]);
+};
 
 function setTabIcon(href: string) {
   let link = document.querySelector<HTMLLinkElement>('link#app-icon');
@@ -29,20 +39,29 @@ export const BrandProvider: FC<{ children: ReactNode }> = ({ children }) => {
   const theme = useLogoTheme();
   const iconRef = useRef<SVGSVGElement>(null);
   const [url, setUrl] = useState<string>();
+  // A page's own tab icon (see useTabIcon), shown instead of the logo
+  const [override, setOverride] = useState<string | null>(null);
 
   useEffect(() => {
     if (!iconRef.current) return;
-    const href = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(iconRef.current.outerHTML)}`;
-    setTabIcon(href);
-    setUrl(href);
+    setUrl(
+      `data:image/svg+xml;charset=utf-8,${encodeURIComponent(iconRef.current.outerHTML)}`,
+    );
   }, [theme]);
 
+  useEffect(() => {
+    const href = override ?? url;
+    if (href) setTabIcon(href);
+  }, [override, url]);
+
   return (
-    <LogoUrlContext.Provider value={url}>
-      <div hidden>
-        <LogoIcon ref={iconRef} theme={theme} size={64} />
-      </div>
-      {children}
-    </LogoUrlContext.Provider>
+    <TabIconContext.Provider value={setOverride}>
+      <LogoUrlContext.Provider value={url}>
+        <div hidden>
+          <LogoIcon ref={iconRef} theme={theme} size={64} />
+        </div>
+        {children}
+      </LogoUrlContext.Provider>
+    </TabIconContext.Provider>
   );
 };

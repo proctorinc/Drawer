@@ -7,6 +7,7 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  useRouterState,
 } from '@tanstack/react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ClerkProvider } from '@clerk/react';
@@ -71,6 +72,10 @@ import RedosPage from './pages/admin/pages/RedosPage.tsx';
 import AppSettingsPage from './pages/admin/pages/AppSettingsPage.tsx';
 import DuelsPage from './beta/duel/DuelsPage.tsx';
 import DuelPage from './beta/duel/DuelPage.tsx';
+import MiniPage from './mini/MiniPage.tsx';
+import MiniArchivePage from './mini/MiniArchivePage.tsx';
+import MiniPlayPage from './mini/MiniPlayPage.tsx';
+import LateEditionShell from './mini/LateEditionShell.tsx';
 import DrawProfilePicPage from './pages/profile/DrawProfilePicPage.tsx';
 import ProfileDrawingsPage from './pages/profile/DrawingsPage.tsx';
 import StickersPage from './pages/profile/StickersPage.tsx';
@@ -102,6 +107,22 @@ const SessionProvider: FC<{ children: ReactNode }> = ({ children }) =>
     </ClerkProvider>
   );
 
+// The doodle app's popups: trophies, announcements, the judge's intro. Late Edition is its
+// own thing, so they stay out of its pages.
+const DoodleWatchers = () => {
+  const inLateEdition = useRouterState({
+    select: (state) => state.location.pathname.startsWith('/mini'),
+  });
+  if (inLateEdition) return null;
+  return (
+    <>
+      <ProgressWatcher />
+      <AnnouncementWatcher />
+      <JudgeIntroWatcher />
+    </>
+  );
+};
+
 const rootRoute = createRootRoute({
   component: () => (
     <SessionProvider>
@@ -116,9 +137,7 @@ const rootRoute = createRootRoute({
                   <DailyPromptProvider>
                     <ConfirmProvider>
                       <ImpersonationBanner />
-                      <ProgressWatcher />
-                      <AnnouncementWatcher />
-                      <JudgeIntroWatcher />
+                      <DoodleWatchers />
                       <Outlet />
                     </ConfirmProvider>
                   </DailyPromptProvider>
@@ -465,6 +484,32 @@ const adminPages = [
   adminPage('beta', BetaZonePage),
 ];
 
+// Late Edition, the mini crossword: its own thing, at its own URLs with its own frame.
+// Nothing in the doodle app links here.
+const lateEditionRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/mini',
+  component: LateEditionShell,
+});
+
+const lateEditionPages = [
+  createRoute({
+    getParentRoute: () => lateEditionRoute,
+    path: '/',
+    component: MiniPage,
+  }),
+  createRoute({
+    getParentRoute: () => lateEditionRoute,
+    path: 'archive',
+    component: MiniArchivePage,
+  }),
+  createRoute({
+    getParentRoute: () => lateEditionRoute,
+    path: '$nytDate',
+    component: MiniPlayPage,
+  }),
+];
+
 const createProfileRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/auth/sign-up',
@@ -503,6 +548,7 @@ const routeTree = rootRoute.addChildren([
     betaDuelRoute,
   ]),
   adminRoute.addChildren(adminPages),
+  lateEditionRoute.addChildren(lateEditionPages),
 ]);
 
 const router = createRouter({

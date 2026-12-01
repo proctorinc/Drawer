@@ -38,6 +38,8 @@ type Config struct {
 	OpenAIBaseURL string
 	// Shared secret Cloud Scheduler sends to the cron tick endpoint; unset turns the endpoint off
 	CronSecret string
+	// false stops the weekly mini crossword scrape, at start and on the cron tick
+	CrosswordSync bool
 }
 
 func LoadConfig() *Config {
@@ -99,6 +101,7 @@ func LoadConfig() *Config {
 		OpenAIAPIKey:  getEnv("OPENAI_API_KEY", ""),
 		OpenAIBaseURL: getEnv("OPENAI_BASE_URL", ""),
 		CronSecret:    getEnv("CRON_SECRET", ""),
+		CrosswordSync: getEnv("CROSSWORD_SYNC", "true") != "false",
 	}
 }
 
