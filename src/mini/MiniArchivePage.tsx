@@ -1,7 +1,8 @@
 import { Link } from '@tanstack/react-router';
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
+  faArrowDown,
   faChevronDown,
   faCrown,
   faHourglassHalf,
@@ -155,11 +156,22 @@ export const DayRow: FC<{ day: MiniArchiveDay; isToday: boolean }> = ({
   const lastChance = toGrid && !isToday;
   return (
     <div
+      // The archive's arrow scrolls to these
+      data-catch-up={lastChance || undefined}
       className={cn(
-        'w-full border-2 border-ink rounded-sketch',
+        'relative w-full border-2 border-ink rounded-sketch',
         weekend ? 'bg-ink text-paper' : 'bg-white',
+        // One you can still play stands up off the page
+        lastChance && 'shadow-pencil',
       )}
     >
+      {/* The same red dot as the archive tab's: this is the one it means */}
+      {lastChance && (
+        <span
+          aria-hidden="true"
+          className="absolute -top-1.5 -right-1.5 size-3.5 bg-coral border-2 border-ink rounded-full"
+        />
+      )}
       <div
         className={cn(
           'flex items-center gap-3 w-full px-3',
@@ -280,34 +292,103 @@ export const DayRow: FC<{ day: MiniArchiveDay; isToday: boolean }> = ({
   );
 };
 
+/** How much of a card has to be up past the bottom before it counts as showing */
+const PEEK = 56;
+
+/**
+ * The first day you can still play that's below the list's fold, while none is in view:
+ * the arrow's target. Null when one is showing, or there's none, or it's above.
+ */
+const useCatchUpBelow = (days: unknown) => {
+  const listRef = useRef<HTMLDivElement>(null);
+  const [below, setBelow] = useState<HTMLElement | null>(null);
+
+  const look = useCallback(() => {
+    const list = listRef.current;
+    if (!list) return;
+    const view = list.getBoundingClientRect();
+    // A sliver peeking up from the bottom doesn't count as showing
+    const fold = view.bottom - PEEK;
+    const rows = [...list.querySelectorAll<HTMLElement>('[data-catch-up]')].map(
+      (row) => ({ row, rect: row.getBoundingClientRect() }),
+    );
+    const inView = rows.some(
+      ({ rect }) => rect.bottom > view.top && rect.top < fold,
+    );
+    setBelow(
+      inView ? null : (rows.find(({ rect }) => rect.top >= fold)?.row ?? null),
+    );
+  }, []);
+
+  useEffect(() => {
+    const list = listRef.current;
+    if (!list) return;
+    look();
+    const resized = new ResizeObserver(look);
+    resized.observe(list);
+    list.addEventListener('scroll', look, { passive: true });
+    return () => {
+      resized.disconnect();
+      list.removeEventListener('scroll', look);
+    };
+  }, [look, days]);
+
+  return { listRef, below };
+};
+
 /** Every mini so far, by month, with your times */
 const MiniArchivePage = () => {
   const archive = useMiniArchive();
+  const { listRef, below } = useCatchUpBelow(archive.data);
 
   return (
-    // The frame holds still, so the list scrolls inside it
-    <div className="flex flex-col gap-6 self-stretch -mx-4 px-4 pb-2 overflow-y-auto overscroll-contain">
-      {archive.isPending ? (
-        <MiniLoading />
-      ) : archive.isError ? (
-        <MiniMessage error>{archive.error.message}</MiniMessage>
-      ) : archive.data.days.length === 0 ? (
-        <MiniMessage>no minis yet. check back soon.</MiniMessage>
-      ) : (
-        byMonth(archive.data.days).map(([month, days]) => (
-          <section key={month} className="flex flex-col gap-2 w-full">
-            <SectionHead>
-              {format(parseISO(month), 'MMMM yyyy').toLowerCase()}
-            </SectionHead>
-            {days.map((day) => (
-              <DayRow
-                key={day.day}
-                day={day}
-                isToday={day.day === archive.data.today}
-              />
-            ))}
-          </section>
-        ))
+    <div className="relative flex flex-col min-h-0 self-stretch -mx-4">
+      {/* The frame holds still, so the list scrolls inside it */}
+      <div
+        ref={listRef}
+        className="flex flex-col gap-6 min-h-0 px-4 pb-2 overflow-y-auto overscroll-contain"
+      >
+        {archive.isPending ? (
+          <MiniLoading />
+        ) : archive.isError ? (
+          <MiniMessage error>{archive.error.message}</MiniMessage>
+        ) : archive.data.days.length === 0 ? (
+          <MiniMessage>no minis yet. check back soon.</MiniMessage>
+        ) : (
+          byMonth(archive.data.days).map(([month, days]) => (
+            <section key={month} className="flex flex-col gap-2 w-full">
+              <SectionHead>
+                {format(parseISO(month), 'MMMM yyyy').toLowerCase()}
+              </SectionHead>
+              {days.map((day) => (
+                <DayRow
+                  key={day.day}
+                  day={day}
+                  isToday={day.day === archive.data.today}
+                />
+              ))}
+            </section>
+          ))
+        )}
+      </div>
+      {/* One you can still play is further down: a bouncing arrow takes you there */}
+      {below && (
+        <div className="absolute inset-x-0 bottom-3 flex justify-center pointer-events-none">
+          <button
+            type="button"
+            aria-label="scroll to a mini you can still play"
+            onClick={() =>
+              below.scrollIntoView({ behavior: 'smooth', block: 'center' })
+            }
+            className="pointer-events-auto relative grid place-items-center size-11 bg-white border-2 border-ink rounded-full shadow-pencil text-coral text-lg cursor-pointer animate-bounce"
+          >
+            <FontAwesomeIcon icon={faArrowDown} />
+            <span
+              aria-hidden="true"
+              className="absolute -top-1 -right-1 size-3.5 bg-coral border-2 border-ink rounded-full"
+            />
+          </button>
+        </div>
       )}
     </div>
   );

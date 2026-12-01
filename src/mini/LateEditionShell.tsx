@@ -9,7 +9,12 @@ import {
 } from '@fortawesome/free-solid-svg-icons';
 import { format, parseISO } from 'date-fns';
 import { AboutModal, hasSeenAbout } from './About';
-import { useMini, useMiniMembership, useSendNotJoinedToJoin } from './api';
+import {
+  useHasCatchUp,
+  useMini,
+  useMiniMembership,
+  useSendNotJoinedToJoin,
+} from './api';
 import { BRAND, MARK, SPECIAL_NAME } from './brand';
 import JoinScreen from './JoinScreen';
 import { MiniLoading, MiniMessage } from './MiniMessage';
@@ -57,10 +62,12 @@ const TabLink: FC<{
   label: string;
   icon: IconDefinition;
   active: boolean;
-}> = ({ to, label, icon, active }) => (
+  /** A red dot on the icon: something there wants you */
+  dot?: boolean;
+}> = ({ to, label, icon, active, dot }) => (
   <Link
     to={to}
-    aria-label={label}
+    aria-label={dot ? `${label}, one to catch up on` : label}
     title={label}
     aria-current={active ? 'page' : undefined}
     className="relative grid place-items-center w-12 h-9 mx-auto active:scale-90 transition-[scale] duration-300 ease-[var(--ease-spring)]"
@@ -72,6 +79,12 @@ const TabLink: FC<{
         active ? 'text-ink' : 'text-paper',
       )}
     />
+    {dot && (
+      <span
+        aria-hidden="true"
+        className="absolute top-0.5 right-2 size-2.5 bg-coral border-2 border-ink rounded-full"
+      />
+    )}
   </Link>
 );
 
@@ -96,6 +109,7 @@ const BottomNav = () => {
     select: (state) => state.location.pathname.replace(/\/$/, ''),
   });
   const activeTab = TABS.findIndex((tab) => tab.to === pathname);
+  const hasCatchUp = useHasCatchUp();
 
   return (
     <div className="flex-none flex justify-center pt-1 pb-[max(14px,env(safe-area-inset-bottom))] animate-rise">
@@ -117,7 +131,12 @@ const BottomNav = () => {
           }}
         />
         {TABS.map((tab, i) => (
-          <TabLink key={tab.to} {...tab} active={i === activeTab} />
+          <TabLink
+            key={tab.to}
+            {...tab}
+            active={i === activeTab}
+            dot={tab.to === '/mini/archive' && hasCatchUp}
+          />
         ))}
       </nav>
     </div>

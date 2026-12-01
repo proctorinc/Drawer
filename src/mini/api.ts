@@ -7,6 +7,7 @@ import type {
 } from '@tanstack/react-query';
 import type {
   MiniArchive,
+  MiniArchiveDay,
   MiniFriends,
   MiniHeatmap,
   MiniMembership,
@@ -145,6 +146,16 @@ export const useMiniArchive = () =>
     queryFn: () => call<MiniArchive>('GET', '/crossword/archive'),
     retry,
   });
+
+/** An earlier day's mini you can still play: not today's, not done, not over */
+export const isCatchUp = (day: MiniArchiveDay, today: string) =>
+  day.playable && !day.solve && day.day !== today;
+
+/** Whether the archive has a day you can still catch up on, for the archive tab's dot */
+export const useHasCatchUp = () => {
+  const archive = useMiniArchive().data;
+  return archive?.days.some((day) => isCatchUp(day, archive.today)) ?? false;
+};
 
 export const useMini = (day: string) =>
   useQuery({

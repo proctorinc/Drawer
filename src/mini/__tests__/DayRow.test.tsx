@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { DayRow } from '../MiniArchivePage';
+import { isCatchUp } from '../api';
 import { time, user } from './players';
 import type { ReactNode } from 'react';
 import type { User } from '@/api/Api';
@@ -24,7 +25,10 @@ vi.mock('@tanstack/react-router', () => ({
     params?: { day: string };
     'aria-label'?: string;
   }) => (
-    <a href={params ? to.replace('$day', params.day) : to} aria-label={props['aria-label']}>
+    <a
+      href={params ? to.replace('$day', params.day) : to}
+      aria-label={props['aria-label']}
+    >
       {children}
     </a>
   ),
@@ -208,5 +212,35 @@ describe('DayRow', () => {
     cleanup();
     render(<DayRow day={day([], { playable: true })} isToday />);
     expect(screen.queryByText(/last chance/)).toBeNull();
+  });
+});
+
+describe('catching up', () => {
+  it('marks an earlier day you can still play, and nothing else', () => {
+    const { container } = render(
+      <DayRow day={day([], { playable: true })} isToday={false} />,
+    );
+    expect(container.querySelector('[data-catch-up]')).not.toBeNull();
+    cleanup();
+    const today = render(<DayRow day={day([], { playable: true })} isToday />);
+    expect(today.container.querySelector('[data-catch-up]')).toBeNull();
+  });
+
+  it('counts only an earlier, unsolved, open day', () => {
+    const today = '2026-10-02';
+    expect(isCatchUp(day([], { playable: true }), today)).toBe(true);
+    expect(isCatchUp(day([], { playable: false }), today)).toBe(false);
+    expect(isCatchUp(day([], { playable: true, day: today }), today)).toBe(
+      false,
+    );
+    expect(
+      isCatchUp(
+        day([], {
+          playable: true,
+          solve: { seconds: 60, checks: [], assisted: false },
+        } as Partial<MiniArchiveDay>),
+        today,
+      ),
+    ).toBe(false);
   });
 });
