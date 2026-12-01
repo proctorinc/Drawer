@@ -76,14 +76,6 @@ const MiniCrossword: FC<MiniCrosswordProps> = (props) => {
         onAction={dispatch}
       />
       {solved && <Finish seconds={seconds} assisted={progress.assisted} />}
-      {notQuite && (
-        <p
-          role="status"
-          className="w-full px-4 py-1.5 bg-blush border-2 border-ink rounded-sketch-alt text-center"
-        >
-          not quite — something&apos;s wrong. keep trying!
-        </p>
-      )}
       <div className="crossword-fit flex-1 min-h-0 grid place-items-center">
         <div
           className="relative"
@@ -102,6 +94,15 @@ const MiniCrossword: FC<MiniCrosswordProps> = (props) => {
             />
           </div>
           {covered && <Cover clock={clock} onStart={start} />}
+          {/* Floats over the grid's top edge rather than pushing the grid down */}
+          {notQuite && (
+            <p
+              role="status"
+              className="absolute -top-3 inset-x-3 px-3 py-1 bg-blush border-2 border-ink rounded-sketch-alt text-center text-sm shadow-pencil-sm animate-pop pointer-events-none"
+            >
+              not quite — something&apos;s wrong. keep trying!
+            </p>
+          )}
         </div>
       </div>
       {!solved && (

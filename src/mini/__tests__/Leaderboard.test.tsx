@@ -46,7 +46,9 @@ describe('Leaderboard', () => {
         live
       />,
     );
-    expect(screen.getByText("nobody's finished it yet.")).toBeTruthy();
+    expect(
+      screen.getByText("nobody's finished it yet. first in wins."),
+    ).toBeTruthy();
     expect(screen.getByText('live')).toBeTruthy();
     const stillToPlay = screen.getByText('still to play').parentElement!;
     expect(

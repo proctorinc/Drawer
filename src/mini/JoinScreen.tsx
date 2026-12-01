@@ -1,5 +1,6 @@
 import { useJoinMini, useMiniFriends } from './api';
 import { MiniMessage } from './MiniMessage';
+import { Kicker, SectionHead } from './paper';
 import ProfilePic from './ProfilePic';
 import type { FC } from 'react';
 import type { User } from '@/api/Api';
@@ -31,17 +32,18 @@ const JoinScreen = () => {
   return (
     // The frame holds still, so this scrolls inside it if it has to
     <div className="flex flex-col gap-5 self-stretch -mx-4 px-4 pb-2 overflow-y-auto overscroll-contain">
-      <section className="flex flex-col gap-2">
-        <h1 className="font-accent font-bold text-3xl leading-none">
+      <section className="flex flex-col gap-2 pt-2">
+        <Kicker>now taking readers</Kicker>
+        <h1 className="font-accent font-bold text-4xl leading-none text-balance">
           the nyt mini, a month late
         </h1>
-        <p>
+        <p className="text-pencil">
           every day, the mini that ran in the times 30 days ago. play it with
-          your friends and see each other&apos;s times.
+          your friends, and race each other&apos;s times.
         </p>
       </section>
-      <section className="flex flex-col gap-2 p-3 bg-sky border-2 border-ink rounded-sketch-alt">
-        <h2 className="font-accent font-bold text-xl">friends already in</h2>
+      <section className="flex flex-col gap-3">
+        <SectionHead>friends already in</SectionHead>
         {friends.isPending ? (
           <MiniMessage>loading…</MiniMessage>
         ) : friends.isError ? (

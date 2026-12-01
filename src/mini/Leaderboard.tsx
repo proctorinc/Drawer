@@ -3,6 +3,7 @@ import { faBolt } from '@fortawesome/free-solid-svg-icons';
 import { formatSolveTime, useMiniTimes } from './api';
 import { ranks } from './players';
 import { MiniMessage } from './MiniMessage';
+import { SectionHead } from './paper';
 import ProfilePic from './ProfilePic';
 import type { FC } from 'react';
 import type { MiniTime, MiniTimes } from './types';
@@ -58,12 +59,15 @@ export const TimesList: FC<{ times: Array<MiniTime> }> = ({ times }) => {
 
 /** The friends (and maybe you) who haven't finished yet */
 const StillToPlay: FC<{ users: Array<User> }> = ({ users }) => (
-  <section className="flex flex-col gap-1.5">
-    <h3 className="font-accent font-bold text-lg">still to play</h3>
-    <ul className="flex flex-wrap gap-2">
+  <section className="flex flex-col gap-3">
+    <SectionHead className="text-lg">still to play</SectionHead>
+    <ul className="flex flex-wrap gap-x-3 gap-y-2">
       {users.map((user) => (
-        <li key={user.id} title={user.username}>
+        <li key={user.id} className="flex flex-col items-center gap-1 w-14">
           <ProfilePic user={user} size="sm" />
+          <span className="w-full text-xs text-center text-pencil truncate">
+            {user.username}
+          </span>
         </li>
       ))}
     </ul>
@@ -76,17 +80,22 @@ export const Leaderboard: FC<{ times: MiniTimes; live?: boolean }> = ({
   live = false,
 }) => (
   <div className="flex flex-col gap-3">
-    <h2 className="flex items-center gap-2 font-accent font-bold text-2xl">
-      times
-      {live && (
-        <span className="flex items-center gap-1 font-sans font-normal text-sm text-pencil">
-          <span className="size-2 rounded-full bg-coral animate-flash" />
-          live
-        </span>
-      )}
-    </h2>
+    <SectionHead
+      aside={
+        live && (
+          <span className="flex items-center gap-1 font-sans font-normal text-sm text-pencil">
+            <span className="size-2 rounded-full bg-coral animate-flash" />
+            live
+          </span>
+        )
+      }
+    >
+      the standings
+    </SectionHead>
     {times.times.length === 0 ? (
-      <p className="text-pencil">nobody&apos;s finished it yet.</p>
+      <p className="text-pencil">
+        nobody&apos;s finished it yet. first in wins.
+      </p>
     ) : (
       <TimesList times={times.times} />
     )}

@@ -5,6 +5,7 @@ import { faChevronDown } from '@fortawesome/free-solid-svg-icons';
 import { format, parseISO } from 'date-fns';
 import { formatDay, formatSolveTime, useMiniArchive } from './api';
 import { MiniMessage } from './MiniMessage';
+import { SectionHead } from './paper';
 import { SolveTime, TimesList } from './Leaderboard';
 import { firstFew } from './players';
 import ProfilePic from './ProfilePic';
@@ -107,9 +108,9 @@ const MiniArchivePage = () => {
       ) : (
         byMonth(archive.data.days).map(([month, days]) => (
           <section key={month} className="flex flex-col gap-2 w-full">
-            <h2 className="font-accent font-bold text-2xl">
+            <SectionHead>
               {format(parseISO(month), 'MMMM yyyy').toLowerCase()}
-            </h2>
+            </SectionHead>
             {days.map((day) => (
               <DayRow
                 key={day.nytDate}

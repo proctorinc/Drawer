@@ -38,7 +38,7 @@ export const MiniGame: FC<{ puzzle: MiniPuzzle }> = ({ puzzle }) => {
       )}
       {solved && (
         // The frame holds still, so the times scroll inside their own room
-        <div className="flex-2 min-h-0 -mx-4 px-4 overflow-y-auto overscroll-contain border-t-2 border-ink pt-2 animate-rise">
+        <div className="flex-2 min-h-0 -mx-4 px-4 overflow-y-auto overscroll-contain pt-1 animate-rise">
           <PuzzleLeaderboard nytDate={puzzle.nytDate} live={isToday} />
         </div>
       )}

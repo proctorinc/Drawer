@@ -60,8 +60,8 @@ const Masthead = () => {
           </nav>
         )}
       </div>
-      {/* A newspaper's double rule under the masthead */}
-      <div className="border-y-2 border-ink h-1.5" />
+      {/* A newspaper's rule under the masthead: thick over thin */}
+      <div className="h-[7px] border-t-[3px] border-b border-ink" />
     </header>
   );
 };
