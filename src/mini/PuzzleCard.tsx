@@ -11,9 +11,8 @@ import type { MiniPuzzle } from './types';
 import { CountDownTimer } from '@/daily/CountdownTimer';
 import { cn } from '@/utils';
 
-/** A puzzle's headline: the AI's title, or failing that its day */
-export const headline = (puzzle: { day: string; title: string }) =>
-  puzzle.title ||
+/** A puzzle's headline: the day it runs */
+export const headline = (puzzle: { day: string }) =>
   `${format(parseISO(puzzle.day), 'EEEE').toLowerCase()}'s puzzle`;
 
 /**
@@ -54,11 +53,6 @@ const PuzzleCard: FC<{ puzzle: MiniPuzzle }> = ({ puzzle }) => {
             </span>
           )}
         </span>
-        {puzzle.emoji && (
-          <span aria-hidden className="text-3xl leading-none">
-            {puzzle.emoji}
-          </span>
-        )}
       </header>
 
       <div className="flex items-center gap-5 px-4 py-5">
@@ -88,20 +82,10 @@ const PuzzleCard: FC<{ puzzle: MiniPuzzle }> = ({ puzzle }) => {
               aria-label={solve ? 'see the standings' : 'play'}
               className="decoration-2 underline-offset-4 group-hover:underline after:absolute after:inset-0 after:z-0"
             >
-              {/* The date's up top, so an untitled one is just today's mini */}
-              {puzzle.title || "today's mini"}
+              {/* The date's up top, so it's just today's mini */}
+              today&apos;s mini
             </Link>
           </h1>
-          {puzzle.theme && (
-            <p
-              className={cn(
-                '-mt-1 text-sm italic',
-                weekend ? 'text-paper/70' : 'text-pencil',
-              )}
-            >
-              {puzzle.theme}
-            </p>
-          )}
           {solve ? (
             <span className="flex flex-wrap items-center gap-2.5">
               <Stamp className={weekend ? 'border-gold text-gold' : undefined}>

@@ -1,15 +1,17 @@
-// How Late Edition works beyond the grid: racing friends, the archive and the weekly
-// special. Opens by itself the first time you're on the front page or the
+// What Late Edition is and how it works beyond the grid: a mini a day, racing friends
+// and the weekly special. Opens by itself the first time you're on the front page or the
 // archive in this browser, then from the question mark in the masthead. Playing a puzzle
 // has its own rules (Rules.tsx).
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faPlay, faStar } from '@fortawesome/free-solid-svg-icons';
-import { formatTime } from './crossword/board';
-import { ChecksUsed } from './checks';
-import { Page, PagesModal, hasSeen } from './PagesModal';
+import { faHourglassHalf, faStar } from '@fortawesome/free-solid-svg-icons';
+import { SolveTime } from './Leaderboard';
+import ProfilePic from './ProfilePic';
+import { Page, PagesModal, hasSeen, useLoop } from './PagesModal';
 import { SPECIAL_NAME } from './brand';
 import { GridGlyph } from './ui';
 import type { FC } from 'react';
+import type { User } from '@/api/Api';
+import useUser from '@/auth/hooks/useUser';
 import { cn } from '@/utils';
 
 const SEEN_KEY = 'late-edition:about-seen';
@@ -17,73 +19,139 @@ const SEEN_KEY = 'late-edition:about-seen';
 /** Whether this browser has been through the guide to Late Edition */
 export const hasSeenAbout = () => hasSeen(SEEN_KEY);
 
-/** Every mini so far, stacked up and ready to play */
-const ArchivePage = () => (
-  <Page
-    title="the archive"
-    art={
-      <div className="relative w-40 h-36">
-        {[
-          {
-            shape: ['#....', '.....', '.....', '.....', '....#'],
-            at: 'left-0 top-4 -rotate-6',
-          },
-          {
-            shape: ['.....', '.#...', '.....', '...#.', '.....'],
-            at: 'left-10 top-0 rotate-3',
-          },
-          {
-            shape: ['##...', '#....', '.....', '....#', '...##'],
-            at: 'left-20 top-6 rotate-6',
-          },
-        ].map(({ shape, at }, i) => (
-          <span
-            key={i}
-            className={cn('absolute animate-drop', at)}
-            style={{ animationDelay: `${i * 0.15}s` }}
-          >
-            <GridGlyph shape={shape} solved={i === 0} className="w-20" />
-          </span>
-        ))}
-        <span className="absolute right-0 bottom-0 grid place-items-center size-10 bg-ink text-butter border-2 border-ink rounded-sketch-alt shadow-pencil-sm animate-pop [animation-delay:0.5s]">
-          <FontAwesomeIcon icon={faPlay} />
-        </span>
-      </div>
-    }
-  >
-    Every past mini is here. Tap a finished one for its standings.
-  </Page>
-);
+/** A week of minis: each day's grid getting solved in turn, the special to finish it */
+const WEEK = [
+  ['#....', '.....', '.....', '.....', '....#'],
+  ['.....', '.#...', '.....', '...#.', '.....'],
+  ['##...', '#....', '.....', '....#', '...##'],
+  ['#...#', '.....', '.....', '.....', '#...#'],
+  ['.....', '...#.', '.....', '.#...', '.....'],
+  ['#....', '.....', '..#..', '.....', '....#'],
+  ['#......', '.......', '...#...', '.......', '...#...', '.......', '......#'],
+];
+const WEEK_DAYS = ['m', 't', 'w', 't', 'f', 's', 's'];
 
-/** The standings drop into place: fastest first, fewer checks breaking a tie */
+/** A blank week, a day solved at a time, then a long look at the full week */
+const WEEK_STEPS = [800, ...WEEK.slice(1).map(() => 420), 2600];
+
+/** What Late Edition is: a tiny crossword, a new one every day */
+const MiniPage = () => {
+  const solved = useLoop(WEEK_STEPS);
+  return (
+    <Page
+      title="a mini a day"
+      art={
+        <ol className="grid grid-cols-7 items-end gap-2 w-full max-w-80">
+          {WEEK.map((shape, i) => (
+            <li
+              key={i}
+              className="flex flex-col items-center gap-1 animate-drop"
+              style={{ animationDelay: `${i * 0.06}s` }}
+            >
+              <GridGlyph
+                shape={shape}
+                solved={i < solved}
+                weekend={i === WEEK.length - 1}
+                className={cn(
+                  'w-full transition-transform duration-300',
+                  i === solved - 1 && '-rotate-6 scale-110',
+                )}
+              />
+              <span className="font-accent font-bold text-sm text-pencil">
+                {WEEK_DAYS[i]}
+              </span>
+            </li>
+          ))}
+        </ol>
+      }
+    >
+      A little crossword, new every day. Most take a minute or two, so
+      there&apos;s always time for today&apos;s.
+    </Page>
+  );
+};
+
+/** Made-up friends for the race (sketch faces come from the id) */
+const RIVALS = [
+  { id: 'late-edition-demo-1', username: 'maya', seconds: 41, checks: [] },
+  { id: 'late-edition-demo-2', username: 'jordan', seconds: 47, checks: [30] },
+  { id: 'late-edition-demo-3', username: 'sam', seconds: 63, checks: [] },
+];
+const YOUR_SECONDS = 36;
+const ROW_HEIGHT = 48;
+
+/** You solving, your time landing, you climbing to the top, then a long look */
+const RACE_STEPS = [1300, 900, 3000];
+
+/** The standings, with you overtaking everyone: fastest first, fewer checks breaking a tie */
 const RankPage = () => {
+  const me = useUser();
+  const step = useLoop(RACE_STEPS);
+  const finished = step >= 1;
+  const onTop = step >= 2;
   const rows = [
-    { name: 'ann', seconds: 38, checks: [] },
-    { name: 'bo', seconds: 38, checks: [22] },
-    { name: 'cy', seconds: 52, checks: [] },
+    ...RIVALS.map((rival) => ({
+      user: { id: rival.id, username: rival.username } as User,
+      seconds: rival.seconds,
+      checks: rival.checks,
+    })),
+    { user: me, seconds: YOUR_SECONDS, checks: [] },
   ];
+  // You start at the bottom, then slide up past everyone
+  const placeOf = (i: number) =>
+    i === rows.length - 1 ? (onTop ? 0 : rows.length - 1) : onTop ? i + 1 : i;
+
   return (
     <Page
       title="race your friends"
       art={
-        <ol className="flex flex-col gap-1.5 w-full max-w-64">
-          {rows.map((row, i) => (
-            <li
-              key={row.name}
-              className={cn(
-                'rules-rank-in flex items-center gap-2.5 px-2.5 py-1 bg-white border-2 border-ink rounded-sketch-alt',
-                i === 0 && 'bg-butter',
-              )}
-              style={{ animationDelay: `${0.15 + i * 0.25}s` }}
-            >
-              <b className="w-4 font-accent text-lg">{i + 1}</b>
-              <span className="flex-1">{row.name}</span>
-              <ChecksUsed checks={row.checks} />
-              <b className="font-accent text-lg tabular-nums">
-                {formatTime(row.seconds)}
-              </b>
-            </li>
-          ))}
+        <ol
+          className="relative w-full max-w-72"
+          style={{ height: rows.length * ROW_HEIGHT }}
+        >
+          {rows.map((row, i) => {
+            const you = i === rows.length - 1;
+            const place = placeOf(i);
+            return (
+              <li
+                key={row.user.id}
+                className={cn(
+                  'absolute inset-x-0 flex items-center gap-2.5 h-11 px-2.5 border-2 rounded-sketch-alt',
+                  // Glide on the way up; snap back when the race starts over
+                  onTop &&
+                    'transition-[top] duration-700 ease-[var(--ease-spring)]',
+                  you
+                    ? 'z-10 bg-butter border-ink shadow-pencil-sm'
+                    : 'bg-white border-ink',
+                )}
+                style={{ top: place * ROW_HEIGHT }}
+              >
+                <span className="w-4 font-accent font-bold text-lg text-center">
+                  {place + 1}
+                </span>
+                <ProfilePic user={row.user} size="sm" />
+                <span className="flex-1 min-w-0 text-left truncate">
+                  {you ? 'you' : row.user.username}
+                </span>
+                {you && !finished ? (
+                  <span className="flex items-center gap-1.5 text-sm text-pencil">
+                    <FontAwesomeIcon
+                      icon={faHourglassHalf}
+                      className="animate-wiggle"
+                    />
+                    solving
+                  </span>
+                ) : (
+                  <span
+                    key={finished ? 'in' : 'out'}
+                    className={cn(you && 'animate-pop')}
+                  >
+                    <SolveTime seconds={row.seconds} checks={row.checks} />
+                  </span>
+                )}
+              </li>
+            );
+          })}
         </ol>
       }
     >
@@ -125,7 +193,7 @@ const SpecialPage = () => (
 /** How Late Edition works, a page at a time */
 export const AboutModal: FC<{ onClose: () => void }> = ({ onClose }) => (
   <PagesModal
-    pages={[RankPage, ArchivePage, SpecialPage]}
+    pages={[MiniPage, RankPage, SpecialPage]}
     heading="about late edition"
     seenKey={SEEN_KEY}
     onClose={onClose}

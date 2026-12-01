@@ -4,7 +4,7 @@
 //
 //	go run ./cmd/crossword -from 2026-10-01 -to 2026-10-31 [-dry-run] [-force]
 //
-// With -describe it scrapes nothing, and has the AI write the title, theme and emoji for
+// With -describe it scrapes nothing, and has the AI write the title and theme for
 // saved puzzles in the range that have none (all of them with -force). The AI is the one
 // the admin screen sets, falling back to OPENAI_API_KEY.
 //
@@ -127,8 +127,12 @@ func describeRange(ctx context.Context, db *sql.DB, first, last time.Time, force
 		if err != nil {
 			log.Fatal(err)
 		}
-		if p.Emoji != "" && !force {
-			fmt.Printf("%s  already has %s %q\n", date, p.Emoji, p.Title)
+		described, err := crossword.Described(ctx, db, date)
+		if err != nil {
+			log.Fatal(err)
+		}
+		if described && !force {
+			fmt.Printf("%s  already has %q\n", date, p.Title)
 			continue
 		}
 		d, err := crossword.Describe(ctx, talker, p)
@@ -140,7 +144,7 @@ func describeRange(ctx context.Context, db *sql.DB, first, last time.Time, force
 			fmt.Printf("%s  FAILED: %v\n", date, err)
 			continue
 		}
-		fmt.Printf("%s  %s %q  theme: %q\n", date, d.Emoji, d.Title, d.Theme)
+		fmt.Printf("%s  %q  theme: %q\n", date, d.Title, d.Theme)
 	}
 	return code
 }

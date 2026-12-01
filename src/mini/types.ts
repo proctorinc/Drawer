@@ -42,21 +42,12 @@ export type MiniPuzzle = {
   solve: MiniSolve | null;
   /** Still open to play: only today's and yesterday's are */
   playable: boolean;
-} & MiniDetails;
+};
 
-/**
- * What tells puzzles apart: the AI writes them from the clues after the scrape, since
- * puzzles come without titles. All '' until then; none of them give an answer away.
- */
-export interface MiniDetails {
-  /** A short headline, lowercase */
-  title: string;
-  /** The puzzle's theme, if it has one */
-  theme: string;
-  emoji: string;
-}
+// The API also sends a title and theme per puzzle (AI-written, off by default with
+// CROSSWORD_AI_TITLES). The UI doesn't show them: a puzzle goes by its day.
 
-export interface MiniArchiveDay extends MiniDetails {
+export interface MiniArchiveDay {
   day: string;
   special: boolean;
   width: number;

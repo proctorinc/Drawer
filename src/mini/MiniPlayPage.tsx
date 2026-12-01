@@ -32,7 +32,6 @@ export const PuzzleLine: FC<{ puzzle: MiniPuzzle }> = ({ puzzle }) => {
         </span>
       )}
       <h1 className="flex-1 min-w-0 truncate font-accent font-bold text-lg leading-tight">
-        {puzzle.emoji && <span aria-hidden>{puzzle.emoji} </span>}
         {headline(puzzle)}
       </h1>
       <span className="flex-none text-sm text-pencil">

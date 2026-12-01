@@ -46,6 +46,9 @@ type Config struct {
 	// The answer site the mini crossword scrape reads (CROSSWORD_SOURCE_URL; see
 	// crossword.Scraper). Kept out of the repo.
 	CrosswordSourceURL string
+	// true lets the AI write titles and themes for the minis on each sync
+	// (CROSSWORD_AI_TITLES; see crossword.Details). Off by default.
+	CrosswordAITitles bool
 }
 
 func LoadConfig() *Config {
@@ -117,6 +120,7 @@ func LoadConfig() *Config {
 		CronSecret:         getEnv("CRON_SECRET", ""),
 		CrosswordSync:      getEnv("CROSSWORD_SYNC", "true") != "false",
 		CrosswordSourceURL: getEnv("CROSSWORD_SOURCE_URL", ""),
+		CrosswordAITitles:  getEnv("CROSSWORD_AI_TITLES", "false") == "true",
 	}
 	if cfg.CrosswordSync && cfg.CrosswordSourceURL == "" {
 		log.Println("CROSSWORD_SOURCE_URL is unset: the mini crossword sync is off")

@@ -33,7 +33,7 @@ vi.mock('@tanstack/react-router', () => ({
 
 afterEach(cleanup);
 
-const today = { ...fixture, day: '2026-12-01', title: '' } as MiniPuzzle;
+const today = { ...fixture, day: '2026-12-01' } as MiniPuzzle;
 
 describe('PuzzleCard', () => {
   it('is one link to play it, covering the whole card, with no chips', () => {

@@ -57,12 +57,12 @@ func TestSpoilsCatchesAnswersButNotInnocentWords(t *testing.T) {
 
 func TestDescribeTidiesAndSendsCluesWithAnswers(t *testing.T) {
 	p := detailsPuzzle(t)
-	talker := &fakeTalker{replies: []string{`{"title":" Night Shift. ","theme":"Nocturnal Animals.","emoji":"🌙"}`}}
+	talker := &fakeTalker{replies: []string{`{"title":" Night Shift. ","theme":"Nocturnal Animals."}`}}
 	d, err := Describe(context.Background(), talker, p)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := Details{Title: "night shift", Theme: "nocturnal animals", Emoji: "🌙"}
+	want := Details{Title: "night shift", Theme: "nocturnal animals"}
 	if d != want {
 		t.Errorf("got %+v, want %+v", d, want)
 	}
@@ -71,12 +71,12 @@ func TestDescribeTidiesAndSendsCluesWithAnswers(t *testing.T) {
 	}
 }
 
-func TestDescribeAsksAgainForASpoilerThenKeepsOnlyTheEmoji(t *testing.T) {
+func TestDescribeAsksAgainForASpoilerThenGivesUpBlank(t *testing.T) {
 	p := detailsPuzzle(t)
 
 	retried := &fakeTalker{replies: []string{
-		`{"title":"bat signal","theme":"","emoji":"🦇"}`,
-		`{"title":"night shift","theme":"","emoji":"🌙"}`,
+		`{"title":"bat signal","theme":""}`,
+		`{"title":"night shift","theme":""}`,
 	}}
 	d, err := Describe(context.Background(), retried, p)
 	if err != nil {
@@ -86,13 +86,13 @@ func TestDescribeAsksAgainForASpoilerThenKeepsOnlyTheEmoji(t *testing.T) {
 		t.Errorf("got %+v after %d asks, want the second, spoiler-free title", d, len(retried.asked))
 	}
 
-	stubborn := &fakeTalker{replies: []string{`{"title":"owls at night","theme":"","emoji":"🦉"}`}}
+	stubborn := &fakeTalker{replies: []string{`{"title":"owls at night","theme":""}`}}
 	d, err = Describe(context.Background(), stubborn, p)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d != (Details{Emoji: "🦉"}) || len(stubborn.asked) != detailsTries {
-		t.Errorf("got %+v after %d asks, want only the emoji after %d", d, len(stubborn.asked), detailsTries)
+	if d != (Details{}) || len(stubborn.asked) != detailsTries {
+		t.Errorf("got %+v after %d asks, want blank after %d", d, len(stubborn.asked), detailsTries)
 	}
 }
 
@@ -106,7 +106,7 @@ func TestDescribeMissingFillsOnlyPuzzlesWithoutDetails(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := SaveDetails(ctx, db, "2026-10-30", Details{Title: "kept", Emoji: "📰"}); err != nil {
+	if err := SaveDetails(ctx, db, "2026-10-30", Details{Title: "kept"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -115,14 +115,14 @@ func TestDescribeMissingFillsOnlyPuzzlesWithoutDetails(t *testing.T) {
 		t.Fatalf("with no talker: %d, %v, %v", n, failed, err)
 	}
 
-	talker := &fakeTalker{replies: []string{`{"title":"letter perfect","theme":"","emoji":"🔤"}`}}
+	talker := &fakeTalker{replies: []string{`{"title":"letter perfect","theme":""}`}}
 	n, failed, err := DescribeMissing(ctx, db, talker)
 	if err != nil || failed != nil || n != 1 {
 		t.Fatalf("described %d, failed %v, err %v; want 1", n, failed, err)
 	}
 	for date, want := range map[string]Details{
-		"2026-10-30": {Title: "kept", Emoji: "📰"},
-		"2026-10-31": {Title: "letter perfect", Emoji: "🔤"},
+		"2026-10-30": {Title: "kept"},
+		"2026-10-31": {Title: "letter perfect"},
 	} {
 		p, err := Get(ctx, db, date)
 		if err != nil {
@@ -134,7 +134,7 @@ func TestDescribeMissingFillsOnlyPuzzlesWithoutDetails(t *testing.T) {
 	}
 
 	// A failing AI leaves the puzzle for next time and says why
-	if err := SaveDetails(ctx, db, "2026-10-31", Details{}); err != nil {
+	if _, err := db.ExecContext(ctx, `UPDATE crossword_puzzles SET described = 0 WHERE day = '2026-10-31'`); err != nil {
 		t.Fatal(err)
 	}
 	n, failed, err = DescribeMissing(ctx, db, &fakeTalker{err: errors.New("rate limited")})

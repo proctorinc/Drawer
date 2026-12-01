@@ -34,8 +34,8 @@ func Get(ctx context.Context, db *sql.DB, day string) (Puzzle, error) {
 	var p Puzzle
 	var grid, clues string
 	err := db.QueryRowContext(ctx,
-		`SELECT day, grid, clues, author, source_url, title, theme, emoji FROM crossword_puzzles WHERE day = ?`,
-		day).Scan(&p.Day, &grid, &clues, &p.Author, &p.SourceURL, &p.Title, &p.Theme, &p.Emoji)
+		`SELECT day, grid, clues, author, source_url, title, theme FROM crossword_puzzles WHERE day = ?`,
+		day).Scan(&p.Day, &grid, &clues, &p.Author, &p.SourceURL, &p.Title, &p.Theme)
 	if err != nil {
 		return p, err
 	}
@@ -99,7 +99,7 @@ func Archive(ctx context.Context, db *sql.DB, userID, upTo, from string) ([]Arch
 		return nil, err
 	}
 	rows, err := db.QueryContext(ctx, `
-		SELECT p.day, p.width, p.height, p.grid, p.title, p.theme, p.emoji, s.seconds, s.checks, s.assisted, s.solved_at
+		SELECT p.day, p.width, p.height, p.grid, p.title, p.theme, s.seconds, s.checks, s.assisted, s.solved_at
 		FROM crossword_puzzles p
 		LEFT JOIN crossword_solves s ON s.day = p.day AND s.user_id = ?
 		WHERE p.day <= ? AND (p.day >= ? OR s.seconds IS NOT NULL)
@@ -116,7 +116,7 @@ func Archive(ctx context.Context, db *sql.DB, userID, upTo, from string) ([]Arch
 		var checks sql.NullString
 		var assisted sql.NullBool
 		var solvedAt sql.NullTime
-		if err := rows.Scan(&d.Day, &d.Width, &d.Height, &grid, &d.Title, &d.Theme, &d.Emoji, &seconds, &checks, &assisted, &solvedAt); err != nil {
+		if err := rows.Scan(&d.Day, &d.Width, &d.Height, &grid, &d.Title, &d.Theme, &seconds, &checks, &assisted, &solvedAt); err != nil {
 			return nil, err
 		}
 		var rowsOfGrid []string

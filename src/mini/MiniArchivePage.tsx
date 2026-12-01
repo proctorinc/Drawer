@@ -210,7 +210,6 @@ export const DayRow: FC<{ day: MiniArchiveDay; isToday: boolean }> = ({
                 weekend ? 'text-xl' : 'text-lg',
               )}
             >
-              {day.emoji && <span aria-hidden>{day.emoji} </span>}
               {headline(day)}
             </span>
             {/* Your time under the headline, so the title keeps its room by the view button */}
@@ -224,16 +223,6 @@ export const DayRow: FC<{ day: MiniArchiveDay; isToday: boolean }> = ({
                   weekend && '[&_.text-pencil]:text-gold',
                 )}
               />
-            )}
-            {day.theme && (
-              <span
-                className={cn(
-                  'text-xs italic truncate',
-                  weekend ? 'text-paper/70' : 'text-pencil',
-                )}
-              >
-                {day.theme}
-              </span>
             )}
           </span>
           {toGrid && (

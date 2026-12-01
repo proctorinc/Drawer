@@ -21,7 +21,7 @@ func newSyncTestDB(t *testing.T) *sql.DB {
 	}
 	db.SetMaxOpenConns(1) // every connection to :memory: is its own database
 	t.Cleanup(func() { db.Close() })
-	for _, migration := range []string{"1795133000_mini_crosswords", "1795133020_mini_puzzle_details", "1795133030_mini_puzzle_checks", "1795133040_mini_play_days", "1795133050_mini_cell_times", "1795133060_mini_four_week_lag"} {
+	for _, migration := range []string{"1795133000_mini_crosswords", "1795133020_mini_puzzle_details", "1795133030_mini_puzzle_checks", "1795133040_mini_play_days", "1795133050_mini_cell_times", "1795133060_mini_four_week_lag", "1795133070_mini_no_emoji"} {
 		schema, err := os.ReadFile("../../migrations/" + migration + ".up.sql")
 		if err != nil {
 			t.Fatal(err)

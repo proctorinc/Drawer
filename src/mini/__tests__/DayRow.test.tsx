@@ -44,9 +44,6 @@ const day = (
   width: 5,
   height: 5,
   shape: ['#....', '.....', '.....', '.....', '....#'],
-  title: '',
-  theme: '',
-  emoji: '',
   solve: null,
   players,
   finished: [],
@@ -96,19 +93,16 @@ describe('DayRow', () => {
     expect(screen.getByText('ann & bo')).toBeTruthy();
   });
 
-  it("heads a day with its title, or the day it ran when there's none yet", () => {
-    render(
-      <DayRow
-        day={day([], { title: 'night shift', theme: 'nocturnal', emoji: '🌙' })}
-        isToday={false}
-      />,
-    );
-    expect(screen.getByText('night shift')).toBeTruthy();
-    expect(screen.getByText('nocturnal')).toBeTruthy();
-    cleanup();
-
-    // Oct 1 2026 is a Thursday
-    render(<DayRow day={day([])} isToday />);
+  it('heads a day with the day it ran, never an AI title or theme', () => {
+    // Oct 1 2026 is a Thursday. The API may send a title and theme: they're not shown
+    const titled = {
+      ...day([]),
+      title: 'night shift',
+      theme: 'nocturnal',
+    } as MiniArchiveDay;
+    render(<DayRow day={titled} isToday />);
+    expect(screen.queryByText('night shift')).toBeNull();
+    expect(screen.queryByText('nocturnal')).toBeNull();
     expect(screen.getByText("thursday's puzzle")).toBeTruthy();
     expect(screen.getByText('today')).toBeTruthy();
   });

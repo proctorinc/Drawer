@@ -45,8 +45,11 @@ func HandleCronTick(c *gin.Context) {
 		src := crossword.NewScraper(appCtx.Config.CrosswordSourceURL)
 		err = errors.Join(err,
 			crossword.RunWeekly(ctx, appCtx.DB, src, time.Now()),
-			crossword.RunFillSoon(ctx, appCtx.DB, src, time.Now()),
-			crossword.RunDescribe(ctx, appCtx.DB, duel.LoadTalker(ctx, appCtx.DB, appCtx.Config)))
+			crossword.RunFillSoon(ctx, appCtx.DB, src, time.Now()))
+		if appCtx.Config.CrosswordAITitles {
+			err = errors.Join(err,
+				crossword.RunDescribe(ctx, appCtx.DB, duel.LoadTalker(ctx, appCtx.DB, appCtx.Config)))
+		}
 	}
 	// Whether or not the sync's on: if it's off, that's itself worth telling the admins
 	err = errors.Join(err, crossword.RunHealth(ctx, appCtx.DB, time.Now(), appCtx.Config.CrosswordSync,

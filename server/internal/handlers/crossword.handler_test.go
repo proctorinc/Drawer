@@ -55,7 +55,7 @@ func TestCrosswordThroughTheAPI(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	details := crossword.Details{Title: "letter perfect", Theme: "the alphabet", Emoji: "🔤"}
+	details := crossword.Details{Title: "letter perfect", Theme: "the alphabet"}
 	if err := crossword.SaveDetails(context.Background(), repo, today, details); err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestCrosswordThroughTheAPI(t *testing.T) {
 	for _, c := range mini["clues"].([]any) {
 		order = append(order, c.(map[string]any)["text"].(string))
 	}
-	if mini["title"] != "letter perfect" || mini["theme"] != "the alphabet" || mini["emoji"] != "🔤" {
+	if mini["title"] != "letter perfect" || mini["theme"] != "the alphabet" || mini["emoji"] != nil {
 		t.Errorf("today's details: %v %v %v", mini["title"], mini["theme"], mini["emoji"])
 	}
 	if got := strings.Join(order, " "); got != "1a 3a 1d 2d" {
@@ -120,7 +120,7 @@ func TestCrosswordThroughTheAPI(t *testing.T) {
 	if shape, _ := first["shape"].([]any); len(shape) != 2 || shape[0] != ".." || shape[1] != ".." || first["title"] != "letter perfect" {
 		t.Errorf("today's archive shape and title: %v %v", first["shape"], first["title"])
 	}
-	if last["title"] != "" || last["emoji"] != "" {
+	if last["title"] != "" || last["emoji"] != nil {
 		t.Errorf("yesterday's has no details yet: %v %v", last["title"], last["emoji"])
 	}
 	if last["day"] != yesterday || last["solve"] == nil || last["special"] != crossword.IsSpecial(yesterday) {
