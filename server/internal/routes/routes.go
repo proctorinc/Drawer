@@ -12,9 +12,6 @@ import (
 	"drawer-service-backend/internal/notifications"
 	"fmt"
 	"log"
-	"net/http"
-	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -26,41 +23,7 @@ func InitRouter(cfg *config.Config, repo *sql.DB) *gin.Engine {
 	router.Use(middleware.ContextMiddleware(cfg, repo))
 
 	if cfg.Env == "production" {
-		// crossword.mattyp.app is Late Edition's own address (the same service as the
-		// doodle app): its front door opens on the mini, not on the drawing desk
-		router.Use(func(c *gin.Context) {
-			if c.Request.URL.Path == "/" && strings.HasPrefix(c.Request.Host, "crossword.") {
-				c.Redirect(http.StatusFound, "/mini")
-				c.Abort()
-				return
-			}
-			c.Next()
-		})
-		router.NoRoute(func(c *gin.Context) {
-			requestedPath := c.Request.URL.Path
-			staticFilePath := filepath.Join("./frontend", requestedPath)
-
-			if _, err := os.Stat(staticFilePath); err == nil {
-				setFrontendCacheHeaders(c, requestedPath)
-				c.File(staticFilePath)
-				return
-			}
-
-			// If the request path doesn't match any route and isn't a static file, return a 404
-			c.Status(http.StatusNotFound)
-		})
-		serveIndex := func(c *gin.Context) {
-			setFrontendCacheHeaders(c, "/index.html")
-			c.File("./frontend/index.html")
-		}
-		router.Group("/draw").GET("/*filepath", serveIndex)
-		router.Group("/auth").GET("/*filepath", serveIndex)
-		// Late Edition, the mini crossword, has its own page: its name, icon and manifest
-		// before any script runs, and in link previews
-		router.Group("/mini").GET("/*filepath", func(c *gin.Context) {
-			setFrontendCacheHeaders(c, "/mini.html")
-			c.File("./frontend/mini.html")
-		})
+		serveFrontend(router, "./frontend")
 	}
 
 	// API routes
