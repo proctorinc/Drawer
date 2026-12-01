@@ -24,7 +24,20 @@ func MiniJoinRequired(c *gin.Context) {
 		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "Join Late Edition to play", "notJoined": true})
 		return
 	}
+	c.Set(miniMembershipKey, membership)
 	c.Next()
+}
+
+// miniMembershipKey is where MiniJoinRequired leaves the membership it loaded, so handlers
+// behind it needn't ask the database again
+const miniMembershipKey = "miniMembership"
+
+// miniMembership is the player's membership: the one MiniJoinRequired loaded, or fresh.
+func miniMembership(c *gin.Context) (crossword.Membership, error) {
+	if m, ok := c.Get(miniMembershipKey); ok {
+		return m.(crossword.Membership), nil
+	}
+	return crossword.GetMembership(c.Request.Context(), requestContext.GetCtx(c).DB, middleware.GetUser(c).ID)
 }
 
 // HandleGetMiniMembership is whether the player has joined Late Edition.

@@ -161,31 +161,44 @@ func GetSolve(ctx context.Context, db *sql.DB, userID, day string) (*Solve, erro
 	return &s, nil
 }
 
-// SaveSolve records a finished puzzle and when its checks were used (see Solve.Checks).
-// The first finish is the one that counts, so a replay can't overwrite it.
+// SaveSolve records a finished puzzle and when its checks were used (see Solve.Checks),
+// and answers with the solve that stands. The first finish is the one that counts, so a
+// replay can't overwrite it: its answer is the earlier solve.
 //
 // cellTimes is when each square's answer went in (nil when the client didn't keep them).
-func SaveSolve(ctx context.Context, db *sql.DB, userID, day string, seconds int, checks []int, cellTimes []*int) error {
+func SaveSolve(ctx context.Context, db *sql.DB, userID, day string, seconds int, checks []int, cellTimes []*int) (*Solve, error) {
 	if checks == nil {
 		checks = []int{}
 	}
 	encoded, err := json.Marshal(checks)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var times sql.NullString
 	if cellTimes != nil {
 		raw, err := json.Marshal(cellTimes)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		times = sql.NullString{String: string(raw), Valid: true}
 	}
-	_, err = db.ExecContext(ctx, `
+	// One round trip: the insert hands back the new row; a replay finds none and falls
+	// back to reading the earlier one
+	var s Solve
+	var stored sql.NullString
+	err = db.QueryRowContext(ctx, `
 		INSERT INTO crossword_solves (user_id, day, seconds, checks, cell_times) VALUES (?, ?, ?, ?, ?)
-		ON CONFLICT (user_id, day) DO NOTHING`,
-		userID, day, seconds, string(encoded), times)
-	return err
+		ON CONFLICT (user_id, day) DO NOTHING
+		RETURNING seconds, checks, assisted, solved_at`,
+		userID, day, seconds, string(encoded), times).Scan(&s.Seconds, &stored, &s.Assisted, &s.SolvedAt)
+	if err == sql.ErrNoRows {
+		return GetSolve(ctx, db, userID, day)
+	}
+	if err != nil {
+		return nil, err
+	}
+	s.Checks = parseChecks(stored)
+	return &s, nil
 }
 
 // SourceUsed says whether a puzzle from this source page is already some day's mini.
@@ -197,21 +210,33 @@ func SourceUsed(ctx context.Context, db *sql.DB, sourceURL string) (bool, error)
 	return used, err
 }
 
-// Missing is which of the given days have no puzzle yet.
+// Missing is which of the given days have no puzzle yet, in the order given. It asks in one
+// query: the sync and health checks ask about weeks of days at a time.
 func Missing(ctx context.Context, db *sql.DB, dates []string) ([]string, error) {
+	if len(dates) == 0 {
+		return nil, nil
+	}
+	encoded, err := json.Marshal(dates)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := db.QueryContext(ctx, `
+		SELECT d.value FROM json_each(?) d
+		WHERE NOT EXISTS (SELECT 1 FROM crossword_puzzles p WHERE p.day = d.value)
+		ORDER BY d.key`, string(encoded))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
 	var missing []string
-	for _, date := range dates {
-		var exists bool
-		err := db.QueryRowContext(ctx,
-			`SELECT EXISTS (SELECT 1 FROM crossword_puzzles WHERE day = ?)`, date).Scan(&exists)
-		if err != nil {
+	for rows.Next() {
+		var date string
+		if err := rows.Scan(&date); err != nil {
 			return nil, err
 		}
-		if !exists {
-			missing = append(missing, date)
-		}
+		missing = append(missing, date)
 	}
-	return missing, nil
+	return missing, rows.Err()
 }
 
 // claimSync records a sync starting, unless one already ran within the interval. It

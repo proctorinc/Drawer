@@ -169,14 +169,16 @@ const LIVE_REFRESH_MS = 10_000;
 
 /**
  * Who's finished a puzzle and who hasn't. Live, it keeps asking while the tab is
- * showing (react-query skips the interval in a background tab)
+ * showing (react-query skips the interval in a background tab) and anyone's still to
+ * finish: once nobody's waiting, the board can't change, so it stops asking
  */
 export const useMiniTimes = (day: string, { live = false } = {}) =>
   useQuery({
     queryKey: miniKeys.times(day),
     queryFn: () => call<MiniTimes>('GET', `/crossword/${day}/times`),
     retry,
-    refetchInterval: live ? LIVE_REFRESH_MS : false,
+    refetchInterval: (query) =>
+      live && query.state.data?.waiting.length !== 0 ? LIVE_REFRESH_MS : false,
   });
 
 /** Your finishes, streak, best times and places; refreshed with everything else on a solve */
@@ -198,14 +200,25 @@ export const useMiniHeatmap = (day: string, { enabled = true } = {}) =>
 
 /**
  * Records a finish. Only the first one counts, so the answer may be an earlier solve.
- * Refreshes everything under 'mini', the puzzle's times included.
+ * Refreshes just what a finish changes: the puzzle (today's too), its times and
+ * heatmap, the archive and your stats. Membership, friends and other days stay put.
  */
 export const useSaveMiniSolve = (day: string) => {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (result: MiniSolveResult) =>
       call<{ solve: MiniSolve }>('POST', `/crossword/${day}/solve`, result),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: miniKeys.all }),
+    onSuccess: () =>
+      Promise.all(
+        [
+          miniKeys.today,
+          miniKeys.one(day),
+          miniKeys.times(day),
+          miniKeys.heatmap(day),
+          miniKeys.archive,
+          miniKeys.stats,
+        ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+      ),
   });
 };
 

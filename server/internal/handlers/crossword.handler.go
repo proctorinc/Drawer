@@ -72,7 +72,7 @@ func HandleGetMiniArchive(c *gin.Context) {
 	today := todaysDay()
 	// Days that were over before the player joined were never theirs to play
 	from := today
-	membership, err := crossword.GetMembership(ctx, appCtx.DB, user.ID)
+	membership, err := miniMembership(c)
 	if err == nil && membership.JoinedAt != nil {
 		from = crossword.DayFor(*membership.JoinedAt)
 	}
@@ -131,11 +131,7 @@ func HandleSaveMiniSolve(c *gin.Context) {
 		return
 	}
 
-	err = crossword.SaveSolve(ctx, appCtx.DB, user.ID, day, body.Seconds, body.Checks, body.CellTimes)
-	var solve *crossword.Solve
-	if err == nil {
-		solve, err = crossword.GetSolve(ctx, appCtx.DB, user.ID, day)
-	}
+	solve, err := crossword.SaveSolve(ctx, appCtx.DB, user.ID, day, body.Seconds, body.Checks, body.CellTimes)
 	if err != nil {
 		log.Printf("HandleSaveMiniSolve %s: %v", day, err)
 		c.AbortWithStatusJSON(http.StatusInternalServerError, Error("Couldn't save your solve"))

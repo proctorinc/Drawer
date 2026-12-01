@@ -25,7 +25,6 @@ CREATE TABLE verification_tokens (
     expires_at TIMESTAMP NOT NULL,
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
-CREATE INDEX idx_user_submissions_user_day ON user_submissions (user_id, day);
 CREATE INDEX idx_users_email ON users (email);
 CREATE INDEX idx_verification_tokens_user_id ON verification_tokens(user_id);
 CREATE INDEX idx_verification_tokens_email ON verification_tokens(email);
@@ -78,14 +77,10 @@ CREATE TABLE reward_unlocks (id TEXT PRIMARY KEY, name TEXT NOT NULL, descriptio
 CREATE TABLE user_achievements (achievement_id TEXT NOT NULL, user_id TEXT NOT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, celebrated_at TIMESTAMP, FOREIGN KEY (user_id) REFERENCES users (id), FOREIGN KEY (achievement_id) REFERENCES achievements (id), UNIQUE (user_id, achievement_id));
 CREATE TABLE user_achievement_checks (user_id TEXT NOT NULL UNIQUE, checked_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (user_id) REFERENCES users (id));
 CREATE TABLE user_stat_calculations (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, stat_type TEXT NOT NULL, stat_value INTEGER NOT NULL, last_updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (user_id) REFERENCES users (id));
-CREATE INDEX idx_user_achievements_user_id ON user_achievements (user_id);
 CREATE INDEX idx_user_achievements_achievement_id ON user_achievements (achievement_id);
-CREATE INDEX idx_user_achievements_user_id_achievement_id ON user_achievements (user_id, achievement_id);
 CREATE INDEX idx_reward_unlocks_achievement_id ON reward_unlocks (achievement_id);
 CREATE INDEX idx_user_stat_calculations_user_id ON user_stat_calculations (user_id);
 CREATE INDEX idx_user_stat_calculations_stat_type ON user_stat_calculations (stat_type);
-CREATE INDEX idx_user_stat_updates_user_id ON user_stat_calculations (user_id);
-CREATE INDEX idx_user_stat_updates_stat_type ON user_stat_calculations (stat_type);
 CREATE TABLE "daily_prompts" (day TEXT PRIMARY KEY, colors TEXT NOT NULL, prompt TEXT NOT NULL, created_by TEXT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, judge_id TEXT, pencils TEXT, judge_context TEXT NOT NULL DEFAULT '', notified_at TIMESTAMP, grinch_prompt TEXT, grinch_colors TEXT, grinch_pencils TEXT, FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE CASCADE);
 CREATE INDEX idx_daily_prompts_created_by ON daily_prompts (created_by);
 CREATE TABLE prompt_suggestions (id STRING PRIMARY KEY, prompt TEXT NOT NULL, user_id TEXT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE);
@@ -204,3 +199,7 @@ CREATE TABLE crossword_players (user_id TEXT PRIMARY KEY, joined_at TIMESTAMP DE
 CREATE TABLE "crossword_puzzles" (day TEXT PRIMARY KEY, width INTEGER NOT NULL, height INTEGER NOT NULL, grid TEXT NOT NULL, clues TEXT NOT NULL, author TEXT NOT NULL DEFAULT '', source_url TEXT NOT NULL DEFAULT '', created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, title TEXT NOT NULL DEFAULT '', theme TEXT NOT NULL DEFAULT '', described INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE "crossword_solves" (user_id TEXT NOT NULL, day TEXT NOT NULL, seconds INTEGER NOT NULL, assisted INTEGER NOT NULL DEFAULT 0, solved_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, checks TEXT NOT NULL DEFAULT '[]', cell_times TEXT, PRIMARY KEY (user_id, day), FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE, FOREIGN KEY (day) REFERENCES "crossword_puzzles" (day) ON DELETE CASCADE);
 CREATE TABLE crossword_alerts (day TEXT PRIMARY KEY, problems TEXT NOT NULL, sent_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);
+CREATE INDEX idx_crossword_solves_day ON crossword_solves (day);
+CREATE INDEX idx_crossword_puzzles_undescribed ON crossword_puzzles (day) WHERE described = 0;
+CREATE INDEX idx_crossword_puzzles_source_url ON crossword_puzzles (source_url);
+CREATE INDEX idx_user_submissions_day ON user_submissions (day);
