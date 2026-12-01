@@ -94,7 +94,7 @@ func TestMask(t *testing.T) {
 	event := models.Achievement{ID: "christmas-2026-doodle-claus", Name: "doodle claus", Description: "Doodle every day",
 		AchievementField: "EVENT_COUNTDOWN_TOTAL", AchievementValue: 29, Progress: 3, Category: "events",
 		EventSlug: &slug, Reward: reward}
-	shown := models.Achievement{ID: "streak-3", Name: "warming up", AchievementValue: 3, Category: "streaks"}
+	shown := models.Achievement{ID: "streak-3", Name: "warming up", AchievementValue: 3, Category: "drawing"}
 
 	for _, tt := range []struct {
 		name       string

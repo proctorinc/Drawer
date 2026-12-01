@@ -40,7 +40,7 @@ func TestAchievementCatalogKeepsSecrets(t *testing.T) {
 	if perfect["secret"] != true || perfect["description"] != "" || perfect["achievementValue"] != float64(0) {
 		t.Errorf("a hidden achievement should be a mystery: %v", perfect)
 	}
-	if streak := catalog["streak-14"]; streak["secret"] != false || streak["description"] == "" || streak["category"] != "streaks" {
+	if streak := catalog["streak-14"]; streak["secret"] != false || streak["description"] == "" || streak["category"] != "drawing" {
 		t.Errorf("an everyday achievement should say how to earn it: %v", streak)
 	}
 

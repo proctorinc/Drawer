@@ -352,10 +352,8 @@ export type Achievement = {
 
 export type AchievementCategory =
   | 'drawing'
-  | 'streaks'
   | 'friends'
   | 'judges'
-  | 'levels'
   | 'events';
 
 export type AchievementReward = {
