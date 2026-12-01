@@ -1,7 +1,12 @@
 import { useEffect, useLayoutEffect, useState } from 'react';
 import { Link, Outlet, useRouterState } from '@tanstack/react-router';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faQuestion, faStar } from '@fortawesome/free-solid-svg-icons';
+import {
+  faCalendarDay,
+  faClockRotateLeft,
+  faQuestion,
+  faStar,
+} from '@fortawesome/free-solid-svg-icons';
 import { format, parseISO } from 'date-fns';
 import { AboutModal, hasSeenAbout } from './About';
 import { useMini, useMiniMembership, useSendNotJoinedToJoin } from './api';
@@ -9,9 +14,12 @@ import { BRAND, MARK, SPECIAL_NAME } from './brand';
 import JoinScreen from './JoinScreen';
 import { MiniLoading, MiniMessage } from './MiniMessage';
 import SignInGate from './SignInGate';
+import { PlayingProvider, useIsPlaying } from './playing';
 import type { FC } from 'react';
+import type { IconDefinition } from '@fortawesome/fontawesome-svg-core';
 import useAuth from '@/auth/hooks/useAuth';
 import { useTabIcon } from '@/components/logo/BrandProvider';
+import { cn } from '@/utils';
 
 /** The wordmark's face, for when the app came in through index.html rather than mini.html */
 const FONTS_URL =
@@ -38,22 +46,83 @@ const useTabBrand = () => {
   }, []);
 };
 
-/** A section of the paper: a word, circled in sky while you're on it */
-const NavLink: FC<{ to: '/mini' | '/mini/archive'; label: string }> = ({
-  to,
-  label,
-}) => (
+const TABS = [
+  { to: '/mini', label: 'today', icon: faCalendarDay },
+  { to: '/mini/archive', label: 'archive', icon: faClockRotateLeft },
+] as const;
+
+/** A section of the paper in the bottom bar: just its icon, inked on the bar */
+const TabLink: FC<{
+  to: (typeof TABS)[number]['to'];
+  label: string;
+  icon: IconDefinition;
+  active: boolean;
+}> = ({ to, label, icon, active }) => (
   <Link
     to={to}
-    activeOptions={{ exact: true }}
-    // Solid white so the crossword behind doesn't grey them out; the page you're on in
-    // the cursor's yellow, like the square you're on in a grid
-    className="px-2.5 py-1 bg-white font-accent font-bold text-lg border-2 border-line rounded-full transition-colors hover:border-ink"
-    activeProps={{ className: '!bg-butter !border-ink' }}
+    aria-label={label}
+    title={label}
+    aria-current={active ? 'page' : undefined}
+    className="relative grid place-items-center w-12 h-9 mx-auto active:scale-90 transition-[scale] duration-300 ease-[var(--ease-spring)]"
   >
-    {label}
+    <FontAwesomeIcon
+      icon={icon}
+      className={cn(
+        'text-lg transition-colors duration-300',
+        active ? 'text-ink' : 'text-paper',
+      )}
+    />
   </Link>
 );
+
+/** Whether the bottom bar is up: see BottomNav */
+const useNavShowing = () => {
+  // Asking whether you've joined has to wait until you're signed in
+  const { isAuthenticated } = useAuth();
+  const joined =
+    useMiniMembership({ enabled: isAuthenticated }).data?.joined === true;
+  const playing = useIsPlaying();
+  return isAuthenticated && joined && !playing;
+};
+
+/**
+ * Today's and the archive in a small ink bar floating at the bottom, in thumb's reach,
+ * like the Daily Doodle's: a butter blob slides under the page you're on. Only once you've
+ * joined (before that there's nowhere to go), and never mid-solve: then there's nothing to
+ * tap away to and the grid gets the room.
+ */
+const BottomNav = () => {
+  const pathname = useRouterState({
+    select: (state) => state.location.pathname.replace(/\/$/, ''),
+  });
+  const activeTab = TABS.findIndex((tab) => tab.to === pathname);
+
+  return (
+    <div className="flex-none flex justify-center pt-1 pb-[max(14px,env(safe-area-inset-bottom))] animate-rise">
+      <nav
+        aria-label="sections"
+        // Wider than its buttons, which sit in the middle of equal halves
+        className="relative grid grid-cols-2 items-center w-48 p-1.5 bg-ink rounded-[22px_18px_24px_20px/20px_24px_18px_22px] shadow-pencil"
+      >
+        <span
+          aria-hidden="true"
+          className={cn(
+            'absolute top-1.5 left-[calc(25%-1.5rem+0.1875rem)] w-12 h-9 pointer-events-none bg-butter rounded-[45%_55%_40%_60%/55%_45%_60%_40%] transition-[translate,scale,opacity] duration-500 ease-[var(--ease-spring)]',
+            activeTab === -1 && 'scale-50 opacity-0',
+          )}
+          // Starts centered in the left half (the bar's padding shifts the halves'
+          // centers in by a little); each step is half the bar, less its padding
+          style={{
+            translate: `calc(${Math.max(activeTab, 0)} * (6rem - 0.375rem)) 0`,
+          }}
+        />
+        {TABS.map((tab, i) => (
+          <TabLink key={tab.to} {...tab} active={i === activeTab} />
+        ))}
+      </nav>
+    </div>
+  );
+};
 
 /**
  * The question mark: how Late Edition works, beyond playing a puzzle (that has its own
@@ -87,17 +156,11 @@ const AboutButton = () => {
   );
 };
 
-/** Today's and the archive, once you've joined: before that there's nowhere to go */
+/** The question mark, once you've joined: before that the join screen says it all */
 const Nav = () => {
   const joined = useMiniMembership().data?.joined === true;
   if (!joined) return null;
-  return (
-    <nav className="flex items-center">
-      <NavLink to="/mini" label="today" />
-      <NavLink to="/mini/archive" label="archive" />
-      <AboutButton />
-    </nav>
-  );
+  return <AboutButton />;
 };
 
 /** The day of the puzzle page you're on (/mini/2026-11-29), or null on any other page */
@@ -186,22 +249,41 @@ const Pages = () => {
  * Late Edition's own frame: its masthead, nav, sign-in and loading instead of the Daily
  * Doodle's, and none of the doodle app's navbar, snow or popups. The account is the app's.
  */
-const LateEditionShell = () => {
-  useTabBrand();
-  useFixedPage();
+const Frame = () => {
+  const navShowing = useNavShowing();
 
   return (
     // The height with the browser's toolbars showing, which doesn't change as they move
     <div className="crossword-paper flex justify-center h-svh overflow-hidden overscroll-none text-ink">
       <div className="flex flex-col w-full max-w-md h-full">
         <Masthead />
-        <main className="flex flex-col flex-1 min-h-0 items-center px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] animate-rise">
+        <main
+          className={cn(
+            'flex flex-col flex-1 min-h-0 items-center px-4 pt-3 animate-rise',
+            // The bar takes the bottom's safe area when it's there
+            navShowing
+              ? 'pb-3'
+              : 'pb-[max(0.75rem,env(safe-area-inset-bottom))]',
+          )}
+        >
           <SignInGate>
             <Pages />
           </SignInGate>
         </main>
+        {navShowing && <BottomNav />}
       </div>
     </div>
+  );
+};
+
+const LateEditionShell = () => {
+  useTabBrand();
+  useFixedPage();
+
+  return (
+    <PlayingProvider>
+      <Frame />
+    </PlayingProvider>
   );
 };
 

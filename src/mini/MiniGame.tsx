@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useBlocker } from '@tanstack/react-router';
 import { useSaveMiniSolve } from './api';
 import { MiniMessage } from './MiniMessage';
+import { useReportPlaying } from './playing';
 import type { FC } from 'react';
 import type { MiniPuzzle } from './types';
 import { useConfirm } from '@/components/Confirm';
@@ -36,6 +37,7 @@ export const MiniGame: FC<{ puzzle: MiniPuzzle }> = ({ puzzle }) => {
   const save = useSaveMiniSolve(puzzle.day);
   const [playing, setPlaying] = useState(false);
   useAskBeforeLeaving(playing);
+  useReportPlaying(playing);
 
   return (
     <div className="flex flex-col gap-3 w-full h-full min-h-0">

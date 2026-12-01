@@ -70,11 +70,13 @@ const retry = (failures: number, error: Error) =>
 
 // ---- Joining ----
 
-export const useMiniMembership = () =>
+/** Whether you've joined. Pass enabled: false until you're signed in, to wait to ask */
+export const useMiniMembership = ({ enabled = true } = {}) =>
   useQuery({
     queryKey: miniKeys.me,
     queryFn: () => call<MiniMembership>('GET', '/crossword/me'),
     retry,
+    enabled,
   });
 
 export const useJoinMini = () => {
