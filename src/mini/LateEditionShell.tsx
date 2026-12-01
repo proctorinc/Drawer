@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useLayoutEffect } from 'react';
 import { Link, Outlet } from '@tanstack/react-router';
 import type { FC } from 'react';
 import AuthRoute from '@/auth/AuthRoute';
@@ -39,11 +39,11 @@ const NavLink: FC<{ to: '/mini' | '/mini/archive'; label: string }> = ({
 );
 
 const Masthead = () => (
-  <header className="flex flex-col gap-2 px-6 pt-[max(1rem,env(safe-area-inset-top))]">
+  <header className="flex flex-col gap-1.5 px-4 pt-[max(0.75rem,env(safe-area-inset-top))]">
     <div className="flex items-center justify-between gap-3">
       <Link to="/mini" className="flex items-center gap-2">
-        <img src={MARK} alt="" className="size-9 -rotate-3" />
-        <span className="font-accent font-bold text-3xl leading-none lowercase">
+        <img src={MARK} alt="" className="size-8 -rotate-3" />
+        <span className="font-accent font-bold text-2xl leading-none lowercase">
           {BRAND}
         </span>
       </Link>
@@ -54,11 +54,26 @@ const Masthead = () => (
     </div>
     {/* A newspaper's double rule under the masthead */}
     <div className="border-y-2 border-ink h-1.5" />
-    <p className="text-sm text-pencil text-center">
-      the nyt mini, a month late
-    </p>
   </header>
 );
+
+/**
+ * Holds the page still at the screen's height, like the drawing desk: it can't scroll, so
+ * the browser's toolbars never slide away and resize it mid-puzzle. Pages that need more
+ * room scroll inside it.
+ */
+const useFixedPage = () => {
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    const { overflow, overscrollBehaviorY } = root.style;
+    root.style.overflow = 'hidden';
+    root.style.overscrollBehaviorY = 'none';
+    return () => {
+      root.style.overflow = overflow;
+      root.style.overscrollBehaviorY = overscrollBehaviorY;
+    };
+  }, []);
+};
 
 /**
  * Late Edition's own frame: its masthead and nav instead of the Daily Doodle's, and
@@ -66,13 +81,15 @@ const Masthead = () => (
  */
 const LateEditionShell = () => {
   useTabBrand();
+  useFixedPage();
 
   return (
     <AuthRoute>
-      <div className="paper flex justify-center min-h-dvh overflow-x-clip">
-        <div className="flex flex-col w-full max-w-md">
+      {/* The height with the browser's toolbars showing, which doesn't change as they move */}
+      <div className="paper flex justify-center h-svh overflow-hidden overscroll-none">
+        <div className="flex flex-col w-full max-w-md h-full">
           <Masthead />
-          <main className="flex flex-col flex-grow items-center gap-6 px-6 pt-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] animate-rise">
+          <main className="flex flex-col flex-1 min-h-0 items-center px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] animate-rise">
             <Outlet />
           </main>
         </div>

@@ -1,5 +1,5 @@
 import { isNotFound, useTodayMini } from './api';
-import { MiniGame, MiniHeader, MiniMessage } from './MiniGame';
+import { MiniGame, MiniMessage } from './MiniGame';
 
 /** Today's mini: the NYT Mini from 30 days ago */
 const MiniPage = () => {
@@ -7,7 +7,6 @@ const MiniPage = () => {
 
   return (
     <>
-      <MiniHeader title="today's mini" />
       {today.isPending ? (
         <MiniMessage>loading…</MiniMessage>
       ) : isNotFound(today.error) ? (

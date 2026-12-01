@@ -102,10 +102,6 @@ export function wordAt(
 export const currentWord = (layout: Layout, progress: Progress) =>
   wordAt(layout, progress.cursor, progress.direction);
 
-/** The word crossing the cursor the other way */
-export const crossingWord = (layout: Layout, progress: Progress) =>
-  wordAt(layout, progress.cursor, otherDirection(progress.direction));
-
 export const isLocked = (progress: Progress, cell: number) =>
   progress.marks[cell] === 'checked' || progress.marks[cell] === 'revealed';
 

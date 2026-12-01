@@ -8,7 +8,6 @@ import {
 } from 'react';
 import {
   buildLayout,
-  crossingWord,
   currentWord,
   isFull,
   isSolved,
@@ -155,7 +154,6 @@ export function useCrossword({ puzzle, onSolved }: MiniCrosswordProps) {
     layout,
     progress,
     word: currentWord(layout, progress),
-    crossing: crossingWord(layout, progress),
     clock,
     playing,
     solved,

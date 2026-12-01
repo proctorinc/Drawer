@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildLayout,
-  crossingWord,
   currentWord,
   formatTime,
   isFull,
@@ -52,7 +51,9 @@ describe('buildLayout', () => {
     ]);
     expect(layout.numbers[6]).toBe(4);
     expect(currentWord(layout, at(12))?.clue.number).toBe(5);
-    expect(crossingWord(layout, at(12))?.cells).toEqual([2, 7, 12, 17, 22]);
+    expect(currentWord(layout, at(12, 'down'))?.cells).toEqual([
+      2, 7, 12, 17, 22,
+    ]);
   });
 
   it('handles grids that are not 5x5', () => {

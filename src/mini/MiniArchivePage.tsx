@@ -3,7 +3,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faBolt } from '@fortawesome/free-solid-svg-icons';
 import { format, parseISO } from 'date-fns';
 import { formatDay, formatSolveTime, useMiniArchive } from './api';
-import { MiniHeader, MiniMessage } from './MiniGame';
+import { MiniMessage } from './MiniGame';
 import type { FC } from 'react';
 import type { MiniArchiveDay } from './types';
 import { cn } from '@/utils';
@@ -59,11 +59,8 @@ const MiniArchivePage = () => {
   const archive = useMiniArchive();
 
   return (
-    <>
-      <MiniHeader
-        title="the archive"
-        subtitle="every nyt mini we have, up to today's"
-      />
+    // The frame holds still, so the list scrolls inside it
+    <div className="flex flex-col gap-6 self-stretch -mx-4 px-4 pb-2 overflow-y-auto overscroll-contain">
       {archive.isPending ? (
         <MiniMessage>loading…</MiniMessage>
       ) : archive.isError ? (
@@ -86,7 +83,7 @@ const MiniArchivePage = () => {
           </section>
         ))
       )}
-    </>
+    </div>
   );
 };
 

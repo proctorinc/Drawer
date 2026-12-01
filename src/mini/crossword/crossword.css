@@ -1,5 +1,10 @@
 /* The mini crossword: letters sized to the squares, and the finish popping in. Flat ink, no glows. */
 
+/* The room the grid fits itself into, both ways (see MiniCrossword) */
+.crossword-fit {
+  container-type: size;
+}
+
 /* Squares are a share of the grid's width, so the type scales with them on any grid size */
 .crossword-grid {
   container-type: inline-size;

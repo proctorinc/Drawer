@@ -4,7 +4,6 @@ import { faBolt } from '@fortawesome/free-solid-svg-icons';
 import { formatTime } from './board';
 import { useCrossword } from './useCrossword';
 import ClueBar from './ClueBar';
-import ClueList from './ClueList';
 import Grid from './Grid';
 import Keyboard from './Keyboard';
 import Toolbar from './Toolbar';
@@ -53,7 +52,6 @@ const MiniCrossword: FC<MiniCrosswordProps> = (props) => {
     layout,
     progress,
     word,
-    crossing,
     clock,
     playing,
     solved,
@@ -67,8 +65,8 @@ const MiniCrossword: FC<MiniCrosswordProps> = (props) => {
   const covered = !solved && !playing;
 
   return (
-    // The app is a phone-width column at every screen size, so the board always stacks
-    <div className="flex flex-col gap-3 w-full">
+    // Sized to the space it's given: the grid takes whatever height the rest leaves
+    <div className="flex flex-col gap-2 w-full h-full min-h-0">
       <Toolbar
         seconds={seconds}
         playing={playing}
@@ -82,54 +80,47 @@ const MiniCrossword: FC<MiniCrosswordProps> = (props) => {
       {notQuite && (
         <p
           role="status"
-          className="w-full px-4 py-2 bg-blush border-2 border-ink rounded-sketch-alt text-center text-lg"
+          className="w-full px-4 py-1.5 bg-blush border-2 border-ink rounded-sketch-alt text-center"
         >
           not quite — something&apos;s wrong. keep trying!
         </p>
       )}
-      <div className="flex flex-col gap-4">
-        <div className="flex flex-col gap-3 w-full">
-          <div className="relative">
-            <div className={cn(covered && 'blur-sm')}>
-              <Grid
-                layout={layout}
-                progress={progress}
-                word={word}
-                active={playing}
-                onSelect={(cell) =>
-                  playing && dispatch({ type: 'select', cell })
-                }
-              />
-            </div>
-            {covered && <Cover clock={clock} onStart={start} />}
-          </div>
-          {!solved && (
-            <ClueBar
-              className={cn(covered && 'blur-sm')}
+      <div className="crossword-fit flex-1 min-h-0 grid place-items-center">
+        <div
+          className="relative"
+          // As big as fits both ways, keeping the squares square
+          style={{
+            width: `min(100cqw, 100cqh * ${layout.width} / ${layout.height})`,
+          }}
+        >
+          <div className={cn(covered && 'blur-sm')}>
+            <Grid
+              layout={layout}
+              progress={progress}
               word={word}
-              disabled={!playing}
-              onStep={(step) => dispatch({ type: 'jumpWord', step })}
-              onToggle={() => dispatch({ type: 'toggleDirection' })}
+              active={playing}
+              onSelect={(cell) => playing && dispatch({ type: 'select', cell })}
             />
-          )}
-          {!solved && (
-            <Keyboard
-              disabled={!playing}
-              onKey={dispatch}
-              className="hidden max-md:flex pointer-coarse:flex"
-            />
-          )}
+          </div>
+          {covered && <Cover clock={clock} onStart={start} />}
         </div>
-        <ClueList
-          className={cn(covered && 'blur-sm')}
-          layout={layout}
-          progress={progress}
-          word={word}
-          crossing={crossing}
-          disabled={!playing}
-          onPick={(index) => dispatch({ type: 'goToWord', word: index })}
-        />
       </div>
+      {!solved && (
+        <ClueBar
+          className={cn(covered && 'blur-sm')}
+          word={word}
+          disabled={!playing}
+          onStep={(step) => dispatch({ type: 'jumpWord', step })}
+          onToggle={() => dispatch({ type: 'toggleDirection' })}
+        />
+      )}
+      {!solved && (
+        <Keyboard
+          disabled={!playing}
+          onKey={dispatch}
+          className="hidden max-md:flex pointer-coarse:flex"
+        />
+      )}
     </div>
   );
 };

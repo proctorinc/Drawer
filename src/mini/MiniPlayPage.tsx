@@ -1,6 +1,6 @@
 import { useParams } from '@tanstack/react-router';
 import { formatDay, isNotFound, useMini } from './api';
-import { MiniGame, MiniHeader, MiniMessage } from './MiniGame';
+import { MiniGame, MiniMessage } from './MiniGame';
 
 /** One mini from the archive */
 const MiniPlayPage = () => {
@@ -9,7 +9,6 @@ const MiniPlayPage = () => {
 
   return (
     <>
-      <MiniHeader title="from the archive" />
       {mini.isPending ? (
         <MiniMessage>loading…</MiniMessage>
       ) : isNotFound(mini.error) ? (
