@@ -38,6 +38,10 @@ const loaders = {
     import('@/drawing/tips/DrawingTipsStage').then((m) => ({
       default: m.DrawingTipsStage,
     })),
+  stickerDemo: () =>
+    import('@/stickers/StickerDemoStage').then((m) => ({
+      default: m.StickerDemoStage,
+    })),
   reviewTips: () =>
     import('@/ai/ReviewTipsStage').then((m) => ({
       default: m.ReviewTipsStage,
@@ -57,6 +61,7 @@ export const stageRegistry: StageRegistry = {
   announcements: lazy(loaders.announcements),
   drawingTips: lazy(loaders.drawingTips),
   reviewTips: lazy(loaders.reviewTips),
+  stickerDemo: lazy(loaders.stickerDemo),
 };
 
 export const TickerComponent: ComponentType<TickerProps> = lazy(loaders.ticker);

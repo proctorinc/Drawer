@@ -8,6 +8,7 @@ import (
 	"drawer-service-backend/internal/db/models"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -69,7 +70,8 @@ func TestEventMigrationSeeds(t *testing.T) {
 	}
 	var stickers []models.Achievement
 	for _, achievement := range achievements {
-		if achievement.Category == "events" {
+		// The events tab also holds the Grinch's secrets, which aren't tied to the event
+		if strings.HasPrefix(achievement.ID, "christmas-2026-") {
 			stickers = append(stickers, achievement)
 		}
 	}

@@ -424,6 +424,13 @@ func initializeDevData(db *sql.DB, devUserEmail string) error {
 	if _, err = db.Exec(string(moreAchievements)); err != nil {
 		return fmt.Errorf("failed to seed achievements: %w", err)
 	}
+	regroup, err := os.ReadFile("./migrations/1795132980_regroup_achievement_tabs.up.sql")
+	if err != nil {
+		return fmt.Errorf("failed to read the achievement tab regroup: %w", err)
+	}
+	if _, err = db.Exec(string(regroup)); err != nil {
+		return fmt.Errorf("failed to regroup achievement tabs: %w", err)
+	}
 
 	// The decorations those achievements unlock, from the same seed production gets
 	flair, err := os.ReadFile("./migrations/1795131100_seed_achievement_decorations.up.sql")

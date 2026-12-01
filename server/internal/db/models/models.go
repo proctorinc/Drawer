@@ -287,7 +287,7 @@ type Achievement struct {
 	EventSlug        *string       `json:"eventSlug"` // Set for event stickers, which count only that event's doodles
 	// XP is what earning it is worth
 	XP int `json:"xp"`
-	// Category is the achievements page tab it's on: drawing, streaks, friends, judges, levels or events
+	// Category is the achievements page tab it's on: drawing, friends, judges or events
 	Category string `json:"category"`
 	// Hidden achievements keep how to earn them a secret until they're earned
 	Hidden bool `json:"hidden"`

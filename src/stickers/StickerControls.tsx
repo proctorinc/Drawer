@@ -16,7 +16,7 @@ const StickerIcon: FC<{ kind: string }> = ({ kind }) =>
 
 /** Beside the eraser: sticks the prompt's sticker on, or picks it back up */
 export const AddStickerButton: FC<{ compact?: boolean }> = ({ compact }) => {
-  const { sticker, placed, add, select } = useStickers();
+  const { sticker, placed, unused, add, select } = useStickers();
   if (!sticker) return null;
   const { label } = STICKERS[sticker.kind];
 
@@ -24,6 +24,7 @@ export const AddStickerButton: FC<{ compact?: boolean }> = ({ compact }) => {
     <ToolButton
       label={placed ? `Edit the ${label}` : `Add the ${label}`}
       compact={compact}
+      flash={unused}
       onClick={placed ? select : add}
     >
       <StickerIcon kind={sticker.kind} />

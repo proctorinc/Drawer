@@ -50,6 +50,7 @@ var eventMigrations = []string{
 	"1795132910_doodlemas_is_here.up.sql",
 	"1795132940_judge_score_floor.up.sql",
 	"1795132950_judges_score_the_prompt.up.sql",
+	"1795132980_regroup_achievement_tabs.up.sql",
 	"1795132991_grinch_picks_sides.up.sql",
 }
 

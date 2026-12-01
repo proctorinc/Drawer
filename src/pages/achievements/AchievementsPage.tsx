@@ -42,11 +42,13 @@ export const CATEGORIES: Array<{
   label: string;
   blurb: string;
 }> = [
-  { id: 'drawing', label: 'drawing', blurb: 'For filling the sketchbook.' },
-  { id: 'streaks', label: 'streaks', blurb: 'Doodle day after day.' },
+  {
+    id: 'drawing',
+    label: 'drawing',
+    blurb: 'Fill the sketchbook, keep the streak alive, climb the levels.',
+  },
   { id: 'friends', label: 'friends', blurb: 'Comments, reactions and pals.' },
   { id: 'judges', label: 'judges', blurb: 'What the judges make of you.' },
-  { id: 'levels', label: 'levels', blurb: 'Earn XP, climb the ranks.' },
   {
     id: 'events',
     label: 'events',
@@ -88,6 +90,34 @@ const byNotDoneFirst = (a: Achievement, b: Achievement) =>
   (a.achievedAt && b.achievedAt
     ? new Date(b.achievedAt).getTime() - new Date(a.achievedAt).getTime()
     : completion(b) - completion(a));
+
+/** What the events tab calls each event, by the slug its paths start with */
+const EVENT_NAMES: Record<string, string> = {
+  'christmas-2026': 'doodlemas',
+  thanksgiving: 'thanksgiving',
+};
+
+/**
+ * The event a path is part of. A secret sticker loses its event slug, but its
+ * path is still named "<event>:<what's counted>".
+ */
+const eventOf = (path: AchievementPath) =>
+  path.steps.find((a) => a.eventSlug)?.eventSlug ??
+  (path.id.includes(':') ? path.id.split(':')[0] : '');
+
+/** The events tab, split up by event, in the order each event's first path comes */
+const byEvent = (paths: Array<AchievementPath>) => {
+  const groups = new Map<string, Array<AchievementPath>>();
+  for (const path of paths) {
+    const slug = eventOf(path);
+    groups.set(slug, [...(groups.get(slug) ?? []), path]);
+  }
+  return [...groups].map(([slug, eventPaths]) => ({
+    slug,
+    name: EVENT_NAMES[slug] ?? (slug || 'other'),
+    paths: eventPaths,
+  }));
+};
 
 /** The step a path's carousel opens on: the current one, or its last once all are done */
 const focus = (path: AchievementPath) =>
@@ -316,6 +346,37 @@ const AchievementRow: FC<CardProps> = (props) => {
   return <LockedCard {...props} />;
 };
 
+const PathList: FC<{ paths: Array<AchievementPath>; linked: string }> = ({
+  paths,
+  linked,
+}) => (
+  <ul className="flex flex-col gap-3 w-full stagger">
+    {paths.map((path) =>
+      path.steps.length > 1 ? (
+        <PathCarousel
+          key={path.id}
+          path={path}
+          linkedId={path.steps.find((a) => achievementAnchor(a) === linked)?.id}
+          renderStep={(achievement) => (
+            <AchievementRow
+              key={achievement.id}
+              achievement={achievement}
+              highlighted={achievementAnchor(achievement) === linked}
+              className={pathStepClassName}
+            />
+          )}
+        />
+      ) : (
+        <AchievementRow
+          key={path.id}
+          achievement={path.steps[0]}
+          highlighted={achievementAnchor(path.steps[0]) === linked}
+        />
+      ),
+    )}
+  </ul>
+);
+
 const AchievementsPage = () => {
   const catalog = useGetAchievementCatalog();
   const { tab } = useSearch({ from: '/_app/draw/achievements' });
@@ -462,40 +523,38 @@ const AchievementsPage = () => {
         className="flex flex-col gap-3 w-full -mt-2"
       >
         <p className="text-pencil">{current.blurb}</p>
-        {shown.length > 0 ? (
-          <ul key={selected} className="flex flex-col gap-3 w-full stagger">
-            {shown.map((path) =>
-              path.steps.length > 1 ? (
-                <PathCarousel
-                  key={path.id}
-                  path={path}
-                  linkedId={
-                    path.steps.find((a) => achievementAnchor(a) === linked)?.id
-                  }
-                  renderStep={(achievement) => (
-                    <AchievementRow
-                      key={achievement.id}
-                      achievement={achievement}
-                      highlighted={achievementAnchor(achievement) === linked}
-                      className={pathStepClassName}
-                    />
-                  )}
-                />
-              ) : (
-                <AchievementRow
-                  key={path.id}
-                  achievement={path.steps[0]}
-                  highlighted={achievementAnchor(path.steps[0]) === linked}
-                />
-              ),
-            )}
-          </ul>
-        ) : (
+        {shown.length === 0 ? (
           <p className="w-full p-4 text-center text-pencil border-2 border-dashed border-pencil rounded-sketch">
             {selected === NEXT_UP.id
               ? 'You’ve completed every achievement there is. Wow.'
               : 'Nothing here yet. Check back soon.'}
           </p>
+        ) : selected === 'events' ? (
+          byEvent(shown).map((event) => {
+            const steps = event.paths.flatMap((path) => path.steps);
+            return (
+              <section
+                key={event.slug}
+                aria-labelledby={`event-${event.slug}`}
+                className="flex flex-col gap-3 w-full mt-2"
+              >
+                <div className="flex items-baseline justify-between gap-2">
+                  <h2
+                    id={`event-${event.slug}`}
+                    className="font-accent font-bold text-2xl leading-none"
+                  >
+                    {event.name}
+                  </h2>
+                  <span className="text-sm text-pencil">
+                    {steps.filter((a) => a.achievedAt).length}/{steps.length}
+                  </span>
+                </div>
+                <PathList paths={event.paths} linked={linked} />
+              </section>
+            );
+          })
+        ) : (
+          <PathList key={selected} paths={shown} linked={linked} />
         )}
       </section>
     </Layout>

@@ -17,6 +17,7 @@ import type { Quest } from '@/api/trophies';
 import type { Announcement } from '@/announcements/api';
 import type { JudgeIntro } from '@/ai/JudgeIntro';
 import type { Pencil } from '@/drawing/pencils';
+import type { PromptSticker } from '@/stickers/stickers';
 
 /** A level snapshot, the same shape /trophies returns */
 export type LevelSnapshot = {
@@ -57,6 +58,8 @@ export type StagePayloads = {
     /** An admin trying one out: nothing is recorded and buttons just close it */
     preview?: boolean;
   };
+  /** Centered card: how to stick on the day's sticker, played on a loop */
+  stickerDemo: { sticker: PromptSticker; day: string };
   /** Full screen: how to get the most out of today's pencils */
   drawingTips: { pencils: Array<Pencil>; paper: string };
   /**
