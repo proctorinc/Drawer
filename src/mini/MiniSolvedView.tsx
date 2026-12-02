@@ -7,6 +7,7 @@ import { CheckTimeline, ChecksUsed } from './checks';
 import { HeatGrid } from './Heatmap';
 import { MiniMessage } from './MiniMessage';
 import { SectionHead } from './paper';
+import { SCROLL_END } from './ui';
 import type { FC } from 'react';
 import type { Direction, MiniClue, MiniPuzzle } from './types';
 import { cn } from '@/utils';
@@ -43,7 +44,10 @@ const YourFinish: FC<{ puzzle: MiniPuzzle }> = ({ puzzle }) => {
         <Link
           {...(isToday
             ? ({ to: '/mini' } as const)
-            : ({ to: '/mini/$day/standings', params: { day: puzzle.day } } as const))}
+            : ({
+                to: '/mini/$day/standings',
+                params: { day: puzzle.day },
+              } as const))}
           className="press ml-auto flex items-center gap-1.5 px-3 py-1 bg-white border-2 border-ink rounded-sketch-alt shadow-pencil-sm font-accent font-bold text-lg leading-none"
         >
           <FontAwesomeIcon icon={faTrophy} className="text-sm" />
@@ -136,7 +140,12 @@ const MiniSolvedView: FC<{ puzzle: MiniPuzzle }> = ({ puzzle }) => {
 
   return (
     // The frame holds still, so this scrolls inside it
-    <div className="flex flex-col gap-4 self-stretch -mx-4 px-4 pb-4 overflow-y-auto overscroll-contain">
+    <div
+      className={cn(
+        'flex flex-col gap-4 self-stretch -mx-4 px-4 overflow-y-auto overscroll-contain',
+        SCROLL_END,
+      )}
+    >
       <YourFinish puzzle={puzzle} />
       <section className="flex flex-col gap-2">
         <SectionHead

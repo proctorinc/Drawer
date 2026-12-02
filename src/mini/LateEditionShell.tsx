@@ -112,11 +112,12 @@ const BottomNav = () => {
   const hasCatchUp = useHasCatchUp();
 
   return (
-    <div className="flex-none flex justify-center pt-1 pb-[max(14px,env(safe-area-inset-bottom))] animate-rise">
+    // Floats over the page, which scrolls on under it and shows around its edges
+    <div className="absolute inset-x-0 bottom-0 flex justify-center pb-[max(14px,env(safe-area-inset-bottom))] pointer-events-none animate-rise">
       <nav
         aria-label="sections"
         // Wider than its buttons, which sit in the middle of equal halves
-        className="relative grid grid-cols-2 items-center w-48 p-1.5 bg-ink rounded-[22px_18px_24px_20px/20px_24px_18px_22px] shadow-pencil"
+        className="pointer-events-auto relative grid grid-cols-2 items-center w-48 p-1.5 bg-ink rounded-[22px_18px_24px_20px/20px_24px_18px_22px] shadow-pencil"
       >
         <span
           aria-hidden="true"
@@ -274,14 +275,15 @@ const Frame = () => {
   return (
     // The height with the browser's toolbars showing, which doesn't change as they move
     <div className="crossword-paper flex justify-center h-svh overflow-hidden overscroll-none text-ink">
-      <div className="flex flex-col w-full max-w-md h-full">
+      <div className="relative flex flex-col w-full max-w-md h-full">
         <Masthead />
         <main
           className={cn(
             'flex flex-col flex-1 min-h-0 items-center px-4 pt-3 animate-rise',
-            // The bar takes the bottom's safe area when it's there
+            // With the bar up, pages run to the screen's bottom under it and pad their
+            // scroll's end by --nav-room (the bar's height and its gap) to clear it
             navShowing
-              ? 'pb-3'
+              ? 'pb-0 [--nav-room:calc(3.75rem+max(14px,env(safe-area-inset-bottom)))]'
               : 'pb-[max(0.75rem,env(safe-area-inset-bottom))]',
           )}
         >

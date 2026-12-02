@@ -80,7 +80,7 @@ const PuzzleCard: FC<{ puzzle: MiniPuzzle }> = ({ puzzle }) => {
               to="/mini/$day"
               params={{ day: puzzle.day }}
               aria-label={solve ? undefined : 'play'}
-              className="decoration-2 underline-offset-4 group-hover:underline after:absolute after:inset-0 after:z-0"
+              className="decoration-2 underline-offset-4 group-hover:underline after:absolute after:inset-0 after:z-10"
             >
               {/* The date's up top, so it's just today's mini */}
               today&apos;s mini
@@ -100,7 +100,7 @@ const PuzzleCard: FC<{ puzzle: MiniPuzzle }> = ({ puzzle }) => {
                 to="/mini/$day"
                 params={{ day: puzzle.day }}
                 aria-label="view your grid"
-                className="relative z-10"
+                className="relative z-20"
               >
                 <PlaySquare
                   size="sm"
@@ -110,8 +110,17 @@ const PuzzleCard: FC<{ puzzle: MiniPuzzle }> = ({ puzzle }) => {
               </Link>
             </span>
           ) : (
-            // The card's link already plays it: this is what it looks like
-            <PlaySquare tone={weekend ? 'gold' : 'ink'} />
+            // The card's link already plays it, but the square sits over that link so it
+            // can sink when pressed: it plays too (kept out of the tab order, as a twin)
+            <Link
+              to="/mini/$day"
+              params={{ day: puzzle.day }}
+              tabIndex={-1}
+              aria-hidden
+              className="relative z-20"
+            >
+              <PlaySquare tone={weekend ? 'gold' : 'ink'} />
+            </Link>
           )}
         </div>
       </div>

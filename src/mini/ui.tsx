@@ -9,6 +9,12 @@ import type { CSSProperties, FC, ReactNode } from 'react';
 import { cn } from '@/utils';
 
 /**
+ * The bottom of a page that scrolls inside the frame: room to scroll its end out from
+ * under the floating bottom bar (the frame sets --nav-room while the bar is up)
+ */
+export const SCROLL_END = 'pb-[calc(1rem+var(--nav-room,0px))]';
+
+/**
  * The play button: a butter square, drawn by hand, with the play mark in it and a clue
  * number in its corner. Just the look; wrap it in the Link or button that plays.
  */

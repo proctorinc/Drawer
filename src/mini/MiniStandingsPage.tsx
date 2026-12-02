@@ -10,7 +10,7 @@ import { CheckTimeline, ChecksUsed } from './checks';
 import { PuzzleLeaderboard } from './Leaderboard';
 import { MiniLoading, MiniMessage } from './MiniMessage';
 import { PuzzleLine } from './MiniPlayPage';
-import { GridGlyph, PlaySquare, Stamp, shapeOf } from './ui';
+import { GridGlyph, PlaySquare, SCROLL_END, Stamp, shapeOf } from './ui';
 import type { FC } from 'react';
 import type { MiniPuzzle } from './types';
 import { cn } from '@/utils';
@@ -81,7 +81,12 @@ const MiniStandingsPage = () => {
 
   return (
     // The frame holds still, so the standings scroll inside it
-    <div className="flex flex-col gap-4 self-stretch -mx-4 px-4 pb-4 overflow-y-auto overscroll-contain">
+    <div
+      className={cn(
+        'flex flex-col gap-4 self-stretch -mx-4 px-4 overflow-y-auto overscroll-contain',
+        SCROLL_END,
+      )}
+    >
       {mini.isPending ? (
         <MiniLoading />
       ) : isNotFound(mini.error) ? (

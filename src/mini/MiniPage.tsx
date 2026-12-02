@@ -7,7 +7,8 @@ import { PuzzleLeaderboard } from './Leaderboard';
 import { MiniLoading, MiniMessage } from './MiniMessage';
 import PuzzleCard from './PuzzleCard';
 import MiniStats from './MiniStats';
-import { GridGlyph } from './ui';
+import { GridGlyph, SCROLL_END } from './ui';
+import { cn } from '@/utils';
 
 /** Before the sync has today's: an empty grid, and the way to an old one */
 const NotReady = () => (
@@ -34,7 +35,12 @@ const MiniPage = () => {
 
   return (
     // The frame holds still, so the hub scrolls inside it
-    <div className="flex flex-col gap-5 self-stretch -mx-4 px-4 pb-4 overflow-y-auto overscroll-contain">
+    <div
+      className={cn(
+        'flex flex-col gap-5 self-stretch -mx-4 px-4 overflow-y-auto overscroll-contain',
+        SCROLL_END,
+      )}
+    >
       {today.isPending ? (
         <MiniLoading />
       ) : isNotFound(today.error) ? (

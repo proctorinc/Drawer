@@ -19,7 +19,7 @@ import { SolveTime, TimesList } from './Leaderboard';
 import { ChecksUsed } from './checks';
 import { firstFew, ranks } from './players';
 import ProfilePic from './ProfilePic';
-import { GridGlyph, PlaySquare } from './ui';
+import { GridGlyph, PlaySquare, SCROLL_END } from './ui';
 import type { FC } from 'react';
 import type { MiniArchiveDay, MiniTime } from './types';
 import type { User } from '@/api/Api';
@@ -346,7 +346,10 @@ const MiniArchivePage = () => {
       {/* The frame holds still, so the list scrolls inside it */}
       <div
         ref={listRef}
-        className="flex flex-col gap-6 min-h-0 px-4 pb-2 overflow-y-auto overscroll-contain"
+        className={cn(
+          'flex flex-col gap-6 min-h-0 px-4 overflow-y-auto overscroll-contain',
+          SCROLL_END,
+        )}
       >
         {archive.isPending ? (
           <MiniLoading />
@@ -373,7 +376,7 @@ const MiniArchivePage = () => {
       </div>
       {/* One you can still play is further down: a bouncing arrow takes you there */}
       {below && (
-        <div className="absolute inset-x-0 bottom-3 flex justify-center pointer-events-none">
+        <div className="absolute inset-x-0 bottom-[calc(0.75rem+var(--nav-room,0px))] flex justify-center pointer-events-none">
           <button
             type="button"
             aria-label="scroll to a mini you can still play"

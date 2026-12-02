@@ -40,7 +40,8 @@ export const MiniGame: FC<{ puzzle: MiniPuzzle }> = ({ puzzle }) => {
   useReportPlaying(playing);
 
   return (
-    <div className="flex flex-col gap-3 w-full h-full min-h-0">
+    // The keyboard doesn't scroll, so it stays clear of the bottom bar while that's up
+    <div className="flex flex-col gap-3 w-full h-full min-h-0 pb-[var(--nav-room,0px)]">
       <div className="flex flex-col flex-1 min-h-0">
         {/* The board sets itself up once, so a different puzzle needs a fresh one */}
         <MiniCrossword
