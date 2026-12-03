@@ -8,6 +8,8 @@ import (
 	"drawer-service-backend/internal/utils"
 	"log"
 	"net/http"
+	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 )
@@ -119,11 +121,11 @@ func HandleImpersonateUser(c *gin.Context) {
 // CreatePromptRequest represents the request body for creating/updating a prompt
 type CreatePromptRequest struct {
 	Day    string   `json:"day" binding:"required"`
-	Prompt string   `json:"prompt" binding:"required"`
-	Colors []string `json:"colors" binding:"required"`
+	Prompt string   `json:"prompt"`
+	Colors []string `json:"colors"`
 	// Leave out for the usual three pencils
 	Pencils []models.Pencil `json:"pencils"`
-	// Left out for a prompt with no author; "" would break the users foreign key
+	// Who the prompt is credited to; left out or "" for nobody
 	CreatedBy *string `json:"createdBy"`
 	// The AI judge for the day: nil leaves it as it is, "" hands it back to the event's or
 	// default judge
@@ -144,22 +146,14 @@ func HandleCreatePrompt(c *gin.Context) {
 		return
 	}
 
-	// Validate colors array
-	if len(req.Colors) == 0 {
-		c.AbortWithStatusJSON(http.StatusBadRequest, gin.H{"error": "At least one color is required"})
+	if _, err := time.Parse(utils.DateFormat, req.Day); err != nil {
+		c.AbortWithStatusJSON(http.StatusBadRequest, gin.H{"error": "The day must be YYYY-MM-DD"})
 		return
 	}
-
-	// Validate color format (basic hex validation)
-	for _, color := range req.Colors {
-		if len(color) != 7 || color[0] != '#' {
-			c.AbortWithStatusJSON(http.StatusBadRequest, gin.H{"error": "Invalid color format. Colors must be hex format (e.g., #FF0000)"})
-			return
-		}
-	}
-	if msg := validatePencils(req.Pencils); msg != "" {
-		c.AbortWithStatusJSON(http.StatusBadRequest, gin.H{"error": msg})
-		return
+	req.Prompt = strings.TrimSpace(req.Prompt)
+	// "" would break the users foreign key
+	if req.CreatedBy != nil && *req.CreatedBy == "" {
+		req.CreatedBy = nil
 	}
 
 	// Hands the day to the requested AI judge, if one was sent. Reports false after aborting.

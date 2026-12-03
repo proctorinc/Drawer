@@ -323,9 +323,11 @@ export interface AcceptSuggestion {
   judgeId?: string | null;
   /** Notes for the AI judge on how to read the prompt, or "" */
   aiContext?: string;
+  /** Who it's credited to: "" for nobody; leave it out for whoever suggested it */
+  createdBy?: string;
 }
 
-/** Schedules a suggestion on a day with no prompt, credited to its suggester */
+/** Schedules a suggestion on a day, replacing any prompt there, credited as picked */
 export function useAcceptSuggestion() {
   const onSuccess = useRefreshAfter();
   return useMutation({

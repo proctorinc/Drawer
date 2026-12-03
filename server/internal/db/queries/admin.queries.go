@@ -7,7 +7,6 @@ import (
 	"drawer-service-backend/internal/db/models"
 	"drawer-service-backend/internal/utils"
 	"encoding/json"
-	"errors"
 	"strings"
 	"time"
 )
@@ -423,13 +422,11 @@ func GetEventByID(repo *sql.DB, ctx context.Context, id string) (models.Event, e
 	return getEvent(repo, ctx, `WHERE id = ?`, id)
 }
 
-// ErrDayTaken means the day already has a prompt
-var ErrDayTaken = errors.New("that day already has a prompt")
-
-// AcceptPromptSuggestion schedules a suggestion as day's prompt, credited to whoever
-// suggested it, and takes it off the list. It never replaces a prompt: if day already
-// has one it returns ErrDayTaken, and if the suggestion is gone, sql.ErrNoRows.
-func AcceptPromptSuggestion(repo *sql.DB, ctx context.Context, suggestionID, day, prompt string, colors []string, pencils []models.Pencil) error {
+// AcceptPromptSuggestion schedules a suggestion as day's prompt and takes it off the list.
+// It's credited to creditTo, or to whoever suggested it when creditTo is nil ("" credits
+// nobody). A prompt already on day is replaced, and its
+// judge and notes for the AI judge go with it. If the suggestion is gone, sql.ErrNoRows.
+func AcceptPromptSuggestion(repo *sql.DB, ctx context.Context, suggestionID, day, prompt string, colors []string, pencils []models.Pencil, creditTo *string) error {
 	colorsJSON, err := json.Marshal(colors)
 	if err != nil {
 		return err
@@ -444,17 +441,16 @@ func AcceptPromptSuggestion(repo *sql.DB, ctx context.Context, suggestionID, day
 	if err := tx.QueryRowContext(ctx, `SELECT user_id FROM prompt_suggestions WHERE id = ?`, suggestionID).Scan(&suggester); err != nil {
 		return err
 	}
-
-	result, err := tx.ExecContext(ctx, `
-		INSERT INTO daily_prompts (day, colors, pencils, prompt, created_by) VALUES (?, ?, ?, ?, ?)
-		ON CONFLICT (day) DO NOTHING`, day, string(colorsJSON), pencilsValue(pencils), prompt, suggester)
-	if err != nil {
-		return err
+	if creditTo != nil {
+		suggester = sql.NullString{String: *creditTo, Valid: *creditTo != ""}
 	}
-	if added, err := result.RowsAffected(); err != nil {
+
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO daily_prompts (day, colors, pencils, prompt, created_by) VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT (day) DO UPDATE SET colors = excluded.colors, pencils = excluded.pencils,
+			prompt = excluded.prompt, created_by = excluded.created_by, judge_id = NULL, judge_context = ''`,
+		day, string(colorsJSON), pencilsValue(pencils), prompt, suggester); err != nil {
 		return err
-	} else if added == 0 {
-		return ErrDayTaken
 	}
 
 	if _, err := tx.ExecContext(ctx, `DELETE FROM prompt_suggestions WHERE id = ?`, suggestionID); err != nil {

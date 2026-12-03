@@ -7,10 +7,8 @@ import (
 	"drawer-service-backend/internal/db/queries"
 	"drawer-service-backend/internal/utils"
 	"errors"
-	"fmt"
 	"log"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 
@@ -221,45 +219,22 @@ func HandleAdminActivityLog(c *gin.Context) {
 	respondList(c, "entries", response, nil)
 }
 
-var hexColor = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
-
-// Room on the toolbar, and pencils from a hairline to a marker
-const (
-	maxPencils    = 6
-	minPencilSize = 2
-	maxPencilSize = 60
-)
-
-// validatePencils reports what's wrong with a prompt's pencils, or "" if they're fine
-// (none at all means the usual three)
-func validatePencils(pencils []models.Pencil) string {
-	if len(pencils) > maxPencils {
-		return fmt.Sprintf("At most %d pencils", maxPencils)
-	}
-	for _, p := range pencils {
-		if !hexColor.MatchString(p.Color) {
-			return "Pencil colors must be hex, like #ff0000"
-		}
-		if p.Size < minPencilSize || p.Size > maxPencilSize {
-			return fmt.Sprintf("Pencil sizes must be %d to %d", minPencilSize, maxPencilSize)
-		}
-	}
-	return ""
-}
-
 type AcceptSuggestionRequest struct {
 	Day    string   `json:"day" binding:"required"`
-	Prompt string   `json:"prompt" binding:"required"`
-	Colors []string `json:"colors" binding:"required,min=1"`
+	Prompt string   `json:"prompt"`
+	Colors []string `json:"colors"`
 	// Leave out for the usual three pencils
 	Pencils []models.Pencil `json:"pencils"`
 	// The AI judge for the day, or "" for the event's or default judge
 	JudgeID string `json:"judgeId"`
 	// Notes for the AI judge on how to read the prompt, or ""
 	AIContext string `json:"aiContext"`
+	// Who the prompt is credited to: left out for whoever suggested it, "" for nobody
+	CreatedBy *string `json:"createdBy"`
 }
 
-// HandleAcceptPromptSuggestion schedules a suggestion, as tweaked by the admin, on a free day
+// HandleAcceptPromptSuggestion schedules a suggestion, as tweaked by the admin, replacing
+// any prompt already on that day
 func HandleAcceptPromptSuggestion(c *gin.Context) {
 	appCtx := context.GetCtx(c)
 	id := c.Param("id")
@@ -270,27 +245,15 @@ func HandleAcceptPromptSuggestion(c *gin.Context) {
 		return
 	}
 	req.Prompt = strings.TrimSpace(req.Prompt)
-	if _, err := time.Parse(utils.DateFormat, req.Day); err != nil || req.Prompt == "" {
-		c.AbortWithStatusJSON(http.StatusBadRequest, Error("A YYYY-MM-DD day and a prompt are required"))
-		return
-	}
-	for _, color := range req.Colors {
-		if !hexColor.MatchString(color) {
-			c.AbortWithStatusJSON(http.StatusBadRequest, Error("Colors must be hex, like #ff0000"))
-			return
-		}
-	}
-	if msg := validatePencils(req.Pencils); msg != "" {
-		c.AbortWithStatusJSON(http.StatusBadRequest, Error(msg))
+	if _, err := time.Parse(utils.DateFormat, req.Day); err != nil {
+		c.AbortWithStatusJSON(http.StatusBadRequest, Error("The day must be YYYY-MM-DD"))
 		return
 	}
 
-	err := queries.AcceptPromptSuggestion(appCtx.DB, c.Request.Context(), id, req.Day, req.Prompt, req.Colors, req.Pencils)
+	err := queries.AcceptPromptSuggestion(appCtx.DB, c.Request.Context(), id, req.Day, req.Prompt, req.Colors, req.Pencils, req.CreatedBy)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		c.AbortWithStatusJSON(http.StatusNotFound, Error("Suggestion not found"))
-	case errors.Is(err, queries.ErrDayTaken):
-		c.AbortWithStatusJSON(http.StatusConflict, Error(req.Day+" already has a prompt"))
 	case err != nil:
 		log.Printf("Admin: error accepting suggestion %s: %v", id, err)
 		c.AbortWithStatusJSON(http.StatusInternalServerError, Error("Failed to accept suggestion"))

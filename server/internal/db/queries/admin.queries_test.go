@@ -112,15 +112,24 @@ func TestAcceptPromptSuggestion(t *testing.T) {
 	dbtest.Exec(t, repo, `
 		INSERT INTO users (id, username, email) VALUES ('ann', 'ann', 'a@x.com');
 		INSERT INTO prompt_suggestions (id, user_id, prompt) VALUES ('s1', 'ann', 'a goose'), ('s2', 'ann', 'a duck');
-		INSERT INTO daily_prompts (day, colors, prompt) VALUES ('2030-01-02', '[]', 'taken');`)
+		INSERT INTO daily_prompts (day, colors, prompt, judge_context) VALUES ('2030-01-02', '[]', 'taken', 'about the old one');`)
 	colors := []string{"#000000"}
 
-	// A taken day is never replaced, and the suggestion stays on the list
-	if err := AcceptPromptSuggestion(repo, ctx, "s2", "2030-01-02", "a duck", colors, nil); !errors.Is(err, ErrDayTaken) {
-		t.Errorf("accepting onto a taken day = %v, want ErrDayTaken", err)
+	// A taken day's prompt is replaced, notes and all
+	if err := AcceptPromptSuggestion(repo, ctx, "s2", "2030-01-02", "a duck", colors, nil, nil); err != nil {
+		t.Fatalf("accepting onto a taken day: %v", err)
+	}
+	replaced, err := GetDailyPrompt(repo, ctx, "2030-01-02")
+	if err != nil || replaced.Prompt != "a duck" || replaced.CreatedBy == nil || replaced.CreatedBy.ID != "ann" {
+		t.Errorf("replaced prompt = %+v, %v", replaced, err)
+	}
+	var notes string
+	repo.QueryRow(`SELECT judge_context FROM daily_prompts WHERE day = '2030-01-02'`).Scan(&notes)
+	if notes != "" {
+		t.Errorf("old notes for the AI judge kept: %q", notes)
 	}
 
-	if err := AcceptPromptSuggestion(repo, ctx, "s1", "2030-01-01", "a honking goose", colors, nil); err != nil {
+	if err := AcceptPromptSuggestion(repo, ctx, "s1", "2030-01-01", "a honking goose", colors, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	prompt, err := GetDailyPrompt(repo, ctx, "2030-01-01")
@@ -128,12 +137,24 @@ func TestAcceptPromptSuggestion(t *testing.T) {
 		t.Errorf("scheduled prompt = %+v, %v", prompt, err)
 	}
 
+	// The credit can go to someone else, or to nobody
+	if _, err := repo.Exec(`INSERT INTO prompt_suggestions (id, user_id, prompt) VALUES ('s3', 'ann', 'a swan')`); err != nil {
+		t.Fatal(err)
+	}
+	nobody := ""
+	if err := AcceptPromptSuggestion(repo, ctx, "s3", "2030-01-04", "a swan", colors, nil, &nobody); err != nil {
+		t.Fatal(err)
+	}
+	if swan, err := GetDailyPrompt(repo, ctx, "2030-01-04"); err != nil || swan.CreatedBy != nil {
+		t.Errorf("uncredited prompt = %+v, %v", swan, err)
+	}
+
 	var left int
 	repo.QueryRow(`SELECT COUNT(*) FROM prompt_suggestions`).Scan(&left)
-	if left != 1 {
-		t.Errorf("%d suggestions left, want 1 (s2)", left)
+	if left != 0 {
+		t.Errorf("%d suggestions left, want 0", left)
 	}
-	if err := AcceptPromptSuggestion(repo, ctx, "s1", "2030-01-03", "again", colors, nil); !errors.Is(err, sql.ErrNoRows) {
+	if err := AcceptPromptSuggestion(repo, ctx, "s1", "2030-01-03", "again", colors, nil, nil); !errors.Is(err, sql.ErrNoRows) {
 		t.Errorf("accepting a used suggestion = %v, want sql.ErrNoRows", err)
 	}
 }

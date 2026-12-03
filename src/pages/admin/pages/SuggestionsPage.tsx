@@ -26,9 +26,14 @@ const SuggestionDraft: FC<{
       calendar={calendar}
       initialPrompt={suggestion.prompt}
       suggester={suggestion.createdBy}
+      suggested
       scheduleLabel="accept"
-      onSchedule={(draft) =>
-        accept.mutateAsync({ id: suggestion.id, ...draft })
+      onSchedule={({ createdBy, ...draft }) =>
+        accept.mutateAsync({
+          id: suggestion.id,
+          ...draft,
+          createdBy: createdBy?.id ?? '',
+        })
       }
       onDismiss={async () => {
         const ok = await confirm({

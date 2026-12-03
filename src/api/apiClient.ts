@@ -682,6 +682,7 @@ export const apiClient = {
     colors: Array<string>;
     /** The day's own pencils, or null for the usual three */
     pencils?: Array<Pencil> | null;
+    /** Who it's credited to; "" or left out for nobody */
     createdBy?: string;
     /** The day's AI judge: "" for auto; leave it out to keep the current one */
     judgeId?: string;

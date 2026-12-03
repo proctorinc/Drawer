@@ -292,7 +292,7 @@ const PromptsPage = () => {
   );
 };
 
-/** Adds or edits one day's prompt with the prompt maker, keeping who it's credited to */
+/** Adds or edits one day's prompt with the prompt maker, including who it's credited to */
 const EditPrompt = ({
   editing: { day, prompt },
   calendar,
@@ -320,10 +320,10 @@ const EditPrompt = ({
         suggester={prompt?.createdBy ?? undefined}
         scheduleLabel={prompt ? 'save' : 'add'}
         className="shadow-none"
-        onSchedule={async ({ judgeId, ...draft }) => {
+        onSchedule={async ({ judgeId, createdBy, ...draft }) => {
           await create.mutateAsync({
             ...draft,
-            createdBy: prompt?.createdBy?.id,
+            createdBy: createdBy?.id ?? '',
             judgeId: judgeId ?? '',
           });
           onClose();

@@ -8,7 +8,7 @@ import {
   faTrash,
 } from '@fortawesome/free-solid-svg-icons';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { eventOnDay, useAIPersonalities } from '../api';
+import { eventOnDay, useAIPersonalities, useAdminUsers } from '../api';
 import { nextOpenDay, openDays } from '../schedule';
 import { generateRandomColors } from '../utils';
 import { Panel, formatDay } from './ui';
@@ -51,6 +51,8 @@ export type Draft = {
   judgeId: string | null;
   /** Notes for the AI judge on how to read the prompt, or "" */
   aiContext: string;
+  /** Who the prompt is credited to, or null for nobody */
+  createdBy: User | null;
 };
 
 /**
@@ -399,6 +401,75 @@ export const JudgeChip: FC<{
   </button>
 );
 
+/** Picks who a prompt is credited to: any player, or nobody */
+const CreditPicker: FC<{
+  value: User | null;
+  onPick: (user: User | null) => void;
+  onClose: () => void;
+}> = ({ value, onPick, onClose }) => {
+  const users = useAdminUsers().data ?? [];
+  const [search, setSearch] = useState('');
+  const query = search.trim().toLowerCase();
+  const matches = [...users]
+    .filter((u) => !query || u.username.toLowerCase().includes(query))
+    .sort((a, b) => a.username.localeCompare(b.username));
+  const row =
+    'flex items-center gap-3 w-full p-2 text-left border-2 rounded-sketch-alt cursor-pointer';
+  return (
+    <AdminModal title="credited to" onClose={onClose}>
+      <input
+        autoFocus
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+        placeholder="search players"
+        aria-label="Search players"
+        className={inputClass}
+      />
+      <ul className="flex flex-col gap-1 max-h-80 overflow-y-auto">
+        {!query && (
+          <li>
+            <button
+              type="button"
+              onClick={() => onPick(null)}
+              className={cn(
+                row,
+                !value
+                  ? 'bg-butter border-ink'
+                  : 'bg-white border-transparent hover:border-ink',
+              )}
+            >
+              <span className="size-9 rounded-full border-2 border-dashed border-ink" />
+              <b className="flex-1">nobody</b>
+              {!value && <FontAwesomeIcon icon={faCheck} />}
+            </button>
+          </li>
+        )}
+        {matches.map((u) => {
+          const picked = u.id === value?.id;
+          return (
+            <li key={u.id}>
+              <button
+                type="button"
+                onClick={() => onPick(u)}
+                className={cn(
+                  row,
+                  picked
+                    ? 'bg-butter border-ink'
+                    : 'bg-white border-transparent hover:border-ink',
+                )}
+              >
+                <UserProfileIcon user={u} size="sm" />
+                <b className="flex-1 min-w-0 truncate">{u.username}</b>
+                {picked && <FontAwesomeIcon icon={faCheck} />}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </AdminModal>
+  );
+};
+
 /** A prompt being edited and scheduled: from a suggestion, written from scratch, or a day's */
 export const PromptDraft: FC<{
   calendar: Calendar;
@@ -409,7 +480,10 @@ export const PromptDraft: FC<{
   initialAIContext?: string;
   /** Editing this day's prompt: no picking where it goes */
   fixedDay?: string;
+  /** Who it's credited to at first: whoever suggested it, or the day's prompt's author */
   suggester?: User;
+  /** Labels the credit as a suggestion */
+  suggested?: boolean;
   scheduleLabel: string;
   onSchedule: (draft: Draft) => Promise<unknown>;
   onDismiss?: () => void;
@@ -423,6 +497,7 @@ export const PromptDraft: FC<{
   initialAIContext = '',
   fixedDay,
   suggester,
+  suggested,
   scheduleLabel,
   onSchedule,
   onDismiss,
@@ -443,6 +518,8 @@ export const PromptDraft: FC<{
   const [pickingJudge, setPickingJudge] = useState(false);
   const [aiContext, setAIContext] = useState(initialAIContext);
   const [showingAIContext, setShowingAIContext] = useState(!!initialAIContext);
+  const [credit, setCredit] = useState<User | null>(suggester ?? null);
+  const [pickingCredit, setPickingCredit] = useState(false);
   const [when, setWhen] = useState<When>('next');
   const [withinDays, setWithinDays] = useState(14);
   // A fixed roll, so the random day only changes when asked to
@@ -460,9 +537,7 @@ export const PromptDraft: FC<{
       date,
     }[when];
 
-  let problem = '';
-  if (!prompt.trim()) problem = 'write a prompt first';
-  else if (!day) problem = `no open days in the next ${withinDays}`;
+  const problem = day ? '' : `no open days in the next ${withinDays}`;
   // "next" and "random" only land on open days; a picked date replaces what's there
   const replacing = !fixedDay && !!day && taken.has(day);
   const event = day ? eventOnDay(events, day) : undefined;
@@ -484,6 +559,7 @@ export const PromptDraft: FC<{
           aiContext.trim() === AI_CONTEXT_TEMPLATE.trim()
             ? ''
             : aiContext.trim(),
+        createdBy: credit,
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to schedule');
@@ -499,12 +575,27 @@ export const PromptDraft: FC<{
       )}
     >
       <div className="flex flex-col gap-3 min-w-0">
-        {suggester && (
-          <span className="flex items-center gap-2 text-pencil">
-            <UserProfileIcon user={suggester} size="sm" />
-            suggested by <b className="text-ink">{suggester.username}</b>
-          </span>
-        )}
+        <span className="flex items-center gap-2 min-w-0 text-pencil">
+          {suggested && credit?.id === suggester?.id ? 'suggested by' : 'by'}
+          <button
+            type="button"
+            onClick={() => setPickingCredit(true)}
+            title="change who it's credited to"
+            className={cn(
+              'flex items-center gap-1.5 max-w-full py-0.5 pl-0.5 pr-2 text-sm text-ink border-2 rounded-full cursor-pointer hover:bg-butter',
+              credit ? 'bg-white border-ink' : 'border-dashed border-pencil',
+            )}
+          >
+            {credit ? (
+              <UserProfileIcon user={credit} size="xs" />
+            ) : (
+              <span className="size-5 rounded-full border-[1.5px] border-dashed border-ink" />
+            )}
+            <span className="truncate">
+              {credit ? credit.username : 'nobody'}
+            </span>
+          </button>
+        </span>
         <input
           value={prompt}
           onChange={(e) => setPrompt(e.target.value)}
@@ -660,6 +751,16 @@ export const PromptDraft: FC<{
         </div>
       </div>
 
+      {pickingCredit && (
+        <CreditPicker
+          value={credit}
+          onPick={(user) => {
+            setCredit(user);
+            setPickingCredit(false);
+          }}
+          onClose={() => setPickingCredit(false)}
+        />
+      )}
       {pickingJudge && (
         <JudgePicker
           day={day}
@@ -686,8 +787,12 @@ export const NewPrompt: FC<{ calendar: Calendar }> = ({ calendar }) => {
       key={added}
       calendar={calendar}
       scheduleLabel="add"
-      onSchedule={async ({ judgeId, ...draft }) => {
-        await create.mutateAsync({ ...draft, judgeId: judgeId ?? '' });
+      onSchedule={async ({ judgeId, createdBy, ...draft }) => {
+        await create.mutateAsync({
+          ...draft,
+          createdBy: createdBy?.id ?? '',
+          judgeId: judgeId ?? '',
+        });
         setAdded((n) => n + 1);
       }}
     />
