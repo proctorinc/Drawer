@@ -3,6 +3,7 @@ package routes
 import (
 	"database/sql"
 	"drawer-service-backend/internal/achievements"
+	"drawer-service-backend/internal/apps"
 	"drawer-service-backend/internal/config"
 	"drawer-service-backend/internal/context"
 	"drawer-service-backend/internal/db/models"
@@ -17,7 +18,9 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func InitRouter(cfg *config.Config, repo *sql.DB) *gin.Engine {
+// InitRouter serves the shared core (sign-in, users and profiles, friends, push, the admin
+// basics) and each of enabled's apps
+func InitRouter(cfg *config.Config, repo *sql.DB, enabled []apps.App) *gin.Engine {
 	router := gin.Default()
 	router.Use(middleware.CorsMiddleware(cfg))
 	router.Use(middleware.ContextMiddleware(cfg, repo))
@@ -29,8 +32,14 @@ func InitRouter(cfg *config.Config, repo *sql.DB) *gin.Engine {
 	// API routes
 	apiGroup := router.Group("/api/v1")
 	{
-		// Cloud Scheduler calls this so timed pushes go out on time (see handlers/cron.handler.go)
-		apiGroup.POST("/cron/tick", handlers.HandleCronTick)
+		// Cloud Scheduler calls this so timed jobs run on time (see handlers/cron.handler.go)
+		var cronJobs []handlers.CronJob
+		for _, app := range enabled {
+			if app.Tick != nil {
+				cronJobs = append(cronJobs, app.Tick)
+			}
+		}
+		apiGroup.POST("/cron/tick", handlers.CronTick(cronJobs...))
 
 		clerkGroup := apiGroup.Group("/")
 		if cfg.DevAuthBypass {
@@ -84,78 +93,13 @@ func InitRouter(cfg *config.Config, repo *sql.DB) *gin.Engine {
 			userGroup.POST("/:id/deny-invitation", handlers.HandleDenyInvitation)
 			userGroup.POST("/:id/poke", handlers.HandlePokeFriend)
 
-			submissionGroup := authGroup.Group("/submission")
-
-			submissionGroup.GET("/daily", handlers.HandleGetDailyPrompt)
-			submissionGroup.POST("/daily", handlers.HandleSubmitDailyPrompt)
-			submissionGroup.POST("/daily/start", handlers.HandleStartDailyDrawing)
-			submissionGroup.GET("/daily/unfinished", handlers.HandleGetUnfinishedPrompt)
-			submissionGroup.GET("/redos", handlers.HandleGetRedos)
-			submissionGroup.POST("/redos/:id/reset", handlers.HandleResetRedoDay)
-			submissionGroup.GET("/:id", handlers.HandleGetSubmissionByID)
-			submissionGroup.POST("/:id/comment", handlers.HandleAddCommentToSubmission)
-			submissionGroup.POST("/:id/reaction", handlers.HandleSubmissionToggleReaction)
-			submissionGroup.POST("/:id/favorite", handlers.HandleSubmissionToggleFavorite)
-			submissionGroup.POST("/:id/comment/:reactionId/reaction", handlers.HandleCommentToggleReaction)
-			submissionGroup.DELETE("/:id/comment/:commentId", handlers.HandleDeleteComment)
-
-			authGroup.GET("/feed", handlers.HandleGetFeed)
-			authGroup.GET("/feed/:day", handlers.HandleGetFeedDay)
-
-			authGroup.GET("/activity", handlers.HandleGetActivity)
-			authGroup.POST("/activity/view", handlers.HandlePostActivity)
-			authGroup.POST("/favorite/swap", handlers.HandleSwapFavoriteOrder)
-
 			authGroup.GET("/notifications/vapid-public-key", handlers.HandleGetVAPIDPublicKey)
 			authGroup.POST("/notifications/subscribe", handlers.HandleSubscribePush)
 			authGroup.POST("/notifications/unsubscribe", handlers.HandleUnsubscribePush)
 
-			authGroup.POST("/prompt/suggest", handlers.SuggestPrompt)
-
 			authGroup.GET("/trophies", handlers.HandleGetTrophies)
-			authGroup.GET("/ai/judge/today", handlers.HandleGetTodaysJudge)
-			authGroup.GET("/ai/judge/today/intro", handlers.HandleGetTodaysJudgeIntro)
-			authGroup.POST("/ai/judge/today/pledge", handlers.HandleSaveJudgePledge)
-			authGroup.GET("/ai/judge/today/pledges", handlers.HandleGetTodaysPledges)
-			authGroup.GET("/ai/judges/names", handlers.HandleListAIJudgeNames)
-			authGroup.POST("/ai/reviews/:submissionId/heard", handlers.HandleMarkAIReviewHeard)
-			authGroup.GET("/ai/reviews/:submissionId/tips", handlers.HandleGetAIReviewTips)
-			authGroup.GET("/events/active", handlers.HandleGetActiveEvent)
-			authGroup.GET("/events/upcoming", handlers.HandleGetUpcomingEvent)
-			authGroup.GET("/events/:slug/leaderboard", handlers.HandleGetEventLeaderboard)
-			authGroup.GET("/events/:slug/recap", handlers.HandleGetEventRecap)
 			authGroup.GET("/announcements", handlers.HandleGetAnnouncements)
 			authGroup.POST("/announcements/seen", handlers.HandleMarkAnnouncementsSeen)
-
-			// Late Edition, the mini crossword: a puzzle a day, raced with friends.
-			// Its pages are under /mini, served by the fallback above.
-			crosswordGroup := authGroup.Group("/crossword")
-			crosswordGroup.GET("/me", handlers.HandleGetMiniMembership)
-			crosswordGroup.POST("/join", handlers.HandleJoinMini)
-			crosswordGroup.GET("/friends", handlers.HandleGetMiniFriends)
-			// The puzzles themselves are for players who've joined
-			miniPlayers := crosswordGroup.Group("", handlers.MiniJoinRequired)
-			miniPlayers.GET("/today", handlers.HandleGetTodaysMini)
-			miniPlayers.GET("/archive", handlers.HandleGetMiniArchive)
-			miniPlayers.GET("/stats", handlers.HandleGetMiniStats)
-			miniPlayers.GET("/:day", handlers.HandleGetMini)
-			miniPlayers.GET("/:day/times", handlers.HandleGetMiniTimes)
-			miniPlayers.GET("/:day/heatmap", handlers.HandleGetMiniHeatmap)
-			miniPlayers.POST("/:day/solve", handlers.HandleSaveMiniSolve)
-
-			// The beta zone: features tried out with a few people first
-			betaGroup := authGroup.Group("/beta")
-			betaGroup.Use(middleware.BetaRequired(repo))
-			{
-				betaGroup.GET("/duels", handlers.HandleListDuels)
-				betaGroup.POST("/duels", handlers.HandleCreateDuel)
-				betaGroup.GET("/duels/:id", handlers.HandleGetDuel)
-				betaGroup.POST("/duels/:id/start", handlers.HandleStartDuelDrawing)
-				betaGroup.POST("/duels/:id/drawing", handlers.HandleSubmitDuelDrawing)
-				betaGroup.POST("/duels/:id/guess", handlers.HandleDuelGuess)
-				betaGroup.POST("/duels/:id/nudge", handlers.HandleNudgeDuel)
-				betaGroup.POST("/duels/:id/cancel", handlers.HandleCancelDuel)
-			}
 
 			// Development-only debug endpoints for push notifications
 			log.Printf("🔔 Current environment: %s", cfg.Env)
@@ -240,53 +184,15 @@ func InitRouter(cfg *config.Config, repo *sql.DB) *gin.Engine {
 			{
 				// Admin dashboard endpoints will be added here
 				adminGroup.GET("/dashboard", handlers.HandleGetAdminDashboard)
-				adminGroup.GET("/crossword/health", handlers.HandleAdminGetMiniHealth)
 				adminGroup.POST("/impersonate", handlers.HandleImpersonateUser)
 				adminGroup.GET("/users/:id/avatars", handlers.HandleAdminGetUserAvatars)
 				adminGroup.PUT("/users/:id/picture", handlers.HandleAdminSetUserPicture)
-				adminGroup.POST("/prompt", handlers.HandleCreatePrompt)
-				adminGroup.GET("/action-stats", handlers.HandleGetAdminActionStats)
-				adminGroup.GET("/prompt-suggestions", handlers.GetAllPromptSuggestions)
-				adminGroup.POST("/prompt-suggestions/:id/accept", handlers.HandleAcceptPromptSuggestion)
-				adminGroup.DELETE("/prompt-suggestions/:id", handlers.HandleDismissPromptSuggestion)
-				adminGroup.GET("/events", handlers.HandleAdminListEvents)
-				adminGroup.POST("/events", handlers.HandleAdminCreateEvent)
-				adminGroup.PUT("/events/:id", handlers.HandleAdminUpdateEvent)
-				adminGroup.GET("/events/:id/stats", handlers.HandleAdminEventStats)
 				adminGroup.GET("/users", handlers.HandleAdminListUsers)
-				adminGroup.GET("/prompts", handlers.HandleAdminListPrompts)
-				adminGroup.PUT("/prompts/:day/judge", handlers.HandleAdminSetPromptJudge)
-				adminGroup.GET("/stickers", handlers.HandleAdminListStickers)
-				adminGroup.PUT("/prompts/:day/sticker", handlers.HandleAdminSetPromptSticker)
-				adminGroup.DELETE("/prompts/:day/sticker", handlers.HandleAdminRemovePromptSticker)
-				adminGroup.GET("/submissions", handlers.HandleAdminListSubmissions)
 				adminGroup.GET("/achievements", handlers.HandleAdminListAchievements)
 				adminGroup.GET("/rewards", handlers.HandleAdminListRewards)
-				adminGroup.GET("/reactions", handlers.HandleAdminReactionUsage)
 				adminGroup.GET("/progression", handlers.HandleAdminProgression)
 				adminGroup.GET("/activity", handlers.HandleAdminActivityLog)
 				adminGroup.PUT("/settings", handlers.HandleAdminUpdateAppSettings)
-				adminGroup.GET("/redos", handlers.HandleAdminListRedos)
-				adminGroup.GET("/users/:id/days", handlers.HandleAdminPlayerDays)
-				adminGroup.POST("/redos", handlers.HandleAdminGrantRedos)
-				adminGroup.DELETE("/redos/:id", handlers.HandleAdminRevokeRedo)
-				adminGroup.GET("/ai/settings", handlers.HandleAdminGetAISettings)
-				adminGroup.PUT("/ai/settings", handlers.HandleAdminUpdateAISettings)
-				adminGroup.GET("/ai/personalities", handlers.HandleAdminListAIPersonalities)
-				adminGroup.POST("/ai/personalities", handlers.HandleAdminCreateAIPersonality)
-				adminGroup.PUT("/ai/personalities/:id", handlers.HandleAdminUpdateAIPersonality)
-				adminGroup.DELETE("/ai/personalities/:id", handlers.HandleAdminDeleteAIPersonality)
-				adminGroup.POST("/ai/test", handlers.HandleAdminTestAI)
-				adminGroup.GET("/ai/runs", handlers.HandleAdminListAIRuns)
-				adminGroup.POST("/ai/runs/:id/apply", handlers.HandleAdminApplyAIRun)
-				adminGroup.GET("/ai/reviews", handlers.HandleAdminListAIReviews)
-				adminGroup.POST("/ai/reviews/:submissionId/rerun", handlers.HandleAdminRerunAIReview)
-				adminGroup.POST("/ai/reviews/:submissionId/replies/draft", handlers.HandleAdminDraftAIReplies)
-				adminGroup.POST("/ai/reviews/:submissionId/replies", handlers.HandleAdminPostAIReplies)
-				adminGroup.DELETE("/ai/replies/:id", handlers.HandleAdminDeleteAIReply)
-				adminGroup.GET("/ai/mentions", handlers.HandleAdminListAIMentions)
-				adminGroup.PUT("/ai/mentions/:id/check", handlers.HandleAdminCheckAIMention)
-				adminGroup.DELETE("/ai/mentions/:id/check", handlers.HandleAdminUncheckAIMention)
 				adminGroup.GET("/announcements", handlers.HandleAdminListAnnouncements)
 				adminGroup.POST("/announcements", handlers.HandleAdminCreateAnnouncement)
 				adminGroup.PUT("/announcements/:id", handlers.HandleAdminUpdateAnnouncement)
@@ -295,6 +201,11 @@ func InitRouter(cfg *config.Config, repo *sql.DB) *gin.Engine {
 				adminGroup.GET("/beta", handlers.HandleAdminBeta)
 				adminGroup.POST("/beta/testers", handlers.HandleAdminAddBetaTester)
 				adminGroup.DELETE("/beta/testers/:id", handlers.HandleAdminRemoveBetaTester)
+			}
+
+			// Each app's own endpoints, beside the core's
+			for _, app := range enabled {
+				app.Routes(apps.Routers{Authed: authGroup, Admin: adminGroup, Cfg: cfg, DB: repo})
 			}
 		}
 	}

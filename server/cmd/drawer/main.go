@@ -1,13 +1,11 @@
 package main
 
 import (
-	"context"
-	"drawer-service-backend/internal/ai"
+	"drawer-service-backend/internal/apps"
+	"drawer-service-backend/internal/apps/crossword"
+	"drawer-service-backend/internal/apps/doodle"
 	"drawer-service-backend/internal/config"
-	"drawer-service-backend/internal/crossword"
 	"drawer-service-backend/internal/db"
-	"drawer-service-backend/internal/duel"
-	"drawer-service-backend/internal/notifications"
 	"drawer-service-backend/internal/routes"
 	"errors"
 	"log"
@@ -41,22 +39,20 @@ func main() {
 		log.Println("Running in production mode")
 	}
 
-	notifications.StartEventNotifier(cfg, repo)
-	duel.StartReminders(cfg, repo)
-	if cfg.CrosswordSync {
-		crossword.StartWeeklySync(repo, crossword.NewScraper(cfg.CrosswordSourceURL), func(ctx context.Context) ai.Talker {
-			// No AI titles unless asked for
-			if !cfg.CrosswordAITitles {
-				return nil
-			}
-			return duel.LoadTalker(ctx, repo, cfg)
-		}, func(ctx context.Context, problems []string) error {
-			return notifications.AlertAdmins(ctx, repo, cfg, crossword.AlertTitle, problems)
-		})
+	// The apps this server runs (APP): each starts its own tickers and adds its own routes
+	enabled, err := apps.Select(cfg.Apps, doodle.App, crossword.App)
+	if err != nil {
+		log.Fatalf("CRITICAL: %v", err)
+	}
+	log.Printf("Serving apps: %s", apps.Names(enabled))
+	for _, app := range enabled {
+		if app.Start != nil {
+			app.Start(cfg, repo)
+		}
 	}
 
 	// --- Gin Router Setup ---
-	router := routes.InitRouter(cfg, repo)
+	router := routes.InitRouter(cfg, repo, enabled)
 
 	log.Printf("Server listening on port %s", cfg.Port)
 	if err := router.Run(":" + cfg.Port); err != nil && !errors.Is(err, http.ErrServerClosed) {

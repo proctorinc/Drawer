@@ -49,6 +49,9 @@ type Config struct {
 	// true lets the AI write titles and themes for the minis on each sync
 	// (CROSSWORD_AI_TITLES; see crossword.Details). Off by default.
 	CrosswordAITitles bool
+	// Which apps this server serves (APP: "all", or names like "doodle" or
+	// "doodle,crossword"; see package apps). Defaults to all.
+	Apps string
 }
 
 func LoadConfig() *Config {
@@ -121,6 +124,7 @@ func LoadConfig() *Config {
 		CrosswordSync:      getEnv("CROSSWORD_SYNC", "true") != "false",
 		CrosswordSourceURL: getEnv("CROSSWORD_SOURCE_URL", ""),
 		CrosswordAITitles:  getEnv("CROSSWORD_AI_TITLES", "false") == "true",
+		Apps:               getEnv("APP", "all"),
 	}
 	if cfg.CrosswordSync && cfg.CrosswordSourceURL == "" {
 		log.Println("CROSSWORD_SOURCE_URL is unset: the mini crossword sync is off")
