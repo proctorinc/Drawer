@@ -823,6 +823,9 @@ func EditItem(ctx context.Context, db *sql.DB, listID string, itemID int64, user
 	if err := in.clean(); err != nil {
 		return err
 	}
+	if err := pictureOnEdit(ctx, db, editSearcher(), itemID, &in); err != nil {
+		return err
+	}
 	_, err = db.ExecContext(ctx, `
 		UPDATE wishlist_items SET name = ?, url = ?, image_url = ?, price = ?, note = ?, starred = ? WHERE id = ?`,
 		in.Name, in.URL, in.Image, in.Price, in.Note, in.Starred, itemID)

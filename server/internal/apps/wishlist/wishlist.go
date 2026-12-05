@@ -24,8 +24,7 @@ var App = apps.App{
 }
 
 func routes(r apps.Routers) {
-	previews := newPreviewer(false)
-	h := handlers{db: r.DB, previews: previews, imageSearch: newImageSearcher(previews.client)}
+	h := handlers{db: r.DB, previews: newPreviewer(false), imageSearch: sharedImageSearcher()}
 	g := r.Authed.Group("/wishlist")
 	g.GET("/friends", h.friends)
 	// What a pasted link is selling: its name, picture and price

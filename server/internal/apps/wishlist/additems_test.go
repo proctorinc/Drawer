@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestAddItems(t *testing.T) {
@@ -78,10 +79,14 @@ func TestImageSearch(t *testing.T) {
 				map[string]any{"thumbnail": map[string]any{"src": ""}, "properties": map[string]any{"url": "https://shop.example.com/3.jpg"}},
 				map[string]any{"thumbnail": map[string]any{"src": "https://imgs.example.com/1.jpg"}},
 			}})
-		case "/openverse":
-			_ = json.NewEncoder(w).Encode(map[string]any{"results": []any{
-				map[string]any{"url": "https://flickr.example.com/big.jpg", "thumbnail": "https://api.example.com/thumb/1"},
-				map[string]any{"url": "https://flickr.example.com/big2.jpg"},
+		case "/products":
+			_ = json.NewEncoder(w).Encode(map[string]any{"code": "OK", "items": []any{
+				// An accessory for the thing, not the thing: left out
+				map[string]any{"title": "Silicone case compatible with wool socks", "images": []string{"https://shop.example.com/case.jpg"}},
+				// Barely the thing: left out
+				map[string]any{"title": "Wool blanket", "images": []string{"https://shop.example.com/blanket.jpg"}},
+				map[string]any{"title": "Cozy Wool Socks, 3 pairs", "images": []string{"http://insecure.example.com/socks.jpg", "https://shop.example.com/socks.jpg"}},
+				map[string]any{"title": "Socks", "images": []string{"https://shop.example.com/plain.jpg"}},
 			}})
 		default:
 			http.Error(w, "nope", http.StatusInternalServerError)
@@ -91,7 +96,7 @@ func TestImageSearch(t *testing.T) {
 
 	newSearcher := func(key string) *imageSearcher {
 		s := newImageSearcher(server.Client())
-		s.braveKey, s.braveURL, s.openverseURL = key, server.URL+"/brave", server.URL+"/openverse"
+		s.braveKey, s.braveURL, s.productURL = key, server.URL+"/brave", server.URL+"/products"
 		return s
 	}
 	ctx := context.Background()
@@ -107,14 +112,27 @@ func TestImageSearch(t *testing.T) {
 		t.Errorf("brave asked for %q with token %q", gotQuery, gotToken)
 	}
 
-	images, _ = newSearcher("").Search(ctx, "socks")
-	if want := []string{"https://api.example.com/thumb/1", "https://flickr.example.com/big2.jpg"}; strings.Join(images, " ") != strings.Join(want, " ") {
-		t.Errorf("openverse images: %v", images)
+	// Products whose names match best come first; accessories and poor matches don't come
+	gap := productSearchGap
+	productSearchGap = time.Hour
+	defer func() { productSearchGap = gap }()
+	products := newSearcher("")
+	images, _ = products.Search(ctx, "wool socks")
+	if want := []string{"https://shop.example.com/socks.jpg", "https://shop.example.com/plain.jpg"}; strings.Join(images, " ") != strings.Join(want, " ") {
+		t.Errorf("product images: %v", images)
+	}
+	// Asked again straight away: the product search is paced, so a new question waits its
+	// turn (empty now) while one it's already answered comes from memory
+	if images, _ := products.Search(ctx, "wool"); len(images) != 0 {
+		t.Errorf("a search too soon went through: %v", images)
+	}
+	if images, _ := products.Search(ctx, "Wool  socks"); len(images) != 2 {
+		t.Errorf("a repeated search wasn't remembered: %v", images)
 	}
 
 	// A search that fails is just no pictures
 	broken := newSearcher("")
-	broken.openverseURL = server.URL + "/down"
+	broken.productURL = server.URL + "/down"
 	if images, err := broken.Search(ctx, "socks"); err != nil || len(images) != 0 {
 		t.Errorf("failed search: %v, %v", images, err)
 	}
@@ -133,13 +151,13 @@ func TestImageSearchShortensLongNames(t *testing.T) {
 		asked = append(asked, q)
 		results := []any{}
 		if q == "flash 22 pack" {
-			results = append(results, map[string]any{"thumbnail": "https://example.com/pack.jpg"})
+			results = append(results, map[string]any{"thumbnail": map[string]any{"src": "https://example.com/pack.jpg"}})
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"results": results})
 	}))
 	defer server.Close()
 	s := newImageSearcher(server.Client())
-	s.braveKey, s.openverseURL = "", server.URL
+	s.braveKey, s.braveURL = "k", server.URL
 	images, _ := s.Search(context.Background(), "rei co op flash 22 pack")
 	if len(images) != 1 || strings.Join(asked, "|") != "rei co op flash 22 pack|flash 22 pack" {
 		t.Errorf("got %v after asking %v", images, asked)
