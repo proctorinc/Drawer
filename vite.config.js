@@ -5,20 +5,25 @@ import viteReact from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 
 /**
- * Late Edition (/mini) is the same app with its own page, mini.html: its own name, icon,
- * manifest and fonts. The Go server serves it for /mini in production; this does in dev.
+ * Late Edition (/mini) and Wishlist (/wish) are the same app with their own pages,
+ * mini.html and wish.html: their own names, icons, manifests and fonts. The Go server
+ * serves them in production (see server/internal/routes/hosts.go); this does in dev.
  */
-const lateEditionPage = () => ({
-  name: 'late-edition-page',
+const OWN_PAGES = ['mini', 'wish'];
+const ownPages = () => ({
+  name: 'own-pages',
   configureServer(server) {
     server.middlewares.use((req, _res, next) => {
       const path = req.url?.split('?')[0] ?? '';
+      const page = OWN_PAGES.find(
+        (name) => path === `/${name}` || path.startsWith(`/${name}/`),
+      );
       if (
-        (path === '/mini' || path.startsWith('/mini/')) &&
+        page &&
         !path.slice(1).includes('.') &&
         req.headers.accept?.includes('text/html')
       ) {
-        req.url = '/mini.html';
+        req.url = `/${page}.html`;
       }
       next();
     });
@@ -27,12 +32,13 @@ const lateEditionPage = () => ({
 
 // https://vitejs.dev/config/
 export default defineConfig({
-  plugins: [viteReact(), tailwindcss(), lateEditionPage()],
+  plugins: [viteReact(), tailwindcss(), ownPages()],
   build: {
     rollupOptions: {
       input: {
         main: resolve(__dirname, 'index.html'),
         mini: resolve(__dirname, 'mini.html'),
+        wish: resolve(__dirname, 'wish.html'),
       },
     },
   },

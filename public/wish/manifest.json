@@ -1,0 +1,14 @@
+{
+  "short_name": "Wishlist",
+  "name": "Wishlist",
+  "icons": [
+    { "src": "/wish/favicon.svg", "type": "image/svg+xml", "sizes": "any" },
+    { "src": "/wish/icon-192.png", "type": "image/png", "sizes": "192x192" },
+    { "src": "/wish/icon-512.png", "type": "image/png", "sizes": "512x512" }
+  ],
+  "start_url": "/wish",
+  "scope": "/wish",
+  "display": "standalone",
+  "theme_color": "#fcf5ee",
+  "background_color": "#fcf5ee"
+}

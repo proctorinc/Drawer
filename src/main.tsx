@@ -77,6 +77,11 @@ import MiniArchivePage from './mini/MiniArchivePage.tsx';
 import MiniPlayPage from './mini/MiniPlayPage.tsx';
 import MiniStandingsPage from './mini/MiniStandingsPage.tsx';
 import LateEditionShell from './mini/LateEditionShell.tsx';
+import WishShell from './wish/WishShell.tsx';
+import WishHomePage from './wish/HomePage.tsx';
+import NewListPage from './wish/NewListPage.tsx';
+import WishListPage from './wish/ListPage.tsx';
+import WishSettingsPage from './wish/SettingsPage.tsx';
 import DrawProfilePicPage from './pages/profile/DrawProfilePicPage.tsx';
 import ProfileDrawingsPage from './pages/profile/DrawingsPage.tsx';
 import StickersPage from './pages/profile/StickersPage.tsx';
@@ -108,13 +113,13 @@ const SessionProvider: FC<{ children: ReactNode }> = ({ children }) =>
     </ClerkProvider>
   );
 
-// The doodle app's popups: trophies, announcements, the judge's intro. Late Edition is its
-// own thing, so they stay out of its pages.
+// The doodle app's popups: trophies, announcements, the judge's intro. Late Edition and
+// Wishlist are their own things, so they stay out of their pages.
 const DoodleWatchers = () => {
-  const inLateEdition = useRouterState({
-    select: (state) => state.location.pathname.startsWith('/mini'),
+  const inOtherApp = useRouterState({
+    select: (state) => /^\/(mini|wish)(\/|$)/.test(state.location.pathname),
   });
-  if (inLateEdition) return null;
+  if (inOtherApp) return null;
   return (
     <>
       <ProgressWatcher />
@@ -517,6 +522,41 @@ const lateEditionPages = [
   }),
 ];
 
+// Wishlist: lists for an occasion that friends claim gifts from. Its own thing, at its
+// own URLs (wishlist.mattyp.app) with its own frame.
+const wishRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/wish',
+  component: WishShell,
+});
+
+const wishPages = [
+  createRoute({
+    getParentRoute: () => wishRoute,
+    path: '/',
+    component: WishHomePage,
+  }),
+  createRoute({
+    getParentRoute: () => wishRoute,
+    path: 'new',
+    component: NewListPage,
+  }),
+  createRoute({
+    getParentRoute: () => wishRoute,
+    path: '$id',
+    // made: just came from the walkthrough, so the share card says so
+    validateSearch: (search: Record<string, unknown>): { made?: boolean } => ({
+      made: search.made === true || search.made === 'true' ? true : undefined,
+    }),
+    component: WishListPage,
+  }),
+  createRoute({
+    getParentRoute: () => wishRoute,
+    path: '$id/settings',
+    component: WishSettingsPage,
+  }),
+];
+
 const createProfileRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/auth/sign-up',
@@ -556,6 +596,7 @@ const routeTree = rootRoute.addChildren([
   ]),
   adminRoute.addChildren(adminPages),
   lateEditionRoute.addChildren(lateEditionPages),
+  wishRoute.addChildren(wishPages),
 ]);
 
 const router = createRouter({

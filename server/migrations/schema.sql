@@ -203,3 +203,62 @@ CREATE INDEX idx_crossword_solves_day ON crossword_solves (day);
 CREATE INDEX idx_crossword_puzzles_undescribed ON crossword_puzzles (day) WHERE described = 0;
 CREATE INDEX idx_crossword_puzzles_source_url ON crossword_puzzles (source_url);
 CREATE INDEX idx_user_submissions_day ON user_submissions (day);
+CREATE TABLE wishlists (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL CHECK (kind IN ('me', 'someone', 'us')),
+    title TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    for_name TEXT NOT NULL DEFAULT '',
+    occasion_date TEXT,
+    visibility TEXT NOT NULL CHECK (visibility IN ('link', 'friends', 'chosen')),
+    admins_see TEXT NOT NULL CHECK (admins_see IN ('everything', 'taken', 'nothing')),
+    created_by TEXT NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE CASCADE
+);
+CREATE INDEX idx_wishlists_created_by ON wishlists (created_by);
+CREATE TABLE wishlist_admins (
+    wishlist_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    PRIMARY KEY (wishlist_id, user_id),
+    FOREIGN KEY (wishlist_id) REFERENCES wishlists (id) ON DELETE CASCADE,
+    FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+);
+CREATE INDEX idx_wishlist_admins_user_id ON wishlist_admins (user_id);
+CREATE TABLE wishlist_viewers (
+    wishlist_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    PRIMARY KEY (wishlist_id, user_id),
+    FOREIGN KEY (wishlist_id) REFERENCES wishlists (id) ON DELETE CASCADE,
+    FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+);
+CREATE INDEX idx_wishlist_viewers_user_id ON wishlist_viewers (user_id);
+CREATE TABLE wishlist_items (
+    id INTEGER PRIMARY KEY,
+    wishlist_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    url TEXT NOT NULL DEFAULT '',
+    image_url TEXT NOT NULL DEFAULT '',
+    price TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT '',
+    starred INTEGER NOT NULL DEFAULT 0,
+    extra INTEGER NOT NULL DEFAULT 0,
+    added_by TEXT NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    claimed_by TEXT,
+    claimed_at TIMESTAMP,
+    bought_at TIMESTAMP,
+    FOREIGN KEY (wishlist_id) REFERENCES wishlists (id) ON DELETE CASCADE,
+    FOREIGN KEY (added_by) REFERENCES users (id) ON DELETE CASCADE,
+    FOREIGN KEY (claimed_by) REFERENCES users (id) ON DELETE SET NULL
+);
+CREATE INDEX idx_wishlist_items_wishlist_id ON wishlist_items (wishlist_id);
+CREATE TABLE wishlist_saved (
+    wishlist_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    saved_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (wishlist_id, user_id),
+    FOREIGN KEY (wishlist_id) REFERENCES wishlists (id) ON DELETE CASCADE,
+    FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+);
+CREATE INDEX idx_wishlist_saved_user_id ON wishlist_saved (user_id);

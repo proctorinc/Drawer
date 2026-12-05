@@ -20,6 +20,12 @@ func newHostsRouter(t *testing.T) *gin.Engine {
 	if err := os.WriteFile(filepath.Join(dir, "mini", "favicon-32x32.png"), []byte("late edition"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.MkdirAll(filepath.Join(dir, "wish"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "wish", "favicon-32x32.png"), []byte("wishlist"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	router := gin.New()
 	router.Use(siteHosts(dir))
 	router.NoRoute(func(c *gin.Context) { c.String(http.StatusOK, "app") })
@@ -48,6 +54,15 @@ func TestSiteHosts(t *testing.T) {
 		{"doodle.mattyp.app", "/draw", http.StatusOK, "", "app", ""},
 		{"doodle.mattyp.app", "/favicon.ico", http.StatusOK, "", "app", ""},
 		{"drawer-abc.a.run.app", "/mini", http.StatusOK, "", "app", ""},
+		{"wishlist.mattyp.app", "/", http.StatusFound, "/wish", "", ""},
+		{"wishlist.mattyp.app", "/auth/login", http.StatusFound, "/wish", "", ""},
+		{"wishlist.mattyp.app", "/wish/abc123", http.StatusOK, "", "app", ""},
+		{"wishlist.mattyp.app", "/draw", http.StatusFound, "https://doodle.mattyp.app/draw", "", ""},
+		{"wishlist.mattyp.app", "/mini", http.StatusFound, "https://crossword.mattyp.app/mini", "", ""},
+		{"wishlist.mattyp.app", "/favicon.ico", http.StatusOK, "", "wishlist", "image/png"},
+		{"crossword.mattyp.app", "/wish/abc123", http.StatusFound, "https://wishlist.mattyp.app/wish/abc123", "", ""},
+		{"doodle.mattyp.app", "/wish", http.StatusFound, "https://wishlist.mattyp.app/wish", "", ""},
+		{"doodle.mattyp.app", "/wish/favicon.svg", http.StatusOK, "", "app", ""},
 	}
 	for _, tc := range cases {
 		req := httptest.NewRequest(http.MethodGet, tc.path, nil)
@@ -79,6 +94,7 @@ func TestServeFrontendFilesUnderPages(t *testing.T) {
 		"index.html":       "doodle page",
 		"mini.html":        "late edition page",
 		"mini/favicon.svg": "<svg/>",
+		"wish.html":        "wishlist page",
 	}
 	for name, body := range files {
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755); err != nil {
@@ -97,11 +113,15 @@ func TestServeFrontendFilesUnderPages(t *testing.T) {
 		"/draw/trophies":    "doodle page",
 		"/auth/login":       "doodle page",
 		"/":                 "doodle page",
+		"/wish/abc123":      "wishlist page",
 	} {
 		req := httptest.NewRequest(http.MethodGet, p, nil)
 		req.Host = "doodle.mattyp.app"
 		if p == "/mini/archive" {
 			req.Host = "crossword.mattyp.app"
+		}
+		if p == "/wish/abc123" {
+			req.Host = "wishlist.mattyp.app"
 		}
 		rec := httptest.NewRecorder()
 		router.ServeHTTP(rec, req)

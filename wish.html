@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- Wishlist, at /wish: the same app as index.html, dressed as its own thing from the
+         first paint (and in link previews), not the Daily Doodle -->
+    <link rel="icon" href="/wish/favicon-32x32.png" sizes="32x32" />
+    <link rel="icon" href="/wish/favicon.svg" type="image/svg+xml" />
+    <meta name="theme-color" content="#fcf5ee" />
+    <meta
+      name="description"
+      content="Wishlists for birthdays and holidays, shared with friends who can claim what they're getting."
+    />
+    <meta property="og:title" content="Wishlist" />
+    <meta
+      property="og:description"
+      content="Wishlists for birthdays and holidays, shared with friends who can claim what they're getting."
+    />
+    <link rel="apple-touch-icon" href="/wish/apple-touch-icon.png" />
+    <link rel="manifest" href="/wish/manifest.json" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <!-- The Daily Doodle's hand-drawn type -->
+    <link
+      href="https://fonts.googleapis.com/css2?family=Caveat:wght@700&family=Gaegu:wght@400;700&family=Patrick+Hand&display=swap"
+      rel="stylesheet"
+    />
+    <title>Wishlist</title>
+    <style>
+      /* Wishlist's paper before the styles load, so the first paint isn't the doodle app's */
+      html,
+      body {
+        background: #fcf5ee;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

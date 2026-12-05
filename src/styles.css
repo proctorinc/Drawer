@@ -407,6 +407,20 @@
   }
 }
 
+/*
+ * Wishlist's page: warm paper scattered with faint coral and butter confetti dots, flat
+ */
+@utility wish-paper {
+  background-color: #fcf5ee;
+  background-image:
+    radial-gradient(rgb(255 107 87 / 0.16) 1.6px, transparent 1.8px),
+    radial-gradient(rgb(255 194 51 / 0.24) 1.6px, transparent 1.8px);
+  background-size: 34px 34px;
+  background-position:
+    0 0,
+    17px 17px;
+}
+
 /* Highlighter swipe behind text; set --hl to change the ink */
 @utility highlight {
   background-image: linear-gradient(

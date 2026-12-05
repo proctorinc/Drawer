@@ -1,0 +1,896 @@
+package wishlist
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"drawer-service-backend/internal/db/models"
+	"errors"
+	"fmt"
+	"net/url"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+// Who a list is for (src/wish/types.ts ListKind)
+const (
+	// KindMe is the maker's own list: they're the one getting the gifts
+	KindMe = "me"
+	// KindSomeone is a list the makers run for someone they shop for, like a kid
+	KindSomeone = "someone"
+	// KindUs is the makers' list together, like a couple's
+	KindUs = "us"
+)
+
+// Who can see a list (src/wish/types.ts Visibility)
+const (
+	// VisibleLink is anyone who has the link
+	VisibleLink = "link"
+	// VisibleFriends is any friend of any of the list's admins
+	VisibleFriends = "friends"
+	// VisibleChosen is just the people the admins picked
+	VisibleChosen = "chosen"
+)
+
+// What a list's admins see of what's been claimed (src/wish/types.ts AdminsSee)
+const (
+	// SeeEverything shows the admins who's getting what, and the givers' suggestions
+	SeeEverything = "everything"
+	// SeeTaken shows the admins only that something's been claimed, not by whom
+	SeeTaken = "taken"
+	// SeeNothing keeps it all a surprise: no claims and no suggestions
+	SeeNothing = "nothing"
+)
+
+// Roles a person can have on a list
+const (
+	RoleAdmin = "admin"
+	RoleGiver = "giver"
+)
+
+// Limits on what people type
+const (
+	maxTitle       = 80
+	maxForName     = 40
+	maxDescription = 600
+	maxName        = 120
+	maxURL         = 1000
+	maxPrice       = 20
+	maxNote        = 300
+	maxItems       = 200
+)
+
+var (
+	// ErrNotFound is a list (or item) that isn't there, or that this person can't see:
+	// the two look the same, so a private list's link doesn't give it away
+	ErrNotFound = errors.New("not found")
+	// ErrForbidden is something this person can see but can't do
+	ErrForbidden = errors.New("forbidden")
+)
+
+// today is the server's day, like the rest of the app's; tests set it
+var today = func() string { return time.Now().Format(time.DateOnly) }
+
+// ended is whether a list whose occasion is date is over: from the day after
+func ended(date string) bool { return date != "" && date < today() }
+
+// errEnded is a change a list that's over no longer takes
+var errEnded = InvalidError{"This list has ended"}
+
+// InvalidError is a request that asks for something that doesn't make sense, with what to
+// say about it
+type InvalidError struct{ Message string }
+
+func (e InvalidError) Error() string { return e.Message }
+
+func invalid(format string, args ...any) error {
+	return InvalidError{fmt.Sprintf(format, args...)}
+}
+
+// Settings are the answers to the walkthrough's questions (src/wish/types.ts ListSettings)
+type Settings struct {
+	Kind  string `json:"kind"`
+	Title string `json:"title"`
+	// More about it, for the givers
+	Description string `json:"description"`
+	ForName     string `json:"forName"`
+	// The occasion's day, YYYY-MM-DD: the list ends after it. "" keeps it going.
+	Date       string `json:"date"`
+	Visibility string `json:"visibility"`
+	AdminsSee  string `json:"adminsSee"`
+}
+
+// clean trims the settings and checks them
+func (s *Settings) clean() error {
+	s.Title = strings.TrimSpace(s.Title)
+	s.ForName = strings.TrimSpace(s.ForName)
+	s.Description = strings.TrimSpace(s.Description)
+	s.Date = strings.TrimSpace(s.Date)
+	switch s.Kind {
+	case KindMe, KindSomeone, KindUs:
+	default:
+		return invalid("Pick who the list is for")
+	}
+	if s.Kind != KindSomeone {
+		s.ForName = ""
+	} else if s.ForName == "" {
+		return invalid("Say who the list is for")
+	}
+	if s.Title == "" {
+		return invalid("Give the list a name")
+	}
+	if utf8.RuneCountInString(s.Title) > maxTitle {
+		return invalid("Keep the name under %d characters", maxTitle)
+	}
+	if utf8.RuneCountInString(s.Description) > maxDescription {
+		return invalid("Keep the description under %d characters", maxDescription)
+	}
+	if utf8.RuneCountInString(s.ForName) > maxForName {
+		return invalid("Keep their name under %d characters", maxForName)
+	}
+	if s.Date != "" {
+		if _, err := time.Parse(time.DateOnly, s.Date); err != nil {
+			return invalid("That date doesn't look right")
+		}
+	}
+	switch s.Visibility {
+	case VisibleLink, VisibleFriends, VisibleChosen:
+	default:
+		return invalid("Pick who can see the list")
+	}
+	switch s.AdminsSee {
+	case SeeEverything, SeeTaken, SeeNothing:
+	default:
+		return invalid("Pick what you'll see of what's been bought")
+	}
+	return nil
+}
+
+// ItemInput is a thing to put on a list, or a change to one
+type ItemInput struct {
+	Name string `json:"name"`
+	URL  string `json:"url"`
+	// A picture of it, from the link's preview
+	Image   string `json:"image"`
+	Price   string `json:"price"`
+	Note    string `json:"note"`
+	Starred bool   `json:"starred"`
+	// From a giver adding it: something they already got that wasn't on the list,
+	// posted so the others know. Ignored from admins, and on changes.
+	Extra bool `json:"extra"`
+}
+
+func (in *ItemInput) clean() error {
+	in.Name = strings.TrimSpace(in.Name)
+	in.URL = strings.TrimSpace(in.URL)
+	in.Image = strings.TrimSpace(in.Image)
+	in.Price = strings.TrimSpace(in.Price)
+	in.Note = strings.TrimSpace(in.Note)
+	if in.Name == "" {
+		return invalid("Say what it is")
+	}
+	if utf8.RuneCountInString(in.Name) > maxName {
+		return invalid("Keep the name under %d characters", maxName)
+	}
+	if in.URL != "" {
+		// People paste "amazon.com/…" without the scheme
+		if !strings.Contains(in.URL, "://") {
+			in.URL = "https://" + in.URL
+		}
+		u, err := url.Parse(in.URL)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || len(in.URL) > maxURL {
+			return invalid("That link doesn't look right")
+		}
+	}
+	if in.Image != "" {
+		u, err := url.Parse(in.Image)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || len(in.Image) > maxURL {
+			return invalid("That picture's link doesn't look right")
+		}
+	}
+	if utf8.RuneCountInString(in.Price) > maxPrice {
+		return invalid("Keep the price short")
+	}
+	if utf8.RuneCountInString(in.Note) > maxNote {
+		return invalid("Keep the note under %d characters", maxNote)
+	}
+	return nil
+}
+
+// NewList is everything the walkthrough asks, sent at the end
+type NewList struct {
+	Settings
+	// Who runs it with the maker: their friends
+	Admins []string `json:"admins"`
+	// Who can see it, when Visibility is VisibleChosen: their friends
+	Viewers []string    `json:"viewers"`
+	Items   []ItemInput `json:"items"`
+}
+
+// Summary is a list as it shows on the home page (src/wish/types.ts ListSummary)
+type Summary struct {
+	ID string `json:"id"`
+	Settings
+	Admins    []models.User `json:"admins"`
+	ItemCount int           `json:"itemCount"`
+	Role      string        `json:"role"`
+	// Its day has passed
+	Ended bool `json:"ended"`
+}
+
+// Claim is someone getting a thing on a list, as far as the person asking may know of it
+// (src/wish/types.ts Claim)
+type Claim struct {
+	// Who's getting it: nil when the list's admins only see that it's taken
+	By *models.User `json:"by"`
+	// The person asking is the one getting it
+	Mine bool `json:"mine"`
+	// They have it already (always false when By is hidden)
+	Bought bool `json:"bought"`
+}
+
+// Item is a thing on a list (src/wish/types.ts Item)
+type Item struct {
+	ID      int64  `json:"id"`
+	Name    string `json:"name"`
+	URL     string `json:"url"`
+	Image   string `json:"image"`
+	Price   string `json:"price"`
+	Note    string `json:"note"`
+	Starred bool   `json:"starred"`
+	// A giver's idea rather than the admins' own: who suggested it
+	SuggestedBy *models.User `json:"suggestedBy"`
+	// A gift SuggestedBy already got that wasn't on the list
+	Extra bool `json:"extra"`
+	// The person asking may change or remove it
+	CanEdit bool `json:"canEdit"`
+	// Someone's getting it; nil when it's open, or when the asker isn't to know
+	Claim *Claim `json:"claim"`
+}
+
+// List is a whole list as one person sees it (src/wish/types.ts List)
+type List struct {
+	ID string `json:"id"`
+	Settings
+	CreatedBy string        `json:"createdBy"`
+	Admins    []models.User `json:"admins"`
+	// Who was picked to see it: only for its admins, when Visibility is VisibleChosen
+	Viewers []models.User `json:"viewers"`
+	Role    string        `json:"role"`
+	// The person asking may claim things on it
+	CanClaim bool `json:"canClaim"`
+	// Its day has passed: nothing new can be claimed or added by givers
+	Ended bool   `json:"ended"`
+	Items []Item `json:"items"`
+}
+
+// idAlphabet leaves out look-alikes (0/o, 1/l/i), since people read links aloud
+const idAlphabet = "abcdefghjkmnpqrstuvwxyz23456789"
+
+func newID() (string, error) {
+	b := make([]byte, 8)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	for i := range b {
+		b[i] = idAlphabet[int(b[i])%len(idAlphabet)]
+	}
+	return string(b), nil
+}
+
+const userColumns = `u.id, u.username, u.created_at, u.avatar_type, u.avatar_url, u.decoration, u.color_hue`
+
+func userFields(u *models.User) []any {
+	return []any{&u.ID, &u.Username, &u.CreatedAt, &u.AvatarType, &u.AvatarURL, &u.Decoration, &u.ColorHue}
+}
+
+// friendsOf selects the ids of userID's accepted friends. It takes userID twice.
+const friendsOf = `
+	SELECT user2 FROM friendships WHERE user1 = ? AND state = 'accepted'
+	UNION SELECT user1 FROM friendships WHERE user2 = ? AND state = 'accepted'`
+
+// Friends are userID's friends, by username: who they can pick to run or see a list
+func Friends(ctx context.Context, db *sql.DB, userID string) ([]models.User, error) {
+	return queryUsers(ctx, db, `SELECT `+userColumns+` FROM users u WHERE u.id IN (`+friendsOf+`) ORDER BY u.username`, userID, userID)
+}
+
+func queryUsers(ctx context.Context, q querier, query string, args ...any) ([]models.User, error) {
+	rows, err := q.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	users := []models.User{}
+	for rows.Next() {
+		var u models.User
+		if err := rows.Scan(userFields(&u)...); err != nil {
+			return nil, err
+		}
+		users = append(users, u)
+	}
+	return users, rows.Err()
+}
+
+type querier interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
+// onlyFriends checks every one of ids is a friend of userID (or, for keep, already there)
+func onlyFriends(ctx context.Context, db querier, userID string, ids []string, keep map[string]bool) ([]string, error) {
+	friends, err := queryUsers(ctx, db, `SELECT `+userColumns+` FROM users u WHERE u.id IN (`+friendsOf+`)`, userID, userID)
+	if err != nil {
+		return nil, err
+	}
+	ok := map[string]bool{}
+	for _, f := range friends {
+		ok[f.ID] = true
+	}
+	seen := map[string]bool{}
+	var out []string
+	for _, id := range ids {
+		if id == userID || seen[id] {
+			continue
+		}
+		if !ok[id] && !keep[id] {
+			return nil, invalid("You can only add your friends")
+		}
+		seen[id] = true
+		out = append(out, id)
+	}
+	return out, nil
+}
+
+// Create makes a list from the walkthrough's answers, with userID as its maker
+func Create(ctx context.Context, db *sql.DB, userID string, in NewList) (string, error) {
+	if err := in.Settings.clean(); err != nil {
+		return "", err
+	}
+	if len(in.Items) > maxItems {
+		return "", invalid("That's a lot of things: add the rest once it's made")
+	}
+	var items []ItemInput
+	for _, item := range in.Items {
+		// The walkthrough sends its empty rows too
+		if strings.TrimSpace(item.Name) == "" {
+			continue
+		}
+		if err := item.clean(); err != nil {
+			return "", err
+		}
+		item.Extra = false
+		items = append(items, item)
+	}
+	admins, err := onlyFriends(ctx, db, userID, in.Admins, nil)
+	if err != nil {
+		return "", err
+	}
+	var viewers []string
+	if in.Visibility == VisibleChosen {
+		if viewers, err = onlyFriends(ctx, db, userID, in.Viewers, nil); err != nil {
+			return "", err
+		}
+	}
+	id, err := newID()
+	if err != nil {
+		return "", err
+	}
+
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback()
+	s := in.Settings
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO wishlists (id, kind, title, description, for_name, occasion_date, visibility, admins_see, created_by)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, s.Kind, s.Title, s.Description, s.ForName, nullable(s.Date), s.Visibility, s.AdminsSee, userID); err != nil {
+		return "", err
+	}
+	for _, admin := range append([]string{userID}, admins...) {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO wishlist_admins (wishlist_id, user_id) VALUES (?, ?)`, id, admin); err != nil {
+			return "", err
+		}
+	}
+	for _, viewer := range viewers {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO wishlist_viewers (wishlist_id, user_id) VALUES (?, ?)`, id, viewer); err != nil {
+			return "", err
+		}
+	}
+	for _, item := range items {
+		if err := insertItem(ctx, tx, id, userID, item); err != nil {
+			return "", err
+		}
+	}
+	return id, tx.Commit()
+}
+
+func nullable(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
+}
+
+func insertItem(ctx context.Context, q querier, listID, userID string, item ItemInput) error {
+	// An extra comes already claimed and bought by whoever got it
+	var claimedBy any
+	if item.Extra {
+		claimedBy = userID
+	}
+	_, err := q.ExecContext(ctx, `
+		INSERT INTO wishlist_items (wishlist_id, name, url, image_url, price, note, starred, added_by, extra,
+			claimed_by, claimed_at, bought_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+			CASE WHEN ? THEN CURRENT_TIMESTAMP END, CASE WHEN ? THEN CURRENT_TIMESTAMP END)`,
+		listID, item.Name, item.URL, item.Image, item.Price, item.Note, item.Starred, userID, item.Extra,
+		claimedBy, item.Extra, item.Extra)
+	return err
+}
+
+// access is what one person may do with one list
+type access struct {
+	settings  Settings
+	createdBy string
+	admin     bool
+}
+
+// canClaim: givers can always claim; admins only when they see who's getting what anyway
+// (a parent buying for their kid), since otherwise they'd be claiming their own gifts
+func (a access) canClaim() bool { return !a.admin || a.settings.AdminsSee == SeeEverything }
+
+// seesSuggestions: givers always do; admins only when nothing's a surprise
+func (a access) seesSuggestions() bool { return !a.admin || a.settings.AdminsSee == SeeEverything }
+
+// canSee is whether userID may see list listID. It takes the list's id, then the user's,
+// four times over: see canSeeArgs.
+const canSee = `(
+	EXISTS (SELECT 1 FROM wishlist_admins a WHERE a.wishlist_id = w.id AND a.user_id = ?)
+	OR w.visibility = 'link'
+	OR (w.visibility = 'friends' AND EXISTS (
+		SELECT 1 FROM wishlist_admins a WHERE a.wishlist_id = w.id AND a.user_id IN (` + friendsOf + `)))
+	OR (w.visibility = 'chosen' AND EXISTS (
+		SELECT 1 FROM wishlist_viewers v WHERE v.wishlist_id = w.id AND v.user_id = ?))
+)`
+
+func canSeeArgs(userID string) []any { return []any{userID, userID, userID, userID} }
+
+// load is the list's settings and what userID may do with it, or ErrNotFound if they
+// can't see it
+func load(ctx context.Context, q querier, listID, userID string) (access, error) {
+	var a access
+	var occasionDate sql.NullString
+	err := q.QueryRowContext(ctx, `
+		SELECT w.kind, w.title, w.description, w.for_name, w.occasion_date, w.visibility, w.admins_see, w.created_by,
+			EXISTS (SELECT 1 FROM wishlist_admins a WHERE a.wishlist_id = w.id AND a.user_id = ?)
+		FROM wishlists w WHERE w.id = ? AND `+canSee,
+		append([]any{userID, listID}, canSeeArgs(userID)...)...).Scan(
+		&a.settings.Kind, &a.settings.Title, &a.settings.Description, &a.settings.ForName, &occasionDate,
+		&a.settings.Visibility, &a.settings.AdminsSee, &a.createdBy, &a.admin)
+	if err == sql.ErrNoRows {
+		return access{}, ErrNotFound
+	}
+	a.settings.Date = occasionDate.String
+	return a, err
+}
+
+// Get is the whole list as userID sees it: an admin sees only as much of the claims and
+// suggestions as the list's AdminsSee allows
+func Get(ctx context.Context, db *sql.DB, listID, userID string) (List, error) {
+	a, err := load(ctx, db, listID, userID)
+	if err != nil {
+		return List{}, err
+	}
+	list := List{ID: listID, Settings: a.settings, CreatedBy: a.createdBy, Role: RoleGiver, CanClaim: a.canClaim(), Viewers: []models.User{}, Items: []Item{}}
+	list.Ended = ended(a.settings.Date)
+	if a.admin {
+		list.Role = RoleAdmin
+	} else if _, err := db.ExecContext(ctx, `
+		INSERT INTO wishlist_saved (wishlist_id, user_id) VALUES (?, ?) ON CONFLICT DO NOTHING`, listID, userID); err != nil {
+		// Opening a list (from a shared link, say) puts it on their home page
+		return List{}, err
+	}
+	if list.Admins, err = admins(ctx, db, listID); err != nil {
+		return List{}, err
+	}
+	if a.admin && a.settings.Visibility == VisibleChosen {
+		if list.Viewers, err = queryUsers(ctx, db, `
+			SELECT `+userColumns+` FROM wishlist_viewers v JOIN users u ON u.id = v.user_id
+			WHERE v.wishlist_id = ? ORDER BY u.username`, listID); err != nil {
+			return List{}, err
+		}
+	}
+	isAdmin := map[string]bool{}
+	for _, admin := range list.Admins {
+		isAdmin[admin.ID] = true
+	}
+
+	rows, err := db.QueryContext(ctx, `
+		SELECT i.id, i.name, i.url, i.image_url, i.price, i.note, i.starred, i.extra, i.bought_at IS NOT NULL,
+			`+userColumns+`,
+			c.id, c.username, c.created_at, c.avatar_type, c.avatar_url, c.decoration, c.color_hue
+		FROM wishlist_items i
+		JOIN users u ON u.id = i.added_by
+		LEFT JOIN users c ON c.id = i.claimed_by
+		WHERE i.wishlist_id = ?
+		ORDER BY i.id`, listID)
+	if err != nil {
+		return List{}, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var item Item
+		var bought bool
+		var adder models.User
+		var claimer struct {
+			ID, Username, AvatarType, AvatarURL, Decoration sql.NullString
+			CreatedAt                                       sql.NullTime
+			ColorHue                                        sql.NullInt64
+		}
+		if err := rows.Scan(append(append([]any{&item.ID, &item.Name, &item.URL, &item.Image, &item.Price, &item.Note, &item.Starred, &item.Extra, &bought},
+			userFields(&adder)...),
+			&claimer.ID, &claimer.Username, &claimer.CreatedAt, &claimer.AvatarType, &claimer.AvatarURL, &claimer.Decoration, &claimer.ColorHue)...); err != nil {
+			return List{}, err
+		}
+		suggestion := !isAdmin[adder.ID]
+		if suggestion {
+			if !a.seesSuggestions() {
+				continue
+			}
+			item.SuggestedBy = &adder
+		}
+		item.CanEdit = adder.ID == userID || (a.admin && !suggestion) || (a.admin && a.seesSuggestions())
+		if claimer.ID.Valid {
+			by := models.User{ID: claimer.ID.String, Username: claimer.Username.String, CreatedAt: claimer.CreatedAt.Time,
+				AvatarType: claimer.AvatarType.String, AvatarURL: claimer.AvatarURL.String, Decoration: claimer.Decoration.String}
+			if claimer.ColorHue.Valid {
+				hue := int(claimer.ColorHue.Int64)
+				by.ColorHue = &hue
+			}
+			switch {
+			// Your own claim is never a surprise to you, whatever the list hides
+			case !a.admin || a.settings.AdminsSee == SeeEverything || by.ID == userID:
+				item.Claim = &Claim{By: &by, Mine: by.ID == userID, Bought: bought}
+			case a.settings.AdminsSee == SeeTaken:
+				item.Claim = &Claim{}
+			}
+		}
+		list.Items = append(list.Items, item)
+	}
+	return list, rows.Err()
+}
+
+func admins(ctx context.Context, q querier, listID string) ([]models.User, error) {
+	// The maker first, then the rest by name
+	return queryUsers(ctx, q, `
+		SELECT `+userColumns+` FROM wishlist_admins a
+		JOIN users u ON u.id = a.user_id
+		JOIN wishlists w ON w.id = a.wishlist_id
+		WHERE a.wishlist_id = ?
+		ORDER BY u.id != w.created_by, u.username`, listID)
+}
+
+// Mine are the lists userID runs; Shared are the ones their friends have shared with them,
+// or that they're getting something from. Soonest occasion first, then newest.
+func Mine(ctx context.Context, db *sql.DB, userID string) ([]Summary, error) {
+	return summaries(ctx, db, RoleAdmin, `w.id IN (SELECT wishlist_id FROM wishlist_admins WHERE user_id = ?)`, userID)
+}
+
+func Shared(ctx context.Context, db *sql.DB, userID string) ([]Summary, error) {
+	// Lists they can see that are their friends', picked for them, or opened from a
+	// link; and not over
+	return summaries(ctx, db, RoleGiver, `
+		w.id NOT IN (SELECT wishlist_id FROM wishlist_admins WHERE user_id = ?)
+		AND (w.occasion_date IS NULL OR w.occasion_date >= ?)
+		AND (
+			(w.visibility IN ('link', 'friends') AND EXISTS (
+				SELECT 1 FROM wishlist_admins a WHERE a.wishlist_id = w.id AND a.user_id IN (`+friendsOf+`)))
+			OR (w.visibility = 'chosen' AND EXISTS (
+				SELECT 1 FROM wishlist_viewers v WHERE v.wishlist_id = w.id AND v.user_id = ?))
+			OR (w.visibility = 'link' AND EXISTS (
+				SELECT 1 FROM wishlist_saved s WHERE s.wishlist_id = w.id AND s.user_id = ?))
+		)`, userID, today(), userID, userID, userID, userID)
+}
+
+func summaries(ctx context.Context, db *sql.DB, role, where string, args ...any) ([]Summary, error) {
+	rows, err := db.QueryContext(ctx, `
+		SELECT w.id, w.kind, w.title, w.description, w.for_name, w.occasion_date, w.visibility, w.admins_see,
+			(SELECT COUNT(*) FROM wishlist_items i WHERE i.wishlist_id = w.id AND i.added_by IN (
+				SELECT user_id FROM wishlist_admins a WHERE a.wishlist_id = w.id))
+		FROM wishlists w WHERE `+where+`
+		ORDER BY w.occasion_date IS NULL, w.occasion_date, w.created_at DESC`, args...)
+	if err != nil {
+		return nil, err
+	}
+	list := []Summary{}
+	for rows.Next() {
+		s := Summary{Role: role}
+		var occasionDate sql.NullString
+		if err := rows.Scan(&s.ID, &s.Kind, &s.Title, &s.Description, &s.ForName, &occasionDate, &s.Visibility, &s.AdminsSee, &s.ItemCount); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		s.Date = occasionDate.String
+		s.Ended = ended(s.Date)
+		list = append(list, s)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for i := range list {
+		if list[i].Admins, err = admins(ctx, db, list[i].ID); err != nil {
+			return nil, err
+		}
+	}
+	return list, nil
+}
+
+// Update is a list's new settings, admins and viewers
+type Update struct {
+	Settings
+	Admins  []string `json:"admins"`
+	Viewers []string `json:"viewers"`
+}
+
+// Change saves new answers to the walkthrough's questions. Only admins may; whoever made
+// the list stays one of them.
+func Change(ctx context.Context, db *sql.DB, listID, userID string, in Update) error {
+	a, err := load(ctx, db, listID, userID)
+	if err != nil {
+		return err
+	}
+	if !a.admin {
+		return ErrForbidden
+	}
+	if err := in.Settings.clean(); err != nil {
+		return err
+	}
+	keep := func(table string) (map[string]bool, error) {
+		users, err := queryUsers(ctx, db, `SELECT `+userColumns+` FROM `+table+` t JOIN users u ON u.id = t.user_id WHERE t.wishlist_id = ?`, listID)
+		set := map[string]bool{}
+		for _, u := range users {
+			set[u.ID] = true
+		}
+		return set, err
+	}
+	currentAdmins, err := keep("wishlist_admins")
+	if err != nil {
+		return err
+	}
+	currentViewers, err := keep("wishlist_viewers")
+	if err != nil {
+		return err
+	}
+	// Friends of whoever's changing it, or people already on it
+	newAdmins, err := onlyFriends(ctx, db, userID, append([]string{userID}, in.Admins...), currentAdmins)
+	if err != nil {
+		return err
+	}
+	newAdmins = append([]string{userID}, newAdmins...)
+	if !slices.Contains(newAdmins, a.createdBy) {
+		newAdmins = append(newAdmins, a.createdBy)
+	}
+	var newViewers []string
+	if in.Visibility == VisibleChosen {
+		if newViewers, err = onlyFriends(ctx, db, userID, in.Viewers, currentViewers); err != nil {
+			return err
+		}
+	}
+
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	s := in.Settings
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE wishlists SET kind = ?, title = ?, description = ?, for_name = ?, occasion_date = ?, visibility = ?, admins_see = ?
+		WHERE id = ?`, s.Kind, s.Title, s.Description, s.ForName, nullable(s.Date), s.Visibility, s.AdminsSee, listID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM wishlist_admins WHERE wishlist_id = ?`, listID); err != nil {
+		return err
+	}
+	for _, admin := range newAdmins {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO wishlist_admins (wishlist_id, user_id) VALUES (?, ?)`, listID, admin); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM wishlist_viewers WHERE wishlist_id = ?`, listID); err != nil {
+		return err
+	}
+	for _, viewer := range newViewers {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO wishlist_viewers (wishlist_id, user_id) VALUES (?, ?)`, listID, viewer); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// Delete removes a list and everything on it. Only its admins may.
+func Delete(ctx context.Context, db *sql.DB, listID, userID string) error {
+	a, err := load(ctx, db, listID, userID)
+	if err != nil {
+		return err
+	}
+	if !a.admin {
+		return ErrForbidden
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	// Children first: production's connection may not cascade
+	for _, table := range []string{"wishlist_items", "wishlist_viewers", "wishlist_admins", "wishlist_saved"} {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE wishlist_id = ?`, listID); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM wishlists WHERE id = ?`, listID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// AddItem puts a thing on a list: from an admin, one of the list's own; from anyone else
+// who can see it, a suggestion
+func AddItem(ctx context.Context, db *sql.DB, listID, userID string, in ItemInput) error {
+	a, err := load(ctx, db, listID, userID)
+	if err != nil {
+		return err
+	}
+	if a.admin {
+		in.Extra = false
+	} else if ended(a.settings.Date) {
+		return errEnded
+	}
+	if err := in.clean(); err != nil {
+		return err
+	}
+	var count int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM wishlist_items WHERE wishlist_id = ?`, listID).Scan(&count); err != nil {
+		return err
+	}
+	if count >= maxItems {
+		return invalid("This list is full")
+	}
+	return insertItem(ctx, db, listID, userID, in)
+}
+
+// item is one thing on a list, and what userID may do with it
+type item struct {
+	access
+	addedBy    string
+	suggestion bool
+	extra      bool
+	claimedBy  string
+}
+
+func loadItem(ctx context.Context, db *sql.DB, listID string, itemID int64, userID string) (item, error) {
+	a, err := load(ctx, db, listID, userID)
+	if err != nil {
+		return item{}, err
+	}
+	it := item{access: a}
+	var claimedBy sql.NullString
+	err = db.QueryRowContext(ctx, `
+		SELECT i.added_by, i.claimed_by, i.extra,
+			NOT EXISTS (SELECT 1 FROM wishlist_admins a WHERE a.wishlist_id = i.wishlist_id AND a.user_id = i.added_by)
+		FROM wishlist_items i WHERE i.id = ? AND i.wishlist_id = ?`, itemID, listID).Scan(&it.addedBy, &claimedBy, &it.extra, &it.suggestion)
+	if err == sql.ErrNoRows {
+		return item{}, ErrNotFound
+	}
+	if err != nil {
+		return item{}, err
+	}
+	// A suggestion kept from the admins isn't there, as far as they know
+	if it.suggestion && !a.seesSuggestions() {
+		return item{}, ErrNotFound
+	}
+	it.claimedBy = claimedBy.String
+	return it, nil
+}
+
+func (it item) canEdit(userID string) bool {
+	return it.addedBy == userID || (it.admin && !it.suggestion) || (it.admin && it.seesSuggestions())
+}
+
+// EditItem changes a thing on a list: its admins can change the list's own things, and
+// whoever suggested something can change their suggestion
+func EditItem(ctx context.Context, db *sql.DB, listID string, itemID int64, userID string, in ItemInput) error {
+	it, err := loadItem(ctx, db, listID, itemID, userID)
+	if err != nil {
+		return err
+	}
+	if !it.canEdit(userID) {
+		return ErrForbidden
+	}
+	if err := in.clean(); err != nil {
+		return err
+	}
+	_, err = db.ExecContext(ctx, `
+		UPDATE wishlist_items SET name = ?, url = ?, image_url = ?, price = ?, note = ?, starred = ? WHERE id = ?`,
+		in.Name, in.URL, in.Image, in.Price, in.Note, in.Starred, itemID)
+	return err
+}
+
+// RemoveItem takes a thing off a list, by the same rules as EditItem
+func RemoveItem(ctx context.Context, db *sql.DB, listID string, itemID int64, userID string) error {
+	it, err := loadItem(ctx, db, listID, itemID, userID)
+	if err != nil {
+		return err
+	}
+	if !it.canEdit(userID) {
+		return ErrForbidden
+	}
+	_, err = db.ExecContext(ctx, `DELETE FROM wishlist_items WHERE id = ?`, itemID)
+	return err
+}
+
+// ErrTaken is a claim on something someone else is already getting
+var ErrTaken = errors.New("someone's already getting that")
+
+// ClaimItem marks userID as getting a thing
+func ClaimItem(ctx context.Context, db *sql.DB, listID string, itemID int64, userID string) error {
+	it, err := loadItem(ctx, db, listID, itemID, userID)
+	if err != nil {
+		return err
+	}
+	if !it.canClaim() {
+		return ErrForbidden
+	}
+	if it.claimedBy == userID {
+		return nil
+	}
+	if ended(it.settings.Date) {
+		return errEnded
+	}
+	// Only if nobody beat them to it
+	res, err := db.ExecContext(ctx, `
+		UPDATE wishlist_items SET claimed_by = ?, claimed_at = CURRENT_TIMESTAMP, bought_at = NULL
+		WHERE id = ? AND claimed_by IS NULL`, userID, itemID)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		return ErrTaken
+	}
+	return nil
+}
+
+// Unclaim lets go of a thing userID was getting
+func Unclaim(ctx context.Context, db *sql.DB, listID string, itemID int64, userID string) error {
+	it, err := loadItem(ctx, db, listID, itemID, userID)
+	if err != nil {
+		return err
+	}
+	// An extra stays got: whoever posted it takes it off instead
+	if it.claimedBy != userID || it.extra {
+		return ErrForbidden
+	}
+	_, err = db.ExecContext(ctx, `
+		UPDATE wishlist_items SET claimed_by = NULL, claimed_at = NULL, bought_at = NULL WHERE id = ?`, itemID)
+	return err
+}
+
+// MarkBought says userID has (or hasn't yet) bought a thing they claimed
+func MarkBought(ctx context.Context, db *sql.DB, listID string, itemID int64, userID string, bought bool) error {
+	it, err := loadItem(ctx, db, listID, itemID, userID)
+	if err != nil {
+		return err
+	}
+	if it.claimedBy != userID {
+		return ErrForbidden
+	}
+	_, err = db.ExecContext(ctx, `
+		UPDATE wishlist_items SET bought_at = CASE WHEN ? THEN CURRENT_TIMESTAMP END WHERE id = ?`, bought, itemID)
+	return err
+}

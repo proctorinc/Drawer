@@ -1,0 +1,173 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type {
+  ItemInput,
+  LinkPreview,
+  ListSettings,
+  ListSummary,
+  WishList,
+} from './types';
+import type { User } from '@/api/Api';
+import { fetchAPI } from '@/api/apiClient';
+
+// Everything lives under 'wish', so invalidating that refreshes it all
+export const wishKeys = {
+  all: ['wish'] as const,
+  home: ['wish', 'home'] as const,
+  friends: ['wish', 'friends'] as const,
+  list: (id: string) => ['wish', 'list', id] as const,
+};
+
+/** A failed request, with its HTTP status so a 404 can read as "not shared with you" */
+export type WishError = Error & { status: number };
+
+async function call<T>(
+  method: 'GET' | 'POST' | 'PUT' | 'DELETE',
+  path: string,
+  body?: unknown,
+): Promise<T> {
+  const response = await fetchAPI(method, path, {
+    body: body === undefined ? undefined : JSON.stringify(body),
+    headers:
+      body === undefined ? undefined : { 'Content-Type': 'application/json' },
+  });
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    const error: WishError = Object.assign(
+      new Error(data.error ?? `Request failed (${response.status})`),
+      { status: response.status },
+    );
+    throw error;
+  }
+  if (response.status === 204) return undefined as T;
+  return response.json();
+}
+
+export const isNotFound = (error: unknown) =>
+  (error as WishError | null)?.status === 404;
+
+const retry = (failures: number, error: Error) =>
+  !isNotFound(error) && failures < 3;
+
+export const useHome = () =>
+  useQuery({
+    queryKey: wishKeys.home,
+    queryFn: () =>
+      call<{ mine: Array<ListSummary>; shared: Array<ListSummary> }>(
+        'GET',
+        '/wishlist/lists',
+      ),
+    retry,
+  });
+
+/** Your friends, to pick who runs or sees a list */
+export const useFriends = () =>
+  useQuery({
+    queryKey: wishKeys.friends,
+    queryFn: async () =>
+      (await call<{ friends: Array<User> }>('GET', '/wishlist/friends'))
+        .friends,
+  });
+
+export const useList = (id: string) =>
+  useQuery({
+    queryKey: wishKeys.list(id),
+    queryFn: () => call<WishList>('GET', `/wishlist/lists/${id}`),
+    retry,
+    // Claims change under you while you shop: check back now and then
+    staleTime: 15_000,
+    refetchInterval: 30_000,
+  });
+
+export type NewList = ListSettings & {
+  admins: Array<string>;
+  viewers: Array<string>;
+  items: Array<ItemInput>;
+};
+
+/** Every change to a list answers with the list as it is now */
+const useListMutation = <TVars>(
+  id: string,
+  request: (vars: TVars) => Promise<WishList>,
+) => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: request,
+    onSuccess: (list) => {
+      queryClient.setQueryData(wishKeys.list(list.id), list);
+      void queryClient.invalidateQueries({ queryKey: wishKeys.home });
+    },
+    // Someone else's claim may have beaten yours: show the list as it is
+    onError: () =>
+      void queryClient.invalidateQueries({ queryKey: wishKeys.list(id) }),
+  });
+};
+
+export const useCreateList = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (list: NewList) =>
+      call<WishList>('POST', '/wishlist/lists', list),
+    onSuccess: (list) => {
+      queryClient.setQueryData(wishKeys.list(list.id), list);
+      void queryClient.invalidateQueries({ queryKey: wishKeys.home });
+    },
+  });
+};
+
+export const useChangeList = (id: string) =>
+  useListMutation(
+    id,
+    (
+      settings: ListSettings & {
+        admins: Array<string>;
+        viewers: Array<string>;
+      },
+    ) => call<WishList>('PUT', `/wishlist/lists/${id}`, settings),
+  );
+
+export const useDeleteList = (id: string) => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => call<void>('DELETE', `/wishlist/lists/${id}`),
+    onSuccess: () => {
+      queryClient.removeQueries({ queryKey: wishKeys.list(id) });
+      void queryClient.invalidateQueries({ queryKey: wishKeys.home });
+    },
+  });
+};
+
+export const useAddItem = (id: string) =>
+  useListMutation(id, (item: ItemInput) =>
+    call<WishList>('POST', `/wishlist/lists/${id}/items`, item),
+  );
+
+export const useEditItem = (id: string) =>
+  useListMutation(id, ({ itemId, item }: { itemId: number; item: ItemInput }) =>
+    call<WishList>('PUT', `/wishlist/lists/${id}/items/${itemId}`, item),
+  );
+
+export const useRemoveItem = (id: string) =>
+  useListMutation(id, (itemId: number) =>
+    call<WishList>('DELETE', `/wishlist/lists/${id}/items/${itemId}`),
+  );
+
+export const useClaim = (id: string) =>
+  useListMutation(id, ({ itemId, claim }: { itemId: number; claim: boolean }) =>
+    call<WishList>(
+      claim ? 'POST' : 'DELETE',
+      `/wishlist/lists/${id}/items/${itemId}/claim`,
+    ),
+  );
+
+export const useMarkBought = (id: string) =>
+  useListMutation(
+    id,
+    ({ itemId, bought }: { itemId: number; bought: boolean }) =>
+      call<WishList>('PUT', `/wishlist/lists/${id}/items/${itemId}/bought`, {
+        bought,
+      }),
+  );
+
+/** What a pasted link is selling. A shop that won't say gives back just the link. */
+export const fetchPreview = (url: string) =>
+  call<LinkPreview>('GET', `/wishlist/preview?url=${encodeURIComponent(url)}`);

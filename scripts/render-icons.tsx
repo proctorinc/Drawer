@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
 import LogoIcon from '../src/components/logo/LogoIcon';
 import { MARK_SVG } from '../src/mini/brand';
+import { MARK_SVG as WISH_MARK_SVG } from '../src/wish/brand';
 
 const PUBLIC = join(import.meta.dirname, '..', 'public');
 const work = mkdtempSync(join(tmpdir(), 'doodle-icons-'));
@@ -82,6 +83,25 @@ resize(mark.png, 32, 'mini/favicon-32x32.png');
 resize(markOnPaper.png, 512, 'mini/icon-512.png');
 resize(markOnPaper.png, 192, 'mini/icon-192.png');
 resize(markOnPaper.png, 180, 'mini/apple-touch-icon.png');
+
+// Wishlist, at /wish, has its own too (see wish.html and src/wish/brand.ts)
+const wishMark = rasterize(
+  'wishlist',
+  WISH_MARK_SVG.replace('<svg ', '<svg width="512" height="512" '),
+);
+const wishOnPaper = rasterize(
+  'wishlist-paper',
+  // Inset on its paper, since home screens crop their icons' corners
+  WISH_MARK_SVG.replace(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">',
+    '<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="-6 -6 44 44"><rect x="-6" y="-6" width="44" height="44" fill="#fcf5ee"/>',
+  ),
+);
+writeFileSync(join(PUBLIC, 'wish/favicon.svg'), WISH_MARK_SVG);
+resize(wishMark.png, 32, 'wish/favicon-32x32.png');
+resize(wishOnPaper.png, 512, 'wish/icon-512.png');
+resize(wishOnPaper.png, 192, 'wish/icon-192.png');
+resize(wishOnPaper.png, 180, 'wish/apple-touch-icon.png');
 
 console.log(
   `Icons written to ${PUBLIC}`,

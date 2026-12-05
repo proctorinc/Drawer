@@ -4,6 +4,7 @@ import (
 	"drawer-service-backend/internal/apps"
 	"drawer-service-backend/internal/apps/crossword"
 	"drawer-service-backend/internal/apps/doodle"
+	"drawer-service-backend/internal/apps/wishlist"
 	"drawer-service-backend/internal/config"
 	"drawer-service-backend/internal/db"
 	"drawer-service-backend/internal/routes"
@@ -40,7 +41,7 @@ func main() {
 	}
 
 	// The apps this server runs (APP): each starts its own tickers and adds its own routes
-	enabled, err := apps.Select(cfg.Apps, doodle.App, crossword.App)
+	enabled, err := apps.Select(cfg.Apps, doodle.App, crossword.App, wishlist.App)
 	if err != nil {
 		log.Fatalf("CRITICAL: %v", err)
 	}

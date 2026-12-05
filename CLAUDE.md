@@ -9,7 +9,7 @@
 
 ## Apps
 
-The server hosts several apps (the Daily Doodle, Late Edition) on one backend and database.
+The server hosts several apps (the Daily Doodle, Late Edition, Wishlist) on one backend and database.
 Each lives in `server/internal/apps/<name>` and brings its own API routes, tickers and cron
 jobs; `server/internal/routes/routes.go` is the shared core (sign-in, users, friends, push,
 admin basics). The `APP` env var picks the apps a server runs: `all` (default), or names like
