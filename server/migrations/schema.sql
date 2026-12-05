@@ -262,3 +262,10 @@ CREATE TABLE wishlist_saved (
     FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
 );
 CREATE INDEX idx_wishlist_saved_user_id ON wishlist_saved (user_id);
+CREATE TABLE wishlist_image_searches (
+    item_id INTEGER PRIMARY KEY,
+    provider TEXT NOT NULL,
+    found INTEGER NOT NULL DEFAULT 0,
+    searched_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (item_id) REFERENCES wishlist_items (id) ON DELETE CASCADE
+);

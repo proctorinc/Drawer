@@ -19,6 +19,8 @@ import (
 var App = apps.App{
 	Name:   "wishlist",
 	Routes: routes,
+	// Finds pictures for things that have none, a few each tick
+	Tick: tickFillPictures,
 }
 
 func routes(r apps.Routers) {
