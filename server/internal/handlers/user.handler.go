@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
 )
@@ -526,4 +527,45 @@ func HandleUpdateColor(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{"colorHue": hue})
+}
+
+// maxFullName is the longest real name we keep
+const maxFullName = 80
+
+// cleanFullName tidies a typed real name ("  ann   lee " → "ann lee") and checks it has a
+// first and a last name
+func cleanFullName(raw string) (string, error) {
+	name := strings.Join(strings.Fields(raw), " ")
+	if utf8.RuneCountInString(name) > maxFullName {
+		return "", fmt.Errorf("Keep your name under %d characters", maxFullName)
+	}
+	if len(strings.Fields(name)) < 2 {
+		return "", errors.New("Enter your first and last name")
+	}
+	return name, nil
+}
+
+// HandleUpdateFullName saves your real name on your account
+func HandleUpdateFullName(c *gin.Context) {
+	requester := middleware.GetUser(c)
+	appCtx := requestContext.GetCtx(c)
+
+	var body struct {
+		FullName string `json:"fullName"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		c.AbortWithStatusJSON(http.StatusBadRequest, gin.H{"error": "Invalid request body"})
+		return
+	}
+	name, err := cleanFullName(body.FullName)
+	if err != nil {
+		c.AbortWithStatusJSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if err := queries.UpdateUserFullName(appCtx.DB, c.Request.Context(), requester.ID, name); err != nil {
+		log.Printf("Error updating full name for %s: %v", requester.ID, err)
+		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "Failed to save your name"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"fullName": name})
 }

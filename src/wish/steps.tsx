@@ -23,11 +23,20 @@ import {
   youAll,
 } from './words';
 import { emptyItem } from './types';
-import { Avatar, ChoiceCard, Loading, Message, TextField } from './ui';
+import {
+  Avatar,
+  Button,
+  Chip,
+  ChoiceCard,
+  FieldLabel,
+  Loading,
+  Message,
+  TextField,
+  displayName,
+} from './ui';
 import type { AdminsSee, ItemInput, ListSettings, Visibility } from './types';
 import type { FC, ReactNode } from 'react';
 import type { User } from '@/api/Api';
-import { cn } from '@/utils';
 
 /** Everything the walkthrough has been told so far */
 export type Draft = ListSettings & {
@@ -70,11 +79,11 @@ export const Question: FC<{ children: ReactNode; sub?: ReactNode }> = ({
   children,
   sub,
 }) => (
-  <div className="flex flex-col gap-1.5">
-    <h1 className="font-accent font-bold text-[2.5rem] leading-[0.95]">
+  <div className="flex flex-col gap-2">
+    <h1 className="text-[2.3rem] leading-[1.05] tracking-[-0.01em] text-(--w-deep)">
       {children}
     </h1>
-    {sub && <p className="text-pencil text-lg leading-snug">{sub}</p>}
+    {sub && <p className="text-lg leading-snug text-(--w-soft)">{sub}</p>}
   </div>
 );
 
@@ -150,10 +159,8 @@ export const OccasionStep: FC<StepProps & { autoFocus?: boolean }> = ({
         }}
       />
     )}
-    <div className="flex flex-col gap-2">
-      <span className="font-accent font-bold text-xl leading-none">
-        what's the occasion?
-      </span>
+    <div className="flex flex-col gap-2.5">
+      <FieldLabel>what's the occasion?</FieldLabel>
       <div
         role="radiogroup"
         aria-label="occasion"
@@ -162,11 +169,12 @@ export const OccasionStep: FC<StepProps & { autoFocus?: boolean }> = ({
         {OCCASIONS.map((occasion) => {
           const selected = draft.occasion === occasion.id;
           return (
-            <button
+            <Chip
               key={occasion.id}
-              type="button"
               role="radio"
               aria-checked={selected}
+              on={selected}
+              icon={occasion.icon}
               onClick={() =>
                 change({
                   occasion: occasion.id,
@@ -177,23 +185,18 @@ export const OccasionStep: FC<StepProps & { autoFocus?: boolean }> = ({
                   endsOn: draft.endsOn || !!occasion.date,
                 })
               }
-              className={cn(
-                'press flex items-center gap-2 px-3.5 py-2 font-accent font-bold text-lg leading-none border-2 border-ink rounded-full cursor-pointer',
-                selected
-                  ? 'bg-butter shadow-pencil-sm'
-                  : 'bg-white hover:bg-butter/30 shadow-pencil-sm',
-              )}
             >
-              <FontAwesomeIcon icon={occasion.icon} className="text-sm" />
               {occasion.label}
-            </button>
+            </Chip>
           );
         })}
         {/* None of those: name it yourself */}
-        <button
-          type="button"
+        <Chip
           role="radio"
           aria-checked={draft.occasion === CUSTOM}
+          on={draft.occasion === CUSTOM}
+          dashed
+          icon={faPen}
           onClick={() => {
             change({
               occasion: CUSTOM,
@@ -206,16 +209,9 @@ export const OccasionStep: FC<StepProps & { autoFocus?: boolean }> = ({
               0,
             );
           }}
-          className={cn(
-            'press flex items-center gap-2 px-3.5 py-2 font-accent font-bold text-lg leading-none border-2 border-dashed border-ink rounded-full shadow-pencil-sm cursor-pointer',
-            draft.occasion === CUSTOM
-              ? 'bg-butter border-solid'
-              : 'bg-white hover:bg-butter/30',
-          )}
         >
-          <FontAwesomeIcon icon={faPen} className="text-sm" />
           something else
-        </button>
+        </Chip>
       </div>
     </div>
     <TextField
@@ -231,13 +227,8 @@ export const OccasionStep: FC<StepProps & { autoFocus?: boolean }> = ({
       onChange={(e) => change({ title: e.target.value, titleEdited: true })}
     />
     <EndsField draft={draft} change={change} />
-    <label htmlFor="wish-description" className="flex flex-col gap-1.5">
-      <span className="font-accent font-bold text-xl leading-none">
-        anything givers should know?
-        <span className="ml-2 font-sans font-normal text-base text-pencil">
-          optional
-        </span>
-      </span>
+    <label htmlFor="wish-description" className="flex flex-col gap-2">
+      <FieldLabel hint="optional">anything givers should know?</FieldLabel>
       <textarea
         id="wish-description"
         rows={3}
@@ -245,7 +236,7 @@ export const OccasionStep: FC<StepProps & { autoFocus?: boolean }> = ({
         placeholder={descriptionHint(draft)}
         value={draft.description}
         onChange={(e) => change({ description: e.target.value })}
-        className="w-full px-4 py-3 bg-white border-2 border-ink rounded-sketch-alt text-lg leading-snug outline-none resize-y focus:bg-butter/30 placeholder:text-pencil/60"
+        className="wish-field leading-snug resize-y"
       />
     </label>
   </div>
@@ -261,10 +252,8 @@ const descriptionHint = (draft: Draft) =>
 
 /** When the list ends: after a day, or never */
 const EndsField: FC<StepProps> = ({ draft, change }) => (
-  <div className="flex flex-col gap-2">
-    <span className="font-accent font-bold text-xl leading-none">
-      does it end?
-    </span>
+  <div className="flex flex-col gap-2.5">
+    <FieldLabel>does it end?</FieldLabel>
     <div
       role="radiogroup"
       aria-label="does it end"
@@ -274,20 +263,16 @@ const EndsField: FC<StepProps> = ({ draft, change }) => (
         { on: true, label: 'after a day', icon: faCalendarDay },
         { on: false, label: 'keeps going', icon: faInfinity },
       ].map(({ on, label, icon }) => (
-        <button
+        <Chip
           key={label}
-          type="button"
           role="radio"
           aria-checked={draft.endsOn === on}
+          on={draft.endsOn === on}
+          icon={icon}
           onClick={() => change({ endsOn: on })}
-          className={cn(
-            'press flex items-center gap-2 px-3.5 py-2 font-accent font-bold text-lg leading-none border-2 border-ink rounded-full shadow-pencil-sm cursor-pointer',
-            draft.endsOn === on ? 'bg-butter' : 'bg-white hover:bg-butter/30',
-          )}
         >
-          <FontAwesomeIcon icon={icon} className="text-sm" />
           {label}
-        </button>
+        </Chip>
       ))}
     </div>
     {draft.endsOn ? (
@@ -298,15 +283,15 @@ const EndsField: FC<StepProps> = ({ draft, change }) => (
           aria-label="the day of the occasion"
           value={draft.date}
           onChange={(e) => change({ date: e.target.value })}
-          className="w-full px-4 py-3 bg-white border-2 border-ink rounded-sketch-alt text-xl outline-none focus:bg-butter/30"
+          className="wish-field"
         />
-        <p className="text-pencil leading-snug">
+        <p className="text-sm leading-snug text-(--w-soft)">
           the day of the occasion. the list wraps up after it and leaves
           friends' home pages.
         </p>
       </>
     ) : (
-      <p className="text-pencil leading-snug">
+      <p className="text-sm leading-snug text-(--w-soft)">
         it stays up until you delete it: good for an anytime list.
       </p>
     )}
@@ -339,8 +324,11 @@ const FriendPicker: FC<{
     );
 
   const isPicked = (user: User) => picked.some((p) => p.id === user.id);
-  const shown = friends.data.filter((f) =>
-    f.username.toLowerCase().includes(filter.trim().toLowerCase()),
+  const query = filter.trim().toLowerCase();
+  const shown = friends.data.filter(
+    (f) =>
+      f.username.toLowerCase().includes(query) ||
+      (f.fullName ?? '').toLowerCase().includes(query),
   );
   return (
     <div className="flex flex-col gap-2.5">
@@ -350,18 +338,19 @@ const FriendPicker: FC<{
           placeholder="find a friend"
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
-          className="w-full px-3.5 py-2 bg-white border-2 border-ink rounded-sketch-alt text-lg outline-none focus:bg-butter/30"
+          className="wish-field"
         />
       )}
       <div role="group" aria-label={label} className="flex flex-wrap gap-2">
         {shown.map((friend) => {
           const on = isPicked(friend);
           return (
-            <button
+            <Chip
               key={friend.id}
-              type="button"
               role="checkbox"
               aria-checked={on}
+              on={on}
+              className="py-1 pl-1 pr-3.5"
               onClick={() =>
                 onChange(
                   on
@@ -369,15 +358,11 @@ const FriendPicker: FC<{
                     : [...picked, friend],
                 )
               }
-              className={cn(
-                'press flex items-center gap-2 py-1 pl-1 pr-3 border-2 border-ink rounded-full shadow-pencil-sm cursor-pointer',
-                on ? 'bg-butter' : 'bg-white hover:bg-butter/30',
-              )}
             >
-              <Avatar user={friend} size="xs" />
-              <span className="text-lg leading-none">{friend.username}</span>
+              <Avatar user={friend} size="md" />
+              {displayName(friend)}
               {on && <FontAwesomeIcon icon={faCheck} className="text-xs" />}
-            </button>
+            </Chip>
           );
         })}
       </div>
@@ -409,7 +394,7 @@ export const TeamStep: FC<StepProps> = ({ draft, change }) => (
       selected={draft.admins.length === 0}
       onSelect={() => change({ admins: [] })}
     />
-    <span className="pt-1 text-pencil">or pick friends:</span>
+    <span className="pt-1 italic text-(--w-soft)">or pick friends:</span>
     <FriendPicker
       label="who runs it with you"
       picked={draft.admins}
@@ -442,10 +427,8 @@ export const VisibilityStep: FC<StepProps> = ({ draft, change }) => (
       })}
     </div>
     {draft.visibility === 'chosen' && (
-      <div className="flex flex-col gap-2 pt-2 animate-rise">
-        <span className="font-accent font-bold text-xl leading-none">
-          who gets to see it?
-        </span>
+      <div className="flex flex-col gap-2.5 pt-2 animate-rise">
+        <FieldLabel>who gets to see it?</FieldLabel>
         <FriendPicker
           label="who can see it"
           picked={draft.viewers}
@@ -523,14 +506,15 @@ export const ItemsStep: FC<StepProps> = ({ draft, change }) => {
           }
         />
       ))}
-      <button
-        type="button"
+      <Button
+        variant="dashed"
+        size="sm"
+        icon={faPlus}
+        className="self-start"
         onClick={() => change({ items: [...draft.items, emptyItem()] })}
-        className="press self-start flex items-center gap-2 px-4 py-2 font-accent font-bold text-lg leading-none bg-white border-2 border-dashed border-ink rounded-full cursor-pointer hover:bg-butter/30"
       >
-        <FontAwesomeIcon icon={faPlus} />
         another
-      </button>
+      </Button>
     </div>
   );
 };

@@ -22,11 +22,11 @@ import {
   teamQuestion,
   visibilityDone,
 } from './steps';
-import { ADMINS_SEE, KINDS, VISIBILITY, occasionDate } from './words';
-import { Message, names } from './ui';
+import { ADMINS_SEE, KINDS, VISIBILITY, occasionDate, themeOf } from './words';
+import { Button, Message, names } from './ui';
+import { useOccasionTheme } from './theme';
 import type { Draft } from './steps';
 import type { FC, ReactNode } from 'react';
-import Button from '@/components/Button';
 import { cn } from '@/utils';
 
 type Step = {
@@ -72,13 +72,13 @@ const STEPS: Array<Step> = [
     answer: (d) => (
       <>
         {d.title}
-        <span className="block text-base text-pencil">
+        <span className="block text-sm italic text-(--w-soft)">
           {d.endsOn && d.date
             ? `ends after ${occasionDate(d.date)}`
             : 'keeps going'}
         </span>
         {d.description.trim() && (
-          <span className="block text-base text-pencil line-clamp-2">
+          <span className="block text-sm text-(--w-soft) line-clamp-2">
             {d.description.trim()}
           </span>
         )}
@@ -134,7 +134,7 @@ const STEPS: Array<Step> = [
 /** The steps' progress: a segment each, filled up to where you are */
 const Progress: FC<{ step: number }> = ({ step }) => (
   <div className="flex flex-col gap-1.5">
-    <p className="text-sm tracking-[0.2em] text-pencil">
+    <p className="text-sm italic text-(--w-soft)">
       {step < STEPS.length
         ? `step ${step + 1} of ${STEPS.length}`
         : 'last look'}
@@ -150,8 +150,12 @@ const Progress: FC<{ step: number }> = ({ step }) => (
         <span
           key={s.id}
           className={cn(
-            'h-2.5 flex-1 border-2 border-ink rounded-full transition-colors duration-300',
-            i < step ? 'bg-ink' : i === step ? 'bg-butter' : 'bg-white',
+            'h-1.5 flex-1 rounded-full transition-colors duration-300',
+            i < step
+              ? 'bg-(--w-ink)'
+              : i === step
+                ? 'bg-(--w-deep)/50'
+                : 'bg-(--w-card)',
           )}
         />
       ))}
@@ -164,21 +168,21 @@ const Review: FC<{ draft: Draft; goTo: (step: number) => void }> = ({
   draft,
   goTo,
 }) => (
-  <ul className="flex flex-col border-2 border-ink rounded-sketch bg-white divide-y-2 divide-line overflow-hidden">
+  <ul className="flex flex-col rounded-3xl bg-(--w-card) divide-y divide-(--w-chip) overflow-hidden">
     {STEPS.map((step, i) => (
       <li key={step.id}>
         <button
           type="button"
           onClick={() => goTo(i)}
-          className="flex items-start gap-3 w-full px-4 py-3 text-left cursor-pointer hover:bg-butter/25"
+          className="flex items-start gap-3 w-full px-4 py-3.5 text-left cursor-pointer hover:bg-(--w-banner)"
         >
-          <span className="w-16 shrink-0 pt-0.5 text-sm tracking-[0.15em] text-pencil">
+          <span className="w-16 shrink-0 pt-1 text-sm italic text-(--w-soft)">
             {step.label}
           </span>
-          <span className="flex-1 min-w-0 text-xl leading-snug break-words">
+          <span className="flex-1 min-w-0 text-lg leading-snug break-words">
             {step.answer(draft)}
           </span>
-          <span className="pt-0.5 text-sm text-pencil underline decoration-dotted">
+          <span className="pt-1 text-sm text-(--w-soft) underline decoration-dotted">
             change
           </span>
         </button>
@@ -195,6 +199,8 @@ const NewListPage = () => {
   const navigate = useNavigate();
   const create = useCreateList();
   const [draft, setDraft] = useState<Draft>(emptyDraft);
+  // The page takes on the occasion's colors as soon as it's picked
+  useOccasionTheme(themeOf(draft));
   const [step, setStep] = useState(0);
   // Came from the last look to change one answer: going on goes straight back there
   const [fromReview, setFromReview] = useState(false);
@@ -235,6 +241,7 @@ const NewListPage = () => {
         date: draft.endsOn ? draft.date : '',
         visibility: draft.visibility,
         adminsSee: draft.adminsSee,
+        occasion: draft.occasion,
         admins: draft.admins.map((u) => u.id),
         viewers:
           draft.visibility === 'chosen' ? draft.viewers.map((u) => u.id) : [],
@@ -270,7 +277,7 @@ const NewListPage = () => {
           to="/wish"
           aria-label="stop making this list"
           title="stop"
-          className="grid place-items-center size-8 -mt-1 text-pencil hover:text-ink"
+          className="grid place-items-center size-8 -mt-1 text-(--w-soft) hover:text-(--w-ink)"
         >
           <FontAwesomeIcon icon={faXmark} className="text-xl" />
         </Link>
@@ -306,24 +313,17 @@ const NewListPage = () => {
         {create.isError && <Message error>{create.error.message}</Message>}
 
         {/* Back and on, stuck to the bottom in thumb's reach */}
-        <div className="sticky bottom-0 z-10 flex items-center gap-3 -mx-4 px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] bg-linear-to-t from-[#fcf5ee] from-70% to-transparent">
+        <div className="sticky bottom-0 z-10 flex items-center gap-3 -mx-4 px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] bg-linear-to-t from-(--w-page) from-70% to-transparent">
           {step > 0 && !fromReview && (
-            <Button
-              type="button"
-              variant="base"
-              size="sm"
-              icon={faArrowLeft}
-              disableLoad
-              onClick={back}
-            >
+            <Button variant="soft" icon={faArrowLeft} onClick={back}>
               back
             </Button>
           )}
           <Button
             type="submit"
             className="flex-1"
-            disableLoad
             disabled={!canGoOn || create.isPending}
+            busy={create.isPending}
           >
             {reviewing ? (
               create.isPending ? (
@@ -334,7 +334,7 @@ const NewListPage = () => {
             ) : (
               <>
                 {continueLabel}
-                <FontAwesomeIcon icon={faChevronRight} className="text-lg" />
+                <FontAwesomeIcon icon={faChevronRight} className="text-xs" />
               </>
             )}
           </Button>

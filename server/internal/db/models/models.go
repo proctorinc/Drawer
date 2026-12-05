@@ -61,8 +61,11 @@ type PromptSuggestion struct {
 
 // User represents basic user profile information.
 type User struct {
-	ID         string    `json:"id"`
-	Username   string    `json:"username"`
+	ID       string `json:"id"`
+	Username string `json:"username"`
+	// FullName is their real name, asked for by Wishlist; "" until they've given it.
+	// Only filled in where a query reads it (Wishlist, and your own /me)
+	FullName   string    `json:"fullName,omitempty"`
 	Email      string    `json:"-"` // Private: only an Account sends it
 	Role       string    `json:"-"` // Omitted from JSON responses
 	CreatedAt  time.Time `json:"createdAt"`

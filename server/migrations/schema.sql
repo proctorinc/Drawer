@@ -8,7 +8,7 @@ CREATE TABLE users (
     username TEXT UNIQUE NOT NULL,
     email TEXT UNIQUE NOT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-, role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'admin')), avatar_type VARCHAR (255) NOT NULL DEFAULT 'default', avatar_url VARCHAR (255) NOT NULL DEFAULT '', clerk_id TEXT, decoration TEXT NOT NULL DEFAULT '', stats_start_day TEXT, color_hue INTEGER);
+, role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'admin')), avatar_type VARCHAR (255) NOT NULL DEFAULT 'default', avatar_url VARCHAR (255) NOT NULL DEFAULT '', clerk_id TEXT, decoration TEXT NOT NULL DEFAULT '', stats_start_day TEXT, color_hue INTEGER, full_name TEXT NOT NULL DEFAULT '');
 CREATE TABLE user_submissions (
     id TEXT PRIMARY KEY,
     user_id TEXT NOT NULL,
@@ -213,7 +213,7 @@ CREATE TABLE wishlists (
     visibility TEXT NOT NULL CHECK (visibility IN ('link', 'friends', 'chosen')),
     admins_see TEXT NOT NULL CHECK (admins_see IN ('everything', 'taken', 'nothing')),
     created_by TEXT NOT NULL,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, occasion TEXT NOT NULL DEFAULT '',
     FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE CASCADE
 );
 CREATE INDEX idx_wishlists_created_by ON wishlists (created_by);

@@ -14,13 +14,13 @@ import {
   teamQuestion,
   visibilityDone,
 } from './steps';
-import { Loading, Message, SectionHead } from './ui';
+import { Button, Loading, Message, SectionHead, useConfirm } from './ui';
+import { useOccasionTheme } from './theme';
+import { themeOf } from './words';
 import type { Draft } from './steps';
 import type { WishList } from './types';
 import type { FC } from 'react';
 import useAuth from '@/auth/hooks/useAuth';
-import Button from '@/components/Button';
-import { useConfirm } from '@/components/Confirm';
 
 const route = getRouteApi('/wish/$id/settings');
 
@@ -32,7 +32,7 @@ const toDraft = (list: WishList, myId: string): Draft => ({
   date: list.date,
   visibility: list.visibility,
   adminsSee: list.adminsSee,
-  occasion: '',
+  occasion: list.occasion,
   // It has a name already: picking an occasion here shouldn't change it
   titleEdited: true,
   endsOn: list.date !== '',
@@ -50,6 +50,7 @@ const Settings: FC<{ list: WishList }> = ({ list }) => {
   const confirm = useConfirm();
   const myId = useAuth().user?.id ?? '';
   const [draft, setDraft] = useState<Draft>(() => toDraft(list, myId));
+  useOccasionTheme(themeOf(draft));
   const change = (changes: Partial<Draft>) =>
     setDraft((d) => ({ ...d, ...changes }));
   const valid = occasionDone(draft) && visibilityDone(draft);
@@ -67,6 +68,7 @@ const Settings: FC<{ list: WishList }> = ({ list }) => {
         date: draft.endsOn ? draft.date : '',
         visibility: draft.visibility,
         adminsSee: draft.adminsSee,
+        occasion: draft.occasion,
         admins: draft.admins.map((u) => u.id),
         viewers:
           draft.visibility === 'chosen' ? draft.viewers.map((u) => u.id) : [],
@@ -109,12 +111,12 @@ const Settings: FC<{ list: WishList }> = ({ list }) => {
         <Link
           to="/wish/$id"
           params={{ id: list.id }}
-          className="flex items-center gap-2 text-pencil hover:text-ink"
+          className="flex items-center gap-2 text-sm text-(--w-soft) hover:text-(--w-ink)"
         >
-          <FontAwesomeIcon icon={faArrowLeft} />
+          <FontAwesomeIcon icon={faArrowLeft} className="text-xs" />
           back to the list
         </Link>
-        <h1 className="font-accent font-bold text-[2.5rem] leading-[0.95]">
+        <h1 className="text-[2.4rem] leading-[1.05] text-(--w-deep)">
           list settings
         </h1>
       </div>
@@ -127,12 +129,12 @@ const Settings: FC<{ list: WishList }> = ({ list }) => {
       ))}
 
       {save.isError && <Message error>{save.error.message}</Message>}
-      <div className="sticky bottom-0 z-10 -mx-4 px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] bg-linear-to-t from-[#fcf5ee] from-70% to-transparent">
+      <div className="sticky bottom-0 z-10 -mx-4 px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] bg-linear-to-t from-(--w-page) from-70% to-transparent">
         <Button
           type="submit"
           className="w-full"
-          disableLoad
           disabled={!valid || save.isPending}
+          busy={save.isPending}
         >
           {save.isPending ? 'saving…' : 'save'}
         </Button>
@@ -141,12 +143,10 @@ const Settings: FC<{ list: WishList }> = ({ list }) => {
       <section className="flex flex-col gap-3">
         <SectionHead>done with it?</SectionHead>
         <Button
-          type="button"
-          variant="base"
+          variant="soft"
           size="sm"
           icon={faTrash}
           className="self-start"
-          disableLoad
           disabled={remove.isPending}
           onClick={() =>
             void confirm({

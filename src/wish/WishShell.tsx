@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Link, Outlet } from '@tanstack/react-router';
-import { SignIn } from '@clerk/react';
+import { SignIn, useUser } from '@clerk/react';
 import { BRAND, MARK } from './brand';
-import { Kicker, Loading, Message } from './ui';
+import { ThemeProvider } from './theme';
+import { Button, ConfirmProvider, Kicker, Loading, Message } from './ui';
 import type { FormEvent, ReactNode } from 'react';
 import useAuth from '@/auth/hooks/useAuth';
-import Button from '@/components/Button';
+import { fetchAPI } from '@/api/apiClient';
 import { useTabIcon } from '@/components/logo/BrandProvider';
 import { Config } from '@/config/Config';
 
@@ -20,6 +21,18 @@ const useTabBrand = () => {
     };
   }, []);
 };
+
+/** The name on the sign-in account, if it has one, to start the name box with */
+const useAccountName = Config.DEV_AUTH_BYPASS
+  ? () => ''
+  : () => {
+      const { user } = useUser();
+      return (
+        [user?.firstName, user?.lastName].filter(Boolean).join(' ') ||
+        user?.fullName ||
+        ''
+      );
+    };
 
 /** A brand-new account still needs a username: the same account as the other apps' */
 const PickUsername = () => {
@@ -43,42 +56,114 @@ const PickUsername = () => {
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-4 w-full pt-4">
-      <Kicker>one last thing</Kicker>
-      <label
-        htmlFor="wish-username"
-        className="font-accent font-bold text-4xl leading-none"
-      >
-        what should friends call you?
+      <Kicker>one more thing</Kicker>
+      <label htmlFor="wish-username" className="text-4xl leading-none">
+        pick a username
       </label>
+      <p className="text-(--w-soft)">
+        it's how friends find you. you'll add your real name next.
+      </p>
       <input
         id="wish-username"
         autoFocus
         autoComplete="username"
         value={username}
         onChange={(e) => setUsername(e.target.value.toLowerCase())}
-        className="w-full px-4 py-3 bg-white border-2 border-ink rounded-sketch-alt text-xl outline-none focus:bg-butter/30"
+        className="wish-field text-xl"
         required
       />
       {error && <Message error>{error}</Message>}
-      <Button type="submit" disableLoad disabled={!username || saving}>
+      <Button type="submit" disabled={!username || saving} busy={saving}>
         save
       </Button>
     </form>
   );
 };
 
-/** Wishlist's own door: signing in (or up) happens right here */
-const SignInGate = ({ children }: { children: ReactNode }) => {
-  const { isAuthenticated, isSignedIn, needsProfile, isFetching } = useAuth();
+/**
+ * Wishlist uses real names, so friends and family know who's who: a first and last name,
+ * saved on the account and shown wherever you are in Wishlist
+ */
+const AskFullName = () => {
+  const { reloadUser } = useAuth();
+  const accountName = useAccountName();
+  const [name, setName] = useState(accountName);
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const words = name.trim().split(/\s+/).filter(Boolean);
 
-  if (isAuthenticated) return children;
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (words.length < 2) {
+      setError('enter your first and last name');
+      return;
+    }
+    setError('');
+    setSaving(true);
+    try {
+      const response = await fetchAPI('PUT', '/user/full-name', {
+        body: JSON.stringify({ fullName: name }),
+        headers: { 'Content-Type': 'application/json' },
+      });
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data.error ?? "couldn't save your name");
+      }
+      await reloadUser();
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message.toLowerCase()
+          : "couldn't save your name",
+      );
+      setSaving(false);
+    }
+  };
+
+  return (
+    <form onSubmit={submit} className="flex flex-col gap-4 w-full pt-6">
+      <Kicker>welcome to wishlist</Kicker>
+      <label htmlFor="wish-full-name" className="text-4xl leading-[1.05]">
+        what's your <i>name</i>?
+      </label>
+      <p className="leading-relaxed text-(--w-soft)">
+        your first and last name, so family and friends know whose list it is
+        and who's getting what.
+      </p>
+      <input
+        id="wish-full-name"
+        autoFocus
+        autoComplete="name"
+        placeholder="Ann Lee"
+        maxLength={80}
+        value={name}
+        onChange={(e) => {
+          setName(e.target.value);
+          setError('');
+        }}
+        className="wish-field text-xl"
+      />
+      {error && <Message error>{error}</Message>}
+      <Button type="submit" disabled={saving} busy={saving}>
+        continue
+      </Button>
+    </form>
+  );
+};
+
+/** Wishlist's own door: signing in (or up), then your real name, happen right here */
+const SignInGate = ({ children }: { children: ReactNode }) => {
+  const { user, isAuthenticated, isSignedIn, needsProfile, isFetching } =
+    useAuth();
+
+  if (isAuthenticated) return user?.fullName ? children : <AskFullName />;
   if (needsProfile) return <PickUsername />;
   // No Clerk under DEV_AUTH_BYPASS: you're signed in as the dev user once /me answers
   if (!isFetching && !isSignedIn && !Config.DEV_AUTH_BYPASS)
     return (
-      <div className="flex flex-col items-center gap-4 w-full pt-2">
-        <p className="font-accent font-bold text-3xl text-center leading-none">
-          sign in to see and share wishlists
+      <div className="flex flex-col items-center gap-5 w-full pt-4">
+        <p className="text-3xl text-center leading-tight">
+          sign in to see and share <i>wishlists</i>
         </p>
         <SignIn
           appearance={{ options: { logoImageUrl: MARK } }}
@@ -94,28 +179,40 @@ const SignInGate = ({ children }: { children: ReactNode }) => {
 
 /**
  * Wishlist's own frame: its masthead, sign-in and loading instead of the Daily Doodle's,
- * and none of the doodle app's navbar or popups. The account is the app's.
+ * and none of the doodle app's navbar or popups. The page wears the colors of the list
+ * you're on. The account is the app's.
  */
 const WishShell = () => {
   useTabBrand();
   return (
-    <div className="wish-paper flex justify-center min-h-svh text-ink">
-      <div className="flex flex-col w-full max-w-md">
-        <header className="flex items-center px-4 pt-[max(0.9rem,env(safe-area-inset-top))] pb-3">
-          <Link to="/wish" className="flex items-center gap-2.5">
-            <img src={MARK} alt="" className="size-9 -rotate-6" />
-            <span className="font-cursive font-bold text-[2.1rem] leading-none">
-              {BRAND.toLowerCase()}
-            </span>
-          </Link>
-        </header>
-        <main className="flex flex-col flex-1 items-center px-4 pt-2 animate-rise">
-          <SignInGate>
-            <Outlet />
-          </SignInGate>
-        </main>
-      </div>
-    </div>
+    <ThemeProvider>
+      {(occasion) => (
+        <ConfirmProvider>
+          <div
+            data-occasion={occasion || undefined}
+            className="wish-theme flex justify-center min-h-svh"
+          >
+            <div className="flex flex-col w-full max-w-md">
+              <header className="flex items-center px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-2">
+                <Link to="/wish" className="flex items-center gap-2.5">
+                  <span className="grid place-items-center size-9 rounded-full bg-(--w-card)">
+                    <img src={MARK} alt="" className="size-6" />
+                  </span>
+                  <span className="text-xl font-medium">
+                    {BRAND.toLowerCase()}
+                  </span>
+                </Link>
+              </header>
+              <main className="flex flex-col flex-1 items-center px-4 pt-2 animate-rise">
+                <SignInGate>
+                  <Outlet />
+                </SignInGate>
+              </main>
+            </div>
+          </div>
+        </ConfirmProvider>
+      )}
+    </ThemeProvider>
   );
 };
 

@@ -45,6 +45,8 @@ export interface PromptSuggestion {
 export interface User {
   id: string;
   username: string;
+  /** Their real name, asked for by Wishlist; only sent where it's read (Wishlist, /me) */
+  fullName?: string;
   /** Only sent for your own account (and to admins) */
   email?: string;
   createdAt: Date;

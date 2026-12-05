@@ -408,17 +408,97 @@
 }
 
 /*
- * Wishlist's page: warm paper scattered with faint coral and butter confetti dots, flat
+ * Wishlist's look: Fraunces in its soft cut on a page tinted by the list's occasion, with
+ * soft rounded cards. Every color is a --w-* variable, so a list's occasion
+ * (data-occasion) recolors the whole page. Sand is the default, for pages with no list.
  */
-@utility wish-paper {
-  background-color: #fcf5ee;
-  background-image:
-    radial-gradient(rgb(255 107 87 / 0.16) 1.6px, transparent 1.8px),
-    radial-gradient(rgb(255 194 51 / 0.24) 1.6px, transparent 1.8px);
-  background-size: 34px 34px;
-  background-position:
-    0 0,
-    17px 17px;
+.wish-theme {
+  --w-ink: #2b2520;
+  --w-cream: #f7f2eb;
+  --w-gold: #f1d78a;
+  --w-page: #ece1d3;
+  --w-deep: #4e3b2a;
+  --w-soft: #7d6853;
+  --w-card: #faf5ef;
+  --w-plate: #f1e8dc;
+  --w-chip: #dccdb9;
+  --w-line: #c1ab90;
+  --w-banner: #f6efe6;
+  font-family: 'Fraunces', Georgia, serif;
+  font-variation-settings: 'SOFT' 100;
+  font-optical-sizing: auto;
+  font-synthesis-weight: auto;
+  background-color: var(--w-page);
+  color: var(--w-ink);
+  transition: background-color 0.4s ease;
+}
+.wish-theme[data-occasion='birthday'] {
+  --w-page: #efd9cf;
+  --w-deep: #5e3a2e;
+  --w-soft: #8c5f51;
+  --w-card: #faefea;
+  --w-plate: #f1dcd2;
+  --w-chip: #e4c3b5;
+  --w-line: #c99d8c;
+  --w-banner: #f8ebe5;
+}
+.wish-theme[data-occasion='christmas'] {
+  --w-page: #dce4d5;
+  --w-deep: #33472f;
+  --w-soft: #5a6f53;
+  --w-card: #f3f6ef;
+  --w-plate: #e3eadc;
+  --w-chip: #c7d3bf;
+  --w-line: #9fb196;
+  --w-banner: #eef2ea;
+}
+.wish-theme[data-occasion='wedding'] {
+  --w-page: #ece2cf;
+  --w-deep: #54452a;
+  --w-soft: #7e6a47;
+  --w-card: #faf6ee;
+  --w-plate: #f0e7d6;
+  --w-chip: #ddcfb4;
+  --w-line: #c2ad86;
+  --w-banner: #f6f0e4;
+}
+.wish-theme[data-occasion='baby'] {
+  --w-page: #d9e4ec;
+  --w-deep: #2f4457;
+  --w-soft: #566c80;
+  --w-card: #f2f6f9;
+  --w-plate: #e1eaf1;
+  --w-chip: #c3d3df;
+  --w-line: #98b0c3;
+  --w-banner: #edf2f6;
+}
+.wish-theme[data-occasion='graduation'] {
+  --w-page: #e2dcea;
+  --w-deep: #40365a;
+  --w-soft: #685e80;
+  --w-card: #f6f3f9;
+  --w-plate: #e9e4f0;
+  --w-chip: #d1c8de;
+  --w-line: #ab9fc0;
+  --w-banner: #f1edf6;
+}
+/* Wishlist's form fields: soft and rounded, on the card color */
+@utility wish-field {
+  width: 100%;
+  padding: 0.7rem 1rem;
+  background-color: var(--w-card);
+  border: 1.5px solid var(--w-chip);
+  border-radius: 1rem;
+  font-size: 1.05rem;
+  outline: none;
+  transition: border-color 0.15s ease;
+  &:focus {
+    border-color: var(--w-deep);
+  }
+  &::placeholder {
+    color: var(--w-soft);
+    opacity: 0.7;
+  }
 }
 
 /* Highlighter swipe behind text; set --hl to change the ink */

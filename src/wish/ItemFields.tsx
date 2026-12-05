@@ -10,7 +10,7 @@ import {
 } from '@fortawesome/free-solid-svg-icons';
 import { faStar as faStarOutline } from '@fortawesome/free-regular-svg-icons';
 import { fetchPreview } from './api';
-import { IconButton, ItemImage } from './ui';
+import { IconButton } from './ui';
 import type { ItemInput } from './types';
 import type { FC } from 'react';
 import { cn } from '@/utils';
@@ -98,21 +98,25 @@ export const ItemFields: FC<{
     setMore(true);
     set({ name: '', url: link.trim() });
   };
-  const field =
-    'w-full px-3 py-2 bg-white border-2 border-ink rounded-sketch-alt text-lg outline-none focus:bg-butter/30 placeholder:text-pencil/60';
+  const field = 'wish-field bg-(--w-banner) py-2 px-3.5 text-base';
 
   return (
-    <div className="flex flex-col gap-2 p-3 bg-white border-2 border-ink rounded-sketch">
-      <div className="flex items-center gap-2">
+    <div className="flex flex-col gap-2.5 p-3.5 rounded-3xl bg-(--w-card)">
+      <div className="flex items-center gap-2.5">
         {item.image && (
           <span className="relative shrink-0">
-            <ItemImage src={item.image} className="size-14" />
+            <img
+              src={item.image}
+              alt=""
+              referrerPolicy="no-referrer"
+              className="size-14 object-cover bg-white rounded-xl"
+            />
             <button
               type="button"
               aria-label="remove the picture"
               title="remove the picture"
               onClick={() => set({ image: '' })}
-              className="absolute -top-1.5 -right-1.5 grid place-items-center size-5 bg-white border-[1.5px] border-ink rounded-full text-[10px] cursor-pointer"
+              className="absolute -top-1.5 -right-1.5 grid place-items-center size-5 rounded-full bg-(--w-ink) text-(--w-cream) text-[9px] cursor-pointer"
             >
               <FontAwesomeIcon icon={faXmark} />
             </button>
@@ -141,10 +145,7 @@ export const ItemFields: FC<{
           onBlur={() => {
             if (looksLikeLink(item.name)) moveToLink(item.name);
           }}
-          className={cn(
-            field,
-            'border-0 border-b-2 rounded-none px-1 text-xl bg-transparent',
-          )}
+          className="w-full px-1 py-1.5 bg-transparent border-b-[1.5px] border-(--w-chip) text-xl outline-none focus:border-(--w-deep) placeholder:text-(--w-soft)/70"
         />
         {onRemove && (
           <IconButton icon={faXmark} label="remove" onClick={onRemove} />
@@ -156,8 +157,10 @@ export const ItemFields: FC<{
         aria-pressed={item.starred}
         onClick={() => set({ starred: !item.starred })}
         className={cn(
-          'press self-start flex items-center gap-1.5 px-3 py-1 font-accent font-bold text-base leading-none border-2 border-ink rounded-full shadow-pencil-sm cursor-pointer',
-          item.starred ? 'bg-gold' : 'bg-white hover:bg-gold-light',
+          'self-start flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm italic leading-none cursor-pointer transition-colors',
+          item.starred
+            ? 'bg-(--w-gold) text-(--w-ink)'
+            : 'bg-(--w-banner) text-(--w-soft) hover:text-(--w-ink)',
         )}
       >
         <FontAwesomeIcon icon={item.starred ? faStar : faStarOutline} />
@@ -176,7 +179,7 @@ export const ItemFields: FC<{
           {lookup !== 'idle' && (
             <p
               aria-live="polite"
-              className="flex items-center gap-2 px-1 text-sm text-pencil"
+              className="flex items-center gap-2 px-1 text-sm italic text-(--w-soft)"
             >
               {lookup === 'looking' && (
                 <>
@@ -213,7 +216,7 @@ export const ItemFields: FC<{
         <button
           type="button"
           onClick={() => setMore(true)}
-          className="self-start flex items-center gap-1.5 px-1 text-pencil hover:text-ink cursor-pointer"
+          className="self-start flex items-center gap-1.5 px-1 text-sm text-(--w-soft) hover:text-(--w-ink) cursor-pointer"
         >
           <FontAwesomeIcon icon={faLink} className="text-xs" />
           add a link, price or note

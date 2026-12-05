@@ -13,8 +13,8 @@ import (
 
 func GetUserByID(repo *sql.DB, ctx context.Context, userID string) (*models.User, error) {
 	var user models.User
-	query := `SELECT id, username, email, role, created_at, avatar_type, avatar_url, decoration, color_hue FROM users WHERE id = ?`
-	err := repo.QueryRowContext(ctx, query, userID).Scan(&user.ID, &user.Username, &user.Email, &user.Role, &user.CreatedAt, &user.AvatarType, &user.AvatarURL, &user.Decoration, &user.ColorHue)
+	query := `SELECT id, username, full_name, email, role, created_at, avatar_type, avatar_url, decoration, color_hue FROM users WHERE id = ?`
+	err := repo.QueryRowContext(ctx, query, userID).Scan(&user.ID, &user.Username, &user.FullName, &user.Email, &user.Role, &user.CreatedAt, &user.AvatarType, &user.AvatarURL, &user.Decoration, &user.ColorHue)
 
 	if err != nil {
 		return nil, err
@@ -329,6 +329,12 @@ func UpdateUserDecoration(repo *sql.DB, ctx context.Context, userID string, deco
 
 // UpdateUserColorHue sets the hue (0-359) of the user's profile color, or clears it with nil
 // so their color comes from their name again
+// UpdateUserFullName saves the real name someone gave (Wishlist asks for it)
+func UpdateUserFullName(repo *sql.DB, ctx context.Context, userID string, fullName string) error {
+	_, err := repo.ExecContext(ctx, `UPDATE users SET full_name = ? WHERE id = ?`, fullName, userID)
+	return err
+}
+
 func UpdateUserColorHue(repo *sql.DB, ctx context.Context, userID string, hue *int) error {
 	_, err := repo.ExecContext(ctx, `UPDATE users SET color_hue = ? WHERE id = ?`, hue, userID)
 	return err

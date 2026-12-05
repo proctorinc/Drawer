@@ -3,13 +3,15 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faChevronRight, faPlus } from '@fortawesome/free-solid-svg-icons';
 import { useHome } from './api';
 import { Avatar, Avatars, Loading, Message, SectionHead, names } from './ui';
-import { KINDS, occasionDate } from './words';
+import { KINDS, occasionDate, themeOf } from './words';
 import type { ListSummary } from './types';
 import type { FC } from 'react';
+import { cn } from '@/utils';
 
-/** A list on the home page: tap to open it */
+/** A list on the home page, in its own occasion's colors: tap to open it */
 const ListCard: FC<{ list: ListSummary }> = ({ list }) => {
   const kind = KINDS.find((k) => k.kind === list.kind)!;
+  const theme = themeOf(list);
   const when = occasionDate(list.date);
   const whose =
     list.role === 'admin'
@@ -26,29 +28,42 @@ const ListCard: FC<{ list: ListSummary }> = ({ list }) => {
       <Link
         to="/wish/$id"
         params={{ id: list.id }}
-        className="press flex items-center gap-3.5 p-4 bg-white border-2 border-ink rounded-sketch shadow-pencil-sm hover:-rotate-1"
+        data-occasion={theme || undefined}
+        // Each list wears its occasion: the card is that occasion's page color. One with
+        // no occasion of its own is a plain card on the sand page
+        className={cn(
+          'wish-theme flex items-center gap-3.5 p-4 rounded-3xl transition-[scale] duration-150 active:scale-[0.99]',
+          !theme && 'bg-(--w-card)!',
+        )}
       >
         {/* A friend's list wears their face; yours, what kind it is */}
         {list.role === 'giver' && list.admins[0] ? (
           <Avatar user={list.admins[0]} size="lg" />
         ) : (
-          <span className="grid place-items-center shrink-0 size-11 bg-blush border-2 border-ink rounded-blob text-lg">
+          <span className="grid place-items-center shrink-0 size-11 rounded-full bg-(--w-card) text-(--w-deep)">
             <FontAwesomeIcon icon={kind.icon} />
           </span>
         )}
-        <span className="flex flex-col gap-0.5 flex-1 min-w-0">
-          <span className="font-accent font-bold text-2xl leading-none truncate">
+        <span className="flex flex-col gap-1 flex-1 min-w-0">
+          <span className="text-xl leading-tight truncate text-(--w-deep)">
             {list.title}
           </span>
-          <span className="flex items-center gap-1.5 text-pencil truncate">
-            {list.role === 'admin' && <Avatars users={list.admins} />}
+          <span className="flex items-center gap-1.5 text-sm text-(--w-soft) truncate">
+            {list.role === 'admin' && list.admins.length > 1 && (
+              <Avatars users={list.admins} size="xs" />
+            )}
             {whose}
             {list.role === 'admin' &&
               ` · ${list.itemCount} ${list.itemCount === 1 ? 'thing' : 'things'}`}
           </span>
-          {when && <span className="text-sm text-pencil">{when}</span>}
+          {when && (
+            <span className="text-sm italic text-(--w-soft)">{when}</span>
+          )}
         </span>
-        <FontAwesomeIcon icon={faChevronRight} className="text-pencil" />
+        <FontAwesomeIcon
+          icon={faChevronRight}
+          className="text-sm text-(--w-soft)"
+        />
       </Link>
     </li>
   );
@@ -56,11 +71,11 @@ const ListCard: FC<{ list: ListSummary }> = ({ list }) => {
 
 /** For someone with no lists yet: what this is, in three lines */
 const Welcome = () => (
-  <div className="flex flex-col gap-3 p-5 bg-white border-2 border-ink rounded-sketch">
-    <p className="font-accent font-bold text-3xl leading-none">
-      make a list, share it, get the right things
+  <div className="flex flex-col gap-3 p-5 rounded-3xl bg-(--w-card)">
+    <p className="text-2xl leading-tight">
+      make a list, share it, <i>get the right things</i>
     </p>
-    <ol className="flex flex-col gap-1.5 text-lg leading-snug list-decimal pl-5">
+    <ol className="flex flex-col gap-1.5 leading-snug list-decimal pl-5 text-(--w-soft)">
       <li>
         answer six quick questions: who it's for, the occasion, who sees it.
       </li>
@@ -80,12 +95,12 @@ const HomePage = () => {
   const past = home.data?.mine.filter((l) => l.ended) ?? [];
 
   return (
-    <div className="flex flex-col gap-6 w-full pb-10">
+    <div className="flex flex-col gap-7 w-full pt-2 pb-10">
       <Link
         to="/wish/new"
-        className="press flex items-center justify-center gap-2.5 px-6 py-4 font-accent font-bold text-2xl leading-none bg-ink text-paper border-2 border-ink rounded-sketch shadow-pencil hover:-rotate-1"
+        className="flex items-center justify-center gap-2.5 px-6 py-4 rounded-full bg-(--w-ink) text-(--w-cream) text-lg transition-[background-color,scale] duration-150 hover:bg-[#463d36] active:scale-[0.99]"
       >
-        <FontAwesomeIcon icon={faPlus} />
+        <FontAwesomeIcon icon={faPlus} className="text-sm" />
         make a new list
       </Link>
 
@@ -97,7 +112,7 @@ const HomePage = () => {
           {current.length > 0 && (
             <section className="flex flex-col gap-3">
               <SectionHead>your lists</SectionHead>
-              <ul className="flex flex-col gap-3">
+              <ul className="flex flex-col gap-2.5">
                 {current.map((list) => (
                   <ListCard key={list.id} list={list} />
                 ))}
@@ -112,7 +127,7 @@ const HomePage = () => {
                 shows up here.
               </Message>
             ) : (
-              <ul className="flex flex-col gap-3">
+              <ul className="flex flex-col gap-2.5">
                 {home.data.shared.map((list) => (
                   <ListCard key={list.id} list={list} />
                 ))}
@@ -120,9 +135,9 @@ const HomePage = () => {
             )}
           </section>
           {past.length > 0 && (
-            <section className="flex flex-col gap-3 opacity-75">
+            <section className="flex flex-col gap-3 opacity-70">
               <SectionHead>past lists</SectionHead>
-              <ul className="flex flex-col gap-3">
+              <ul className="flex flex-col gap-2.5">
                 {past.map((list) => (
                   <ListCard key={list.id} list={list} />
                 ))}

@@ -22,6 +22,8 @@ export type ListSettings = {
   date: string;
   visibility: Visibility;
   adminsSee: AdminsSee;
+  /** What it's for (words.ts OCCASIONS), which picks its colors; '' on older lists */
+  occasion: string;
 };
 
 export type Role = 'admin' | 'giver';

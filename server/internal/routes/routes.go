@@ -82,6 +82,7 @@ func InitRouter(cfg *config.Config, repo *sql.DB, enabled []apps.App) *gin.Engin
 			userGroup.PUT("/profile-pic/toggle", handlers.HandleToggleAvatarType)
 			userGroup.PUT("/decoration", handlers.HandleUpdateDecoration)
 			userGroup.PUT("/color", handlers.HandleUpdateColor)
+			userGroup.PUT("/full-name", handlers.HandleUpdateFullName)
 			userGroup.GET("/avatar-faces", handlers.HandleGetAvatarFaces)
 
 			userGroup.GET("/levels", handlers.HandleGetUserLevels)

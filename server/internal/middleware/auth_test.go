@@ -104,6 +104,7 @@ func newTestDB(t *testing.T) *sql.DB {
 			avatar_url TEXT NOT NULL DEFAULT '',
 			decoration TEXT NOT NULL DEFAULT '',
 			color_hue INTEGER,
+			full_name TEXT NOT NULL DEFAULT '',
 			clerk_id TEXT
 		);
 		CREATE UNIQUE INDEX idx_users_clerk_id ON users (clerk_id);

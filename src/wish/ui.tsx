@@ -1,33 +1,108 @@
-// Wishlist's small parts, drawn like the Daily Doodle: ink outlines, sketchy corners, the
-// pencil shadow only on things you press.
-import { useState } from 'react';
+// Wishlist's small parts, in its own soft boutique style: Fraunces in its soft cut,
+// rounded cards in the occasion's colors (the --w-* variables in styles.css), ink pills
+// for what you press. Nothing here is the Daily Doodle's.
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
+import { createPortal } from 'react-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
   faCheck,
+  faSpinner,
   faTriangleExclamation,
 } from '@fortawesome/free-solid-svg-icons';
 import { MARK } from './brand';
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core';
-import type { ComponentProps, FC, InputHTMLAttributes, ReactNode } from 'react';
+import type {
+  ButtonHTMLAttributes,
+  FC,
+  InputHTMLAttributes,
+  ReactNode,
+  Ref,
+} from 'react';
 import type { User } from '@/api/Api';
-import { UserProfileIcon } from '@/pages/profile/components/profile-icons/UserProfileIcon';
 import { cn } from '@/utils';
 
-/** Someone's Doodle profile pic, just to show who it is */
-export const Avatar: FC<{
-  user: User;
-  size?: ComponentProps<typeof UserProfileIcon>['size'];
-}> = ({ user, size = 'sm' }) => (
-  <span className="pointer-events-none shrink-0">
-    <UserProfileIcon user={user} size={size} showLevel={false} />
+type Person = Pick<User, 'id' | 'username' | 'fullName'>;
+
+// ---- names ----
+
+/** Someone's name as Wishlist shows it: their full name, or their username before they've given one */
+export const displayName = (user: Pick<User, 'username' | 'fullName'>) =>
+  user.fullName?.trim() || user.username;
+
+/** Just their first name, for sentences: "Ann's getting it" */
+export const firstName = (user: Pick<User, 'username' | 'fullName'>) =>
+  user.fullName?.trim().split(/\s+/)[0] || user.username;
+
+/** "Ann", "Ann & Dee", "Ann, Bo & Dee", by first name */
+export const names = (users: Array<Pick<User, 'username' | 'fullName'>>) => {
+  const list = users.map(firstName);
+  if (list.length <= 1) return list.join('');
+  return `${list.slice(0, -1).join(', ')} & ${list[list.length - 1]}`;
+};
+
+/** "AL" from "Ann Lee"; "A" from a username */
+const initials = (user: Pick<User, 'username' | 'fullName'>) => {
+  const words = (user.fullName?.trim() || '').split(/\s+/).filter(Boolean);
+  if (words.length >= 2)
+    return (words[0][0] + words[words.length - 1][0]).toUpperCase();
+  return ((words[0]?.[0] ?? user.username.charAt(0)) || '?').toUpperCase();
+};
+
+// Muted, earthy colors that sit with every occasion's tint; each person keeps one
+const AVATAR_COLORS = [
+  '#b5705a',
+  '#6f8a5c',
+  '#5f789c',
+  '#9a6f95',
+  '#a9843f',
+  '#5b8a82',
+  '#8c6b5e',
+  '#7a6fa8',
+];
+
+const colorFor = (id: string) => {
+  let hash = 0;
+  for (const ch of id) hash = (hash * 31 + ch.charCodeAt(0)) | 0;
+  return AVATAR_COLORS[Math.abs(hash) % AVATAR_COLORS.length];
+};
+
+const AVATAR_SIZES = {
+  xs: 'size-5 text-[0.55rem]',
+  sm: 'size-6 text-[0.62rem]',
+  md: 'size-8 text-xs',
+  lg: 'size-11 text-base',
+} as const;
+
+/** Someone's initials on their own color: Wishlist's face for a person */
+export const Avatar: FC<{ user: Person; size?: keyof typeof AVATAR_SIZES }> = ({
+  user,
+  size = 'sm',
+}) => (
+  <span
+    aria-hidden="true"
+    title={displayName(user)}
+    style={{ backgroundColor: colorFor(user.id) }}
+    className={cn(
+      'inline-grid place-items-center shrink-0 rounded-full font-medium leading-none tracking-wide text-(--w-cream) ring-2 ring-(--w-page)',
+      AVATAR_SIZES[size],
+    )}
+  >
+    {initials(user)}
   </span>
 );
 
 /** A few people, overlapping */
-export const Avatars: FC<{ users: Array<User>; size?: 'xs' | 'sm' }> = ({
-  users,
-  size = 'xs',
-}) => (
+export const Avatars: FC<{
+  users: Array<Person>;
+  size?: keyof typeof AVATAR_SIZES;
+}> = ({ users, size = 'sm' }) => (
   <span className="flex -space-x-1.5">
     {users.map((user) => (
       <Avatar key={user.id} user={user} size={size} />
@@ -35,15 +110,10 @@ export const Avatars: FC<{ users: Array<User>; size?: 'xs' | 'sm' }> = ({
   </span>
 );
 
-/** "ann", "ann & dee", "ann, bo & dee" */
-export const names = (users: Array<Pick<User, 'username'>>) => {
-  const list = users.map((u) => u.username);
-  if (list.length <= 1) return list.join('');
-  return `${list.slice(0, -1).join(', ')} & ${list[list.length - 1]}`;
-};
+// ---- bits of page ----
 
 export const Loading: FC = () => (
-  <div className="flex flex-1 flex-col items-center justify-center gap-2 w-full min-h-48 text-pencil">
+  <div className="flex flex-1 flex-col items-center justify-center gap-2 w-full min-h-48 italic text-(--w-soft)">
     <img src={MARK} alt="" className="size-10 animate-float" />
     loading…
   </div>
@@ -54,38 +124,149 @@ export const Message: FC<{ children: ReactNode; error?: boolean }> = ({
   error,
 }) =>
   error ? (
-    <p className="flex items-center gap-2 text-coral" role="alert">
+    <p className="flex items-center gap-2 text-[#a3402c]" role="alert">
       <FontAwesomeIcon icon={faTriangleExclamation} />
       {children}
     </p>
   ) : (
-    <p className="text-pencil">{children}</p>
+    <p className="leading-relaxed text-(--w-soft)">{children}</p>
   );
 
-/** The small tracked line over a heading */
+/** The small italic line over a heading, or between parts of a list */
 export const Kicker: FC<{ children: ReactNode; className?: string }> = ({
   children,
   className,
 }) => (
-  <p className={cn('text-xs tracking-[0.2em] text-pencil', className)}>
-    {children}
-  </p>
+  <p className={cn('text-sm italic text-(--w-soft)', className)}>{children}</p>
 );
 
-/** A section's name, then a rule out to the edge */
-export const SectionHead: FC<{ children: ReactNode; aside?: ReactNode }> = ({
-  children,
-  aside,
-}) => (
-  <h2 className="flex items-center gap-2.5 font-accent font-bold text-xl leading-none">
+/** A section's name, with an optional count and something on the right */
+export const SectionHead: FC<{
+  children: ReactNode;
+  count?: number;
+  aside?: ReactNode;
+}> = ({ children, count, aside }) => (
+  <h2 className="flex items-center gap-2.5 text-2xl leading-tight">
     {children}
-    <span className="flex-1 border-t-2 border-current" />
+    {count !== undefined && (
+      <span className="px-2.5 py-0.5 rounded-full bg-(--w-chip) text-sm text-(--w-soft)">
+        {count}
+      </span>
+    )}
+    <span className="flex-1" />
     {aside}
   </h2>
 );
 
+// ---- pressables ----
+
+const BUTTON_VARIANTS = {
+  /** The one thing to do: an ink pill */
+  primary:
+    'bg-(--w-ink) text-(--w-cream) hover:bg-[#463d36] disabled:bg-(--w-chip) disabled:text-(--w-soft)',
+  /** Something else you can do: a soft pill on the card color */
+  soft: 'bg-(--w-card) text-(--w-ink) hover:bg-(--w-banner) disabled:text-(--w-soft)',
+  /** Adding something: a dashed outline */
+  dashed:
+    'bg-transparent text-(--w-soft) border-[1.5px] border-dashed border-(--w-line) hover:text-(--w-ink) hover:border-(--w-soft)',
+} as const;
+
+const BUTTON_SIZES = {
+  sm: 'px-4 py-2 text-[0.95rem]',
+  md: 'px-6 py-3 text-lg',
+} as const;
+
+export const Button: FC<
+  ButtonHTMLAttributes<HTMLButtonElement> & {
+    variant?: keyof typeof BUTTON_VARIANTS;
+    size?: keyof typeof BUTTON_SIZES;
+    icon?: IconDefinition;
+    busy?: boolean;
+    ref?: Ref<HTMLButtonElement>;
+  }
+> = ({
+  variant = 'primary',
+  size = 'md',
+  icon,
+  busy,
+  className,
+  children,
+  type = 'button',
+  ...props
+}) => (
+  <button
+    type={type}
+    {...props}
+    className={cn(
+      'inline-flex items-center justify-center gap-2 rounded-full leading-none cursor-pointer disabled:cursor-default transition-[background-color,color,scale] duration-150 active:not-disabled:scale-[0.98]',
+      BUTTON_VARIANTS[variant],
+      BUTTON_SIZES[size],
+      className,
+    )}
+  >
+    {busy ? (
+      <FontAwesomeIcon icon={faSpinner} spin className="text-[0.85em]" />
+    ) : (
+      icon && <FontAwesomeIcon icon={icon} className="text-[0.85em]" />
+    )}
+    {children}
+  </button>
+);
+
+/** A small round pressable, for an icon on its own */
+export const IconButton: FC<{
+  icon: IconDefinition;
+  label: string;
+  onClick: () => void;
+  active?: boolean;
+  className?: string;
+}> = ({ icon, label, onClick, active, className }) => (
+  <button
+    type="button"
+    aria-label={label}
+    title={label}
+    aria-pressed={active}
+    onClick={onClick}
+    className={cn(
+      'grid place-items-center shrink-0 size-9 rounded-full cursor-pointer text-sm transition-colors',
+      active
+        ? 'bg-(--w-ink) text-(--w-cream)'
+        : 'bg-(--w-card) text-(--w-ink) hover:bg-(--w-banner)',
+      className,
+    )}
+  >
+    <FontAwesomeIcon icon={icon} />
+  </button>
+);
+
+/** A pill you tap on or off: occasions, friends, choices that fit on a line */
+export const Chip: FC<
+  ButtonHTMLAttributes<HTMLButtonElement> & {
+    on: boolean;
+    icon?: IconDefinition;
+    dashed?: boolean;
+  }
+> = ({ on, icon, dashed, className, children, ...props }) => (
+  <button
+    type="button"
+    {...props}
+    className={cn(
+      'flex items-center gap-2 px-3.5 py-2 rounded-full leading-none cursor-pointer transition-colors',
+      on
+        ? 'bg-(--w-ink) text-(--w-cream)'
+        : dashed
+          ? 'border-[1.5px] border-dashed border-(--w-line) text-(--w-ink) hover:bg-(--w-card)'
+          : 'bg-(--w-card) text-(--w-ink) hover:bg-(--w-banner)',
+      className,
+    )}
+  >
+    {icon && <FontAwesomeIcon icon={icon} className="text-xs" />}
+    {children}
+  </button>
+);
+
 /**
- * One answer to a question, as a big card you tap: the picked one fills butter. Each is a
+ * One answer to a question, as a soft card you tap: the picked one turns ink. Each is a
  * radio (or, with multi, a checkbox) for screen readers.
  */
 export const ChoiceCard: FC<{
@@ -104,36 +285,57 @@ export const ChoiceCard: FC<{
     aria-checked={selected}
     onClick={onSelect}
     className={cn(
-      'press flex items-start gap-3.5 w-full p-4 text-left border-2 border-ink rounded-sketch shadow-pencil-sm cursor-pointer transition-colors',
-      selected ? 'bg-butter' : 'bg-white hover:bg-butter/25',
+      'flex items-start gap-3.5 w-full p-4 text-left rounded-3xl cursor-pointer transition-colors',
+      selected
+        ? 'bg-(--w-ink) text-(--w-cream)'
+        : 'bg-(--w-card) text-(--w-ink) hover:bg-(--w-banner)',
     )}
   >
     <span
       className={cn(
-        'grid place-items-center shrink-0 size-11 border-2 border-ink rounded-blob text-lg transition-colors',
-        selected ? 'bg-white' : 'bg-blush',
+        'grid place-items-center shrink-0 size-10 rounded-full text-sm',
+        selected
+          ? 'bg-(--w-cream)/15 text-(--w-cream)'
+          : 'bg-(--w-plate) text-(--w-deep)',
       )}
     >
       <FontAwesomeIcon icon={icon} />
     </span>
-    <span className="flex flex-col gap-0.5 flex-1 min-w-0">
-      <span className="flex items-center gap-2 font-accent font-bold text-2xl leading-none">
+    <span className="flex flex-col gap-1 flex-1 min-w-0 pt-0.5">
+      <span className="flex items-center gap-2 text-xl leading-tight">
         {title}
         {tag && (
-          <span className="px-1.5 py-0.5 font-sans font-normal text-xs leading-none tracking-wide bg-sky border-[1.5px] border-ink rounded-full">
+          <span
+            className={cn(
+              'px-2 py-0.5 rounded-full text-xs italic',
+              selected
+                ? 'bg-(--w-gold) text-(--w-ink)'
+                : 'bg-(--w-chip) text-(--w-soft)',
+            )}
+          >
             {tag}
           </span>
         )}
       </span>
       {description && (
-        <span className="text-pencil leading-snug">{description}</span>
+        <span
+          className={cn(
+            'leading-snug text-[0.95rem]',
+            selected ? 'text-(--w-cream)/80' : 'text-(--w-soft)',
+          )}
+        >
+          {description}
+        </span>
       )}
     </span>
     <span
       aria-hidden="true"
       className={cn(
-        'grid place-items-center shrink-0 size-6 mt-1 border-2 border-ink bg-white text-xs',
-        multi ? 'rounded-md' : 'rounded-full',
+        'grid place-items-center shrink-0 size-6 mt-2 text-[0.65rem]',
+        multi ? 'rounded-lg' : 'rounded-full',
+        selected
+          ? 'bg-(--w-cream) text-(--w-ink)'
+          : 'border-[1.5px] border-(--w-line)',
       )}
     >
       {selected && <FontAwesomeIcon icon={faCheck} />}
@@ -141,61 +343,38 @@ export const ChoiceCard: FC<{
   </button>
 );
 
+/** A field's label: what to type, and maybe a quiet hint */
+export const FieldLabel: FC<{ children: ReactNode; hint?: string }> = ({
+  children,
+  hint,
+}) => (
+  <span className="text-lg leading-tight">
+    {children}
+    {hint && (
+      <span className="ml-2 text-sm italic text-(--w-soft)">{hint}</span>
+    )}
+  </span>
+);
+
 export const TextField: FC<
   InputHTMLAttributes<HTMLInputElement> & { label: ReactNode; hint?: string }
 > = ({ label, hint, className, id, ...props }) => (
-  <label htmlFor={id} className="flex flex-col gap-1.5">
-    <span className="font-accent font-bold text-xl leading-none">
-      {label}
-      {hint && (
-        <span className="ml-2 font-sans font-normal text-base text-pencil">
-          {hint}
-        </span>
-      )}
-    </span>
-    <input
-      id={id}
-      {...props}
-      className={cn(
-        'w-full px-4 py-3 bg-white border-2 border-ink rounded-sketch-alt text-xl outline-none focus:bg-butter/30 placeholder:text-pencil/60',
-        className,
-      )}
-    />
+  <label htmlFor={id} className="flex flex-col gap-2">
+    <FieldLabel hint={hint}>{label}</FieldLabel>
+    <input id={id} {...props} className={cn('wish-field', className)} />
   </label>
 );
 
-/** A small round pressable, for an icon on its own */
-export const IconButton: FC<{
-  icon: IconDefinition;
-  label: string;
-  onClick: () => void;
-  active?: boolean;
-  className?: string;
-}> = ({ icon, label, onClick, active, className }) => (
-  <button
-    type="button"
-    aria-label={label}
-    title={label}
-    aria-pressed={active}
-    onClick={onClick}
-    className={cn(
-      'press grid place-items-center shrink-0 size-9 border-2 border-ink rounded-full shadow-pencil-sm cursor-pointer',
-      active ? 'bg-butter' : 'bg-white hover:bg-butter/30',
-      className,
-    )}
-  >
-    <FontAwesomeIcon icon={icon} />
-  </button>
-);
-
 /**
- * A thing's picture, straight from the shop. Flat on white in an ink outline; a picture
- * that won't load (the shop moved it, or won't share it) just isn't there.
+ * A thing's picture, just as the shop sends it: its own shape and its own background,
+ * rounded to the card. White under it only so a see-through PNG doesn't take the card's
+ * color. A picture that won't load (the shop moved it, or won't share it) just isn't there.
  */
-export const ItemImage: FC<{ src: string; className?: string }> = ({
-  src,
-  className,
-}) => {
+export const ItemImage: FC<{
+  src: string;
+  className?: string;
+  onMissing?: () => void;
+}> = ({ src, className, onMissing }) => {
   const [broken, setBroken] = useState<string | null>(null);
   if (broken === src) return null;
   return (
@@ -205,11 +384,104 @@ export const ItemImage: FC<{ src: string; className?: string }> = ({
       loading="lazy"
       // Some shops refuse pictures shown on other sites when they can tell
       referrerPolicy="no-referrer"
-      onError={() => setBroken(src)}
-      className={cn(
-        'shrink-0 object-contain p-1 bg-white border-2 border-ink rounded-sketch-alt',
-        className,
-      )}
+      onError={() => {
+        setBroken(src);
+        onMissing?.();
+      }}
+      className={cn('block w-full h-auto bg-white rounded-2xl', className)}
     />
+  );
+};
+
+// ---- are you sure? ----
+
+type ConfirmOptions = {
+  title: ReactNode;
+  message?: ReactNode;
+  confirmLabel?: string;
+  cancelLabel?: string;
+};
+type Ask = (options: ConfirmOptions) => Promise<boolean>;
+
+const ConfirmContext = createContext<Ask | null>(null);
+
+/** Asks "are you sure?" in Wishlist's own dialog */
+export const useConfirm = () => {
+  const ask = useContext(ConfirmContext);
+  if (!ask) throw new Error('useConfirm must be inside ConfirmProvider');
+  return ask;
+};
+
+export const ConfirmProvider: FC<{ children: ReactNode }> = ({ children }) => {
+  const [asking, setAsking] = useState<
+    (ConfirmOptions & { answer: (ok: boolean) => void }) | null
+  >(null);
+  const confirmButton = useRef<HTMLButtonElement>(null);
+
+  const ask = useCallback<Ask>(
+    (options) =>
+      new Promise((resolve) =>
+        setAsking({
+          ...options,
+          answer: (ok) => {
+            setAsking(null);
+            resolve(ok);
+          },
+        }),
+      ),
+    [],
+  );
+
+  useEffect(() => {
+    if (!asking) return;
+    confirmButton.current?.focus();
+    const onKey = (e: KeyboardEvent) =>
+      e.key === 'Escape' && asking.answer(false);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [asking]);
+
+  return (
+    <ConfirmContext.Provider value={ask}>
+      {children}
+      {asking &&
+        createPortal(
+          <div
+            className="wish-theme fixed inset-0 z-50 grid place-items-center p-4 animate-rise"
+            style={{ backgroundColor: 'rgb(43 37 32 / 0.4)' }}
+            onClick={() => asking.answer(false)}
+          >
+            <div
+              role="alertdialog"
+              aria-modal="true"
+              aria-labelledby="wish-confirm-title"
+              onClick={(e) => e.stopPropagation()}
+              className="flex flex-col gap-3 w-full max-w-sm p-6 rounded-3xl bg-(--w-card)"
+            >
+              <p id="wish-confirm-title" className="text-2xl leading-tight">
+                {asking.title}
+              </p>
+              {asking.message && <Message>{asking.message}</Message>}
+              <div className="flex gap-2 pt-2">
+                <Button
+                  variant="soft"
+                  className="flex-1 bg-(--w-banner)"
+                  onClick={() => asking.answer(false)}
+                >
+                  {asking.cancelLabel ?? 'cancel'}
+                </Button>
+                <Button
+                  ref={confirmButton}
+                  className="flex-1"
+                  onClick={() => asking.answer(true)}
+                >
+                  {asking.confirmLabel ?? 'yes'}
+                </Button>
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
+    </ConfirmContext.Provider>
   );
 };

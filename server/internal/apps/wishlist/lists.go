@@ -100,7 +100,13 @@ type Settings struct {
 	Date       string `json:"date"`
 	Visibility string `json:"visibility"`
 	AdminsSee  string `json:"adminsSee"`
+	// What it's for (src/wish/words.ts OCCASIONS): it picks the list's colors. "" for
+	// lists made before occasions were kept
+	Occasion string `json:"occasion"`
 }
+
+// occasions are the occasions a list can be for; anything else is kept as ""
+var occasions = []string{"birthday", "christmas", "wedding", "baby", "graduation", "anything", "custom"}
 
 // clean trims the settings and checks them
 func (s *Settings) clean() error {
@@ -108,6 +114,9 @@ func (s *Settings) clean() error {
 	s.ForName = strings.TrimSpace(s.ForName)
 	s.Description = strings.TrimSpace(s.Description)
 	s.Date = strings.TrimSpace(s.Date)
+	if !slices.Contains(occasions, s.Occasion) {
+		s.Occasion = ""
+	}
 	switch s.Kind {
 	case KindMe, KindSomeone, KindUs:
 	default:
@@ -280,10 +289,10 @@ func newID() (string, error) {
 	return string(b), nil
 }
 
-const userColumns = `u.id, u.username, u.created_at, u.avatar_type, u.avatar_url, u.decoration, u.color_hue`
+const userColumns = `u.id, u.username, u.full_name, u.created_at, u.avatar_type, u.avatar_url, u.decoration, u.color_hue`
 
 func userFields(u *models.User) []any {
-	return []any{&u.ID, &u.Username, &u.CreatedAt, &u.AvatarType, &u.AvatarURL, &u.Decoration, &u.ColorHue}
+	return []any{&u.ID, &u.Username, &u.FullName, &u.CreatedAt, &u.AvatarType, &u.AvatarURL, &u.Decoration, &u.ColorHue}
 }
 
 // friendsOf selects the ids of userID's accepted friends. It takes userID twice.
@@ -293,7 +302,7 @@ const friendsOf = `
 
 // Friends are userID's friends, by username: who they can pick to run or see a list
 func Friends(ctx context.Context, db *sql.DB, userID string) ([]models.User, error) {
-	return queryUsers(ctx, db, `SELECT `+userColumns+` FROM users u WHERE u.id IN (`+friendsOf+`) ORDER BY u.username`, userID, userID)
+	return queryUsers(ctx, db, `SELECT `+userColumns+` FROM users u WHERE u.id IN (`+friendsOf+`) ORDER BY COALESCE(NULLIF(u.full_name, ''), u.username)`, userID, userID)
 }
 
 func queryUsers(ctx context.Context, q querier, query string, args ...any) ([]models.User, error) {
@@ -386,9 +395,9 @@ func Create(ctx context.Context, db *sql.DB, userID string, in NewList) (string,
 	defer tx.Rollback()
 	s := in.Settings
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO wishlists (id, kind, title, description, for_name, occasion_date, visibility, admins_see, created_by)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		id, s.Kind, s.Title, s.Description, s.ForName, nullable(s.Date), s.Visibility, s.AdminsSee, userID); err != nil {
+		INSERT INTO wishlists (id, kind, title, description, for_name, occasion_date, visibility, admins_see, occasion, created_by)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, s.Kind, s.Title, s.Description, s.ForName, nullable(s.Date), s.Visibility, s.AdminsSee, s.Occasion, userID); err != nil {
 		return "", err
 	}
 	for _, admin := range append([]string{userID}, admins...) {
@@ -465,12 +474,12 @@ func load(ctx context.Context, q querier, listID, userID string) (access, error)
 	var a access
 	var occasionDate sql.NullString
 	err := q.QueryRowContext(ctx, `
-		SELECT w.kind, w.title, w.description, w.for_name, w.occasion_date, w.visibility, w.admins_see, w.created_by,
+		SELECT w.kind, w.title, w.description, w.for_name, w.occasion_date, w.visibility, w.admins_see, w.occasion, w.created_by,
 			EXISTS (SELECT 1 FROM wishlist_admins a WHERE a.wishlist_id = w.id AND a.user_id = ?)
 		FROM wishlists w WHERE w.id = ? AND `+canSee,
 		append([]any{userID, listID}, canSeeArgs(userID)...)...).Scan(
 		&a.settings.Kind, &a.settings.Title, &a.settings.Description, &a.settings.ForName, &occasionDate,
-		&a.settings.Visibility, &a.settings.AdminsSee, &a.createdBy, &a.admin)
+		&a.settings.Visibility, &a.settings.AdminsSee, &a.settings.Occasion, &a.createdBy, &a.admin)
 	if err == sql.ErrNoRows {
 		return access{}, ErrNotFound
 	}
@@ -500,7 +509,7 @@ func Get(ctx context.Context, db *sql.DB, listID, userID string) (List, error) {
 	if a.admin && a.settings.Visibility == VisibleChosen {
 		if list.Viewers, err = queryUsers(ctx, db, `
 			SELECT `+userColumns+` FROM wishlist_viewers v JOIN users u ON u.id = v.user_id
-			WHERE v.wishlist_id = ? ORDER BY u.username`, listID); err != nil {
+			WHERE v.wishlist_id = ? ORDER BY COALESCE(NULLIF(u.full_name, ''), u.username)`, listID); err != nil {
 			return List{}, err
 		}
 	}
@@ -512,7 +521,7 @@ func Get(ctx context.Context, db *sql.DB, listID, userID string) (List, error) {
 	rows, err := db.QueryContext(ctx, `
 		SELECT i.id, i.name, i.url, i.image_url, i.price, i.note, i.starred, i.extra, i.bought_at IS NOT NULL,
 			`+userColumns+`,
-			c.id, c.username, c.created_at, c.avatar_type, c.avatar_url, c.decoration, c.color_hue
+			c.id, c.username, c.full_name, c.created_at, c.avatar_type, c.avatar_url, c.decoration, c.color_hue
 		FROM wishlist_items i
 		JOIN users u ON u.id = i.added_by
 		LEFT JOIN users c ON c.id = i.claimed_by
@@ -527,13 +536,13 @@ func Get(ctx context.Context, db *sql.DB, listID, userID string) (List, error) {
 		var bought bool
 		var adder models.User
 		var claimer struct {
-			ID, Username, AvatarType, AvatarURL, Decoration sql.NullString
-			CreatedAt                                       sql.NullTime
-			ColorHue                                        sql.NullInt64
+			ID, Username, FullName, AvatarType, AvatarURL, Decoration sql.NullString
+			CreatedAt                                                 sql.NullTime
+			ColorHue                                                  sql.NullInt64
 		}
 		if err := rows.Scan(append(append([]any{&item.ID, &item.Name, &item.URL, &item.Image, &item.Price, &item.Note, &item.Starred, &item.Extra, &bought},
 			userFields(&adder)...),
-			&claimer.ID, &claimer.Username, &claimer.CreatedAt, &claimer.AvatarType, &claimer.AvatarURL, &claimer.Decoration, &claimer.ColorHue)...); err != nil {
+			&claimer.ID, &claimer.Username, &claimer.FullName, &claimer.CreatedAt, &claimer.AvatarType, &claimer.AvatarURL, &claimer.Decoration, &claimer.ColorHue)...); err != nil {
 			return List{}, err
 		}
 		suggestion := !isAdmin[adder.ID]
@@ -545,7 +554,7 @@ func Get(ctx context.Context, db *sql.DB, listID, userID string) (List, error) {
 		}
 		item.CanEdit = adder.ID == userID || (a.admin && !suggestion) || (a.admin && a.seesSuggestions())
 		if claimer.ID.Valid {
-			by := models.User{ID: claimer.ID.String, Username: claimer.Username.String, CreatedAt: claimer.CreatedAt.Time,
+			by := models.User{ID: claimer.ID.String, Username: claimer.Username.String, FullName: claimer.FullName.String, CreatedAt: claimer.CreatedAt.Time,
 				AvatarType: claimer.AvatarType.String, AvatarURL: claimer.AvatarURL.String, Decoration: claimer.Decoration.String}
 			if claimer.ColorHue.Valid {
 				hue := int(claimer.ColorHue.Int64)
@@ -598,7 +607,7 @@ func Shared(ctx context.Context, db *sql.DB, userID string) ([]Summary, error) {
 
 func summaries(ctx context.Context, db *sql.DB, role, where string, args ...any) ([]Summary, error) {
 	rows, err := db.QueryContext(ctx, `
-		SELECT w.id, w.kind, w.title, w.description, w.for_name, w.occasion_date, w.visibility, w.admins_see,
+		SELECT w.id, w.kind, w.title, w.description, w.for_name, w.occasion_date, w.visibility, w.admins_see, w.occasion,
 			(SELECT COUNT(*) FROM wishlist_items i WHERE i.wishlist_id = w.id AND i.added_by IN (
 				SELECT user_id FROM wishlist_admins a WHERE a.wishlist_id = w.id))
 		FROM wishlists w WHERE `+where+`
@@ -610,7 +619,7 @@ func summaries(ctx context.Context, db *sql.DB, role, where string, args ...any)
 	for rows.Next() {
 		s := Summary{Role: role}
 		var occasionDate sql.NullString
-		if err := rows.Scan(&s.ID, &s.Kind, &s.Title, &s.Description, &s.ForName, &occasionDate, &s.Visibility, &s.AdminsSee, &s.ItemCount); err != nil {
+		if err := rows.Scan(&s.ID, &s.Kind, &s.Title, &s.Description, &s.ForName, &occasionDate, &s.Visibility, &s.AdminsSee, &s.Occasion, &s.ItemCount); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -689,8 +698,8 @@ func Change(ctx context.Context, db *sql.DB, listID, userID string, in Update) e
 	defer tx.Rollback()
 	s := in.Settings
 	if _, err := tx.ExecContext(ctx, `
-		UPDATE wishlists SET kind = ?, title = ?, description = ?, for_name = ?, occasion_date = ?, visibility = ?, admins_see = ?
-		WHERE id = ?`, s.Kind, s.Title, s.Description, s.ForName, nullable(s.Date), s.Visibility, s.AdminsSee, listID); err != nil {
+		UPDATE wishlists SET kind = ?, title = ?, description = ?, for_name = ?, occasion_date = ?, visibility = ?, admins_see = ?, occasion = ?
+		WHERE id = ?`, s.Kind, s.Title, s.Description, s.ForName, nullable(s.Date), s.Visibility, s.AdminsSee, s.Occasion, listID); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM wishlist_admins WHERE wishlist_id = ?`, listID); err != nil {
