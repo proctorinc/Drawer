@@ -13,7 +13,7 @@ import (
 func TestAddItems(t *testing.T) {
 	ctx := context.Background()
 	db := newDB(t)
-	id := mustCreate(t, db, NewList{Settings: settings(KindMe, VisibleFriends, SeeNothing)})
+	id := mustCreate(t, db, NewList{Settings: settings(KindMe, VisibleFriends)})
 
 	err := AddItems(ctx, db, id, "ann", []ItemInput{
 		{Name: "socks", Starred: true},

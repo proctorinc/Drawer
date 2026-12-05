@@ -41,6 +41,7 @@ func routes(r apps.Routers) {
 	g.POST("/lists/:id/items/batch", h.addItems)
 	g.PUT("/lists/:id/items/:item", h.itemAction("editItem", h.editItem))
 	g.DELETE("/lists/:id/items/:item", h.itemAction("removeItem", h.removeItem))
+	g.POST("/lists/:id/items/:item/accept", h.itemAction("acceptSuggestion", h.accept))
 	g.POST("/lists/:id/items/:item/claim", h.itemAction("claim", h.claim))
 	g.DELETE("/lists/:id/items/:item/claim", h.itemAction("unclaim", h.unclaim))
 }
@@ -196,6 +197,10 @@ func (h handlers) editItem(c *gin.Context, listID string, itemID int64) error {
 
 func (h handlers) removeItem(c *gin.Context, listID string, itemID int64) error {
 	return RemoveItem(c.Request.Context(), h.db, listID, itemID, me(c))
+}
+
+func (h handlers) accept(c *gin.Context, listID string, itemID int64) error {
+	return AcceptSuggestion(c.Request.Context(), h.db, listID, itemID, me(c))
 }
 
 func (h handlers) claim(c *gin.Context, listID string, itemID int64) error {

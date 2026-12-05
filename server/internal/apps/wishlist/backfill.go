@@ -67,6 +67,10 @@ func (s *imageSearcher) provider() string {
 
 // tickFillPictures is the app's cron job
 func tickFillPictures(ctx context.Context, _ *config.Config, db *sql.DB) error {
+	// Amazon short links first: a product link is better than none either way
+	if _, err := resolveShortLinks(ctx, db, linkPreviewer(), shortLinksPerTick); err != nil {
+		log.Printf("wishlist short links: %v", err)
+	}
 	_, err := fillMissingPictures(ctx, db, sharedImageSearcher(), backfillPerTick)
 	return err
 }

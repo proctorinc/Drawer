@@ -184,6 +184,11 @@ func (p *previewer) Preview(ctx context.Context, raw string) (Preview, error) {
 			preview.URL = linkFor(u, landing)
 		}
 	}
+	// Costco, Best Buy, Home Depot, Lowe's and others keep their pages from previewers,
+	// but name the thing in its link: that's enough for the image search to find a picture
+	if preview.Name == "" {
+		preview.Name = nameFromLink(u)
+	}
 
 	p.mu.Lock()
 	if len(p.cache) >= previewCacheSize {
@@ -257,6 +262,42 @@ func tidyURL(u *url.URL) *url.URL {
 		host = "www." + host
 	}
 	return &url.URL{Scheme: "https", Host: host, Path: "/dp/" + m[1]}
+}
+
+var (
+	// linkPageSuffix is a page's file ending, and Costco's ".product.<id>" before it
+	linkPageSuffix = regexp.MustCompile(`(?i)(\.product\.\d+)?\.(html?|php|aspx?|jsp|p)$`)
+	linkSeparators = regexp.MustCompile(`[-_+]+`)
+	// linkWords is a segment that reads as words: a few letters, a space, a couple more
+	linkWords = regexp.MustCompile(`(?i)[a-z]{3,}.*\s.*[a-z]{2,}`)
+	// linkTrailingID is a product id on the end of the words: Sephora's "… p420652"
+	linkTrailingID = regexp.MustCompile(`(?i)\s+[a-z]{0,3}\d{5,}$`)
+)
+
+// nameFromLink is the name a shop's link spells out, for when its page won't say:
+// rei.com/product/220359/rei-co-op-flash-22-pack → "rei co op flash 22 pack". Ids and
+// codes aren't words, so a link without any (amazon.com/dp/B0…) gives "". The thing is
+// the last part with words: those before it are the shop's departments
+// (dyson.com/vacuum-cleaners/cordless/v15/detect-yellow). AddThings.tsx's nameFromLink
+// reads links the same way.
+func nameFromLink(u *url.URL) string {
+	best := ""
+	for seg := range strings.SplitSeq(u.Path, "/") {
+		if s, err := url.PathUnescape(seg); err == nil {
+			seg = s
+		}
+		seg = linkPageSuffix.ReplaceAllString(seg, "")
+		seg = strings.TrimSpace(linkSeparators.ReplaceAllString(seg, " "))
+		if linkWords.MatchString(seg) {
+			best = seg
+		}
+	}
+	best = linkTrailingID.ReplaceAllString(best, "")
+	best = strings.ToLower(cleanText(best))
+	if utf8.RuneCountInString(best) > 120 {
+		best = strings.TrimSpace(string([]rune(best)[:120]))
+	}
+	return best
 }
 
 // page is what the walk over a page collected

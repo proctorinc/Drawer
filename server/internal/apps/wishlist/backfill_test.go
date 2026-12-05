@@ -35,6 +35,12 @@ func newFakeProducts(t *testing.T) *fakeProducts {
 		if q == "" {
 			q = r.URL.Query().Get("q")
 		}
+		// UPCitemdb answers a search that matches nothing with a 404
+		if strings.Contains(q, "nobody") && r.URL.Path == "/products" {
+			w.WriteHeader(http.StatusNotFound)
+			_ = json.NewEncoder(w).Encode(map[string]any{"code": "NOT_FOUND", "message": "Cannot find items match the query."})
+			return
+		}
 		items, results := []any{}, []any{}
 		if !strings.Contains(q, "nobody") {
 			slug := strings.ReplaceAll(q, " ", "-")
@@ -77,7 +83,7 @@ func TestFillMissingPictures(t *testing.T) {
 	fake := newFakeProducts(t)
 	ctx := context.Background()
 	db := newDB(t)
-	mustCreate(t, db, NewList{Settings: settings(KindMe, VisibleFriends, SeeNothing), Items: []ItemInput{
+	mustCreate(t, db, NewList{Settings: settings(KindMe, VisibleFriends), Items: []ItemInput{
 		{Name: "dinosaur pajamas"},
 		{Name: "a lamp", Image: "https://shop.example.com/lamp.jpg"},
 		{Name: "a thing nobody sells"},
@@ -146,7 +152,7 @@ func TestPictureOnRename(t *testing.T) {
 
 	ctx := context.Background()
 	db := newDB(t)
-	id := mustCreate(t, db, NewList{Settings: settings(KindMe, VisibleFriends, SeeNothing), Items: []ItemInput{
+	id := mustCreate(t, db, NewList{Settings: settings(KindMe, VisibleFriends), Items: []ItemInput{
 		{Name: "socks"},
 		{Name: "kettle", URL: "https://shop.example.com/kettle", Image: "https://shop.example.com/kettle.jpg"},
 		{Name: "mug", Image: "https://shop.example.com/mug.jpg"},
@@ -218,5 +224,34 @@ func TestProductMatch(t *testing.T) {
 		if good := productMatch(c.q, c.title) >= productMinMatch; good != c.good {
 			t.Errorf("%q for %q: %v (%.2f)", c.title, c.q, good, productMatch(c.q, c.title))
 		}
+	}
+}
+
+// Things added from the sheet with their picture settled there aren't searched again
+func TestFillSkipsPicturesChosenInSheet(t *testing.T) {
+	fake := newFakeProducts(t)
+	ctx := context.Background()
+	db := newDB(t)
+	id := mustCreate(t, db, NewList{Settings: settings(KindMe, VisibleFriends)})
+	if err := AddItems(ctx, db, id, "ann", []ItemInput{
+		{Name: "no picture, picked in the sheet", PictureChosen: true},
+		{Name: "a search picture", Image: "https://imgs.example.com/x.jpg", PictureChosen: true},
+		{Name: "typed, never looked up"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if filled, err := fillMissingPictures(ctx, db, fake.searcher(true), 10); err != nil || filled != 1 {
+		t.Errorf("filled %d, %v", filled, err)
+	}
+	if n := fake.searches.Load(); n != 1 {
+		t.Errorf("%d searches, want only the one never looked up", n)
+	}
+	if got := pictureOf(t, db, "no picture, picked in the sheet"); got != "" {
+		t.Errorf("a picture was put on a thing added with none: %q", got)
+	}
+	// A search picture picked in the sheet is the search's: renaming it finds another
+	var found int
+	if err := db.QueryRowContext(ctx, `SELECT s.found FROM wishlist_image_searches s JOIN wishlist_items i ON i.id = s.item_id WHERE i.name = 'a search picture'`).Scan(&found); err != nil || found != searchedFound {
+		t.Errorf("search picture recorded as %d, %v", found, err)
 	}
 }

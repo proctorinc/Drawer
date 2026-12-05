@@ -176,7 +176,11 @@ func (s *imageSearcher) get(ctx context.Context, endpoint string, query url.Valu
 	if res.StatusCode == http.StatusTooManyRequests {
 		return errSearchBusy
 	}
-	if res.StatusCode != http.StatusOK {
+	// UPCitemdb says it found nothing with a 404 and its NOT_FOUND code: that's an
+	// answer, not the search being down, so its body is read like any other. Otherwise
+	// the backfill would let go of the thing and stop, and pick it first again next tick.
+	notFound := res.StatusCode == http.StatusNotFound && endpoint == s.productURL
+	if res.StatusCode != http.StatusOK && !notFound {
 		return fmt.Errorf("%s: status %d", req.URL.Host, res.StatusCode)
 	}
 	return json.NewDecoder(io.LimitReader(res.Body, 2<<20)).Decode(into)
@@ -224,6 +228,8 @@ func (s *imageSearcher) products(ctx context.Context, q string) ([]string, error
 	}
 	switch body.Code {
 	case "OK", "":
+	case "NOT_FOUND":
+		return nil, nil
 	case "TOO_FAST", "EXCEED_LIMIT":
 		return nil, errSearchBusy
 	default:

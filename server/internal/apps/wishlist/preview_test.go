@@ -210,8 +210,8 @@ func TestPreviewFetches(t *testing.T) {
 func TestCleanLinkFromShareText(t *testing.T) {
 	for in, want := range map[string]string{
 		"Check out this item on Amazon\n\nSony WH-1000XM5 Headphones\nhttps://a.co/d/0aBcDeF": "https://a.co/d/0aBcDeF",
-		"Sony WH-1000XM5 Headphones https://a.co/d/0aBcDeF.":                                 "https://a.co/d/0aBcDeF",
-		"amazon.com/dp/B000000001":                                                           "https://amazon.com/dp/B000000001",
+		"Sony WH-1000XM5 Headphones https://a.co/d/0aBcDeF.":                                  "https://a.co/d/0aBcDeF",
+		"amazon.com/dp/B000000001": "https://amazon.com/dp/B000000001",
 	} {
 		u, err := cleanLink(in)
 		if err != nil || u.String() != want {
@@ -247,5 +247,43 @@ func TestPreviewKeepsAmazonProductFromShortLink(t *testing.T) {
 	}
 	if got.URL != "https://www.amazon.com/dp/B000000001" {
 		t.Errorf("short link's preview: %+v", got)
+	}
+}
+
+// Shops that keep their pages from previewers still name the thing in its link
+func TestNameFromLink(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://www.costco.com/apple-airpods-pro-2-wireless-earbuds.product.4000118614.html":        "apple airpods pro 2 wireless earbuds",
+		"https://www.costco.com/p/-/airpods-5-with-wireless-charging-case/4000189619":                "airpods 5 with wireless charging case",
+		"https://www.bestbuy.com/site/apple-airpods-pro-white/6394628.p?skuId=6394628":               "apple airpods pro white",
+		"https://www.bestbuy.com/product/apple-airpods-pro-2nd-generation-white/JJ8ZH6TPSW":          "apple airpods pro 2nd generation white",
+		"https://www.homedepot.com/p/DEWALT-20V-MAX-Cordless-1-2-in-Drill-Driver-DCD771C2/204279858": "dewalt 20v max cordless 1 2 in drill driver dcd771c2",
+		"https://www.lowes.com/pd/CRAFTSMAN-V20-20-volt-Max-Cordless-Drill/5004861567":               "craftsman v20 20 volt max cordless drill",
+		"https://www.nordstrom.com/s/stanley-the-quencher-h2-0-flowstate-40-ounce-tumbler/7113392":   "stanley the quencher h2 0 flowstate 40 ounce tumbler",
+		"https://www.williams-sonoma.com/products/kitchenaid-artisan-stand-mixer/":                   "kitchenaid artisan stand mixer",
+		"https://www.dyson.com/vacuum-cleaners/cordless/v15/detect-yellow":                           "detect yellow",
+		"https://www.sephora.com/product/lip-sleeping-mask-P420652":                                  "lip sleeping mask",
+		"https://www.kohls.com/product/prd-8757628/nintendo-switch-2-gaming-console.jsp":             "nintendo switch 2 gaming console",
+		"https://www.amazon.com/dp/B0BDHWDR12":                                                       "",
+	} {
+		if got := nameFromLink(mustURL(t, in)); got != want {
+			t.Errorf("%s: %q, want %q", in, got, want)
+		}
+	}
+}
+
+// A shop that turns the preview away still gives back the link's name
+func TestPreviewNamesBlockedPageFromLink(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "Access Denied", http.StatusForbidden)
+	}))
+	defer srv.Close()
+
+	got, err := newPreviewer(true).Preview(context.Background(), srv.URL+"/p/DEWALT-20V-MAX-Drill-Driver/204279858")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Name != "dewalt 20v max drill driver" || got.Image != "" || got.URL != srv.URL+"/p/DEWALT-20V-MAX-Drill-Driver/204279858" {
+		t.Errorf("blocked page's preview: %+v", got)
 	}
 }

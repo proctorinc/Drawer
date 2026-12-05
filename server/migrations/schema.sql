@@ -68,8 +68,6 @@ CREATE TABLE push_subscriptions (
 );
 CREATE INDEX idx_users_role ON users (role);
 CREATE TABLE friendships (user1 TEXT NOT NULL, user2 TEXT NOT NULL, state TEXT NOT NULL CHECK (state IN ('pending', 'accepted')) DEFAULT 'pending', inviter_id TEXT NOT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, accepted_at TIMESTAMP, FOREIGN KEY (user1) REFERENCES users (id) ON DELETE CASCADE, FOREIGN KEY (user2) REFERENCES users (id) ON DELETE CASCADE, FOREIGN KEY (inviter_id) REFERENCES users (id) ON DELETE CASCADE, PRIMARY KEY (user1, user2));
-CREATE INDEX idx_friendships_user1 ON friendships (user1);
-CREATE INDEX idx_friendships_user2 ON friendships (user2);
 CREATE INDEX idx_friendships_state ON friendships (state);
 CREATE INDEX idx_friendships_inviter_id ON friendships (inviter_id);
 CREATE TABLE achievements (id TEXT PRIMARY KEY, image_url TEXT NOT NULL, name TEXT NOT NULL, description TEXT NOT NULL, achievement_field TEXT NOT NULL, achievement_value INTEGER NOT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, category TEXT NOT NULL DEFAULT 'drawing', hidden INTEGER NOT NULL DEFAULT 0, xp INTEGER NOT NULL DEFAULT 25, path TEXT, path_step INTEGER NOT NULL DEFAULT 1);
@@ -213,18 +211,18 @@ CREATE TABLE wishlists (
     visibility TEXT NOT NULL CHECK (visibility IN ('link', 'friends', 'chosen')),
     admins_see TEXT NOT NULL CHECK (admins_see IN ('everything', 'taken', 'nothing')),
     created_by TEXT NOT NULL,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, occasion TEXT NOT NULL DEFAULT '', for_user TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, occasion TEXT NOT NULL DEFAULT '', for_user TEXT, hidden_from_them INTEGER NOT NULL DEFAULT 0,
     FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE CASCADE
 );
 CREATE INDEX idx_wishlists_created_by ON wishlists (created_by);
 CREATE TABLE wishlist_admins (
     wishlist_id TEXT NOT NULL,
-    user_id TEXT NOT NULL,
+    user_id TEXT NOT NULL, sees TEXT NOT NULL DEFAULT 'nothing' CHECK (sees IN ('everything', 'taken', 'nothing')),
     PRIMARY KEY (wishlist_id, user_id),
     FOREIGN KEY (wishlist_id) REFERENCES wishlists (id) ON DELETE CASCADE,
     FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
 );
-CREATE INDEX idx_wishlist_admins_user_id ON wishlist_admins (user_id);
+CREATE INDEX idx_wishlist_admins_user_list ON wishlist_admins (user_id, wishlist_id);
 CREATE TABLE wishlist_viewers (
     wishlist_id TEXT NOT NULL,
     user_id TEXT NOT NULL,
@@ -232,7 +230,7 @@ CREATE TABLE wishlist_viewers (
     FOREIGN KEY (wishlist_id) REFERENCES wishlists (id) ON DELETE CASCADE,
     FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
 );
-CREATE INDEX idx_wishlist_viewers_user_id ON wishlist_viewers (user_id);
+CREATE INDEX idx_wishlist_viewers_user_list ON wishlist_viewers (user_id, wishlist_id);
 CREATE TABLE wishlist_items (
     id INTEGER PRIMARY KEY,
     wishlist_id TEXT NOT NULL,
@@ -247,7 +245,7 @@ CREATE TABLE wishlist_items (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     claimed_by TEXT,
     claimed_at TIMESTAMP,
-    bought_at TIMESTAMP,
+    bought_at TIMESTAMP, quantity INTEGER NOT NULL DEFAULT 1, details TEXT NOT NULL DEFAULT '{}', suggested_by TEXT REFERENCES users (id) ON DELETE SET NULL,
     FOREIGN KEY (wishlist_id) REFERENCES wishlists (id) ON DELETE CASCADE,
     FOREIGN KEY (added_by) REFERENCES users (id) ON DELETE CASCADE,
     FOREIGN KEY (claimed_by) REFERENCES users (id) ON DELETE SET NULL
@@ -271,7 +269,7 @@ CREATE TABLE wishlist_saved (
     FOREIGN KEY (wishlist_id) REFERENCES wishlists (id) ON DELETE CASCADE,
     FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
 );
-CREATE INDEX idx_wishlist_saved_user_id ON wishlist_saved (user_id);
+CREATE INDEX idx_wishlist_saved_user_list ON wishlist_saved (user_id, wishlist_id);
 CREATE TABLE wishlist_image_searches (
     item_id INTEGER PRIMARY KEY,
     provider TEXT NOT NULL,
@@ -279,3 +277,7 @@ CREATE TABLE wishlist_image_searches (
     searched_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (item_id) REFERENCES wishlist_items (id) ON DELETE CASCADE
 );
+CREATE INDEX idx_friendships_user1_state ON friendships (user1, state, user2);
+CREATE INDEX idx_friendships_user2_state ON friendships (user2, state, user1);
+CREATE INDEX idx_wishlist_items_list_added_by ON wishlist_items (wishlist_id, added_by);
+CREATE INDEX idx_wishlist_items_no_picture ON wishlist_items (id) WHERE image_url = '';
