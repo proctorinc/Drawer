@@ -7,8 +7,14 @@ export type ListKind = 'me' | 'someone' | 'us';
 /** Who can see a list: anyone with the link, the admins' friends, or friends picked */
 export type Visibility = 'link' | 'friends' | 'chosen';
 
-/** What the list's admins see of what's been claimed */
+/** What one of a list's admins sees of what's been claimed */
 export type AdminsSee = 'everything' | 'taken' | 'nothing';
+
+/**
+ * What each of a list's admins sees, by user id. The maker of a list for someone always
+ * sees everything; anyone missing sees nothing.
+ */
+export type AdminSees = Partial<Record<string, AdminsSee>>;
 
 /** The answers to the walkthrough's questions */
 export type ListSettings = {
@@ -21,9 +27,13 @@ export type ListSettings = {
   /** The occasion's day, YYYY-MM-DD: the list ends after it. '' keeps it going */
   date: string;
   visibility: Visibility;
-  adminsSee: AdminsSee;
   /** What it's for (words.ts OCCASIONS), which picks its colors; '' on older lists */
   occasion: string;
+  /**
+   * A list for a friend on here, kept from them altogether: they don't run it, and can't
+   * open it even with the link
+   */
+  hiddenFromThem: boolean;
 };
 
 export type Role = 'admin' | 'giver';
@@ -46,6 +56,33 @@ export type Claim = {
   mine: boolean;
 };
 
+/**
+ * What kind of thing an item is, guessed by the server from its name and link
+ * (server/internal/apps/wishlist/categories.go), for a drawing when it has no picture
+ */
+export type Category =
+  | 'clothing'
+  | 'shoes'
+  | 'bags'
+  | 'jewelry'
+  | 'beauty'
+  | 'tech'
+  | 'gaming'
+  | 'toys'
+  | 'books'
+  | 'music'
+  | 'home'
+  | 'kitchen'
+  | 'sports'
+  | 'crafts'
+  | 'tools'
+  | 'baby'
+  | 'pets'
+  | 'food'
+  | 'experience'
+  | 'giftcard'
+  | 'other';
+
 export type Item = {
   id: number;
   name: string;
@@ -55,8 +92,21 @@ export type Item = {
   price: string;
   note: string;
   starred: boolean;
+  /** How many of it the list wants: 1 unless asked for more */
+  quantity: number;
+  /**
+   * Its answers to the questions for its kind (questions.ts): question key to answer,
+   * only the answered ones
+   */
+  details: Partial<Record<string, string>>;
+  category: Category;
   /** A giver's idea rather than the list's own: who suggested it */
   suggestedBy: User | null;
+  /**
+   * A friend's idea its admins took on as the list's own: who suggested it, for the
+   * credit. null for the rest, suggestions included.
+   */
+  ideaFrom: User | null;
   /** A gift suggestedBy already got that wasn't on the list */
   extra: boolean;
   canEdit: boolean;
@@ -68,6 +118,8 @@ export type WishList = ListSettings & {
   id: string;
   createdBy: string;
   admins: Array<User>;
+  /** What each of its admins sees of what's been bought, before it ends */
+  adminSees: AdminSees;
   /** The friend a list for someone is for, when they're on here (one of its admins) */
   forUser: User | null;
   /** Who was picked to see it (admins only, when visibility is 'chosen') */
@@ -76,7 +128,7 @@ export type WishList = ListSettings & {
   canClaim: boolean;
   /**
    * How much of the claims you see: everything as a giver, or as the maker of a list
-   * for someone; adminsSee for the rest of its admins
+   * for someone; your own adminSees as one of its other admins; everything once it ends
    */
   youSee: AdminsSee;
   /** Its day has passed: givers can't claim or add any more */
@@ -91,8 +143,17 @@ export type ItemInput = {
   price: string;
   note: string;
   starred: boolean;
+  /** How many of it: left out is 1 */
+  quantity?: number;
+  /** Answers to its questions; blank ones are dropped */
+  details?: Partial<Record<string, string>>;
   /** Adding, as a giver: something you already got that wasn't on the list */
   extra?: boolean;
+  /**
+   * Adding from the sheet: its picture (or none) is settled, from pictures already
+   * looked for, so the server doesn't search for one again
+   */
+  pictureChosen?: boolean;
 };
 
 export const emptyItem = (): ItemInput => ({

@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
+  AdminSees,
   ItemInput,
   LinkPreview,
   ListSettings,
@@ -94,6 +95,11 @@ export type NewList = ListSettings & {
   /** The friend a list for someone is for, or '': they run it too */
   forUserId: string;
   admins: Array<string>;
+  /**
+   * What each admin, you too, sees of what's bought. Left out: nothing on a new list, and
+   * what they saw before on a change.
+   */
+  adminSees: AdminSees;
   viewers: Array<string>;
 };
 
@@ -156,6 +162,12 @@ export const useEditItem = (id: string) =>
 export const useRemoveItem = (id: string) =>
   useListMutation(id, (itemId: number) =>
     call<WishList>('DELETE', `/wishlist/lists/${id}/items/${itemId}`),
+  );
+
+/** An admin taking a friend's idea on as one of the list's own */
+export const useAcceptIdea = (id: string) =>
+  useListMutation(id, (itemId: number) =>
+    call<WishList>('POST', `/wishlist/lists/${id}/items/${itemId}/accept`),
   );
 
 /**

@@ -136,6 +136,22 @@ describe('parseItems', () => {
       'https://a.com/bike',
     );
   });
+
+  it('reads how many of a thing', () => {
+    const counts = (text: string) =>
+      parseItems(text).map((i) => [i.name, i.quantity]);
+    expect(
+      counts(
+        'wool socks x3\n2× coffee mugs\nbath towels (qty: 4)\n2x4 lumber\nbook',
+      ),
+    ).toEqual([
+      ['wool socks', 3],
+      ['coffee mugs', 2],
+      ['bath towels', 4],
+      ['2x4 lumber', 1],
+      ['book', 1],
+    ]);
+  });
 });
 
 describe('nameFromLink', () => {
@@ -151,6 +167,24 @@ describe('nameFromLink', () => {
         'https://www.patagonia.com/product/mens-better-sweater-fleece-jacket/25528.html',
       ),
     ).toBe('mens better sweater fleece jacket');
+    expect(
+      nameFromLink(
+        'https://www.costco.com/apple-airpods-pro-2-wireless-earbuds.product.4000118614.html',
+      ),
+    ).toBe('apple airpods pro 2 wireless earbuds');
+    expect(
+      nameFromLink(
+        'https://www.bestbuy.com/site/apple-airpods-pro-white/6394628.p?skuId=6394628',
+      ),
+    ).toBe('apple airpods pro white');
+    expect(
+      nameFromLink('https://www.sephora.com/product/lip-sleeping-mask-P420652'),
+    ).toBe('lip sleeping mask');
+    expect(
+      nameFromLink(
+        'https://www.dyson.com/vacuum-cleaners/cordless/v15/detect-yellow',
+      ),
+    ).toBe('detect yellow');
     expect(nameFromLink('amazon.com/dp/B0123ABC')).toBe('');
   });
 });

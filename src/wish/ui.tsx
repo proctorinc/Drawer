@@ -19,10 +19,13 @@ import {
   faXmark,
 } from '@fortawesome/free-solid-svg-icons';
 import { MARK } from './brand';
+import { calm } from './motion';
+import * as sound from './sound';
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core';
 import type {
   ButtonHTMLAttributes,
   FC,
+  ImgHTMLAttributes,
   InputHTMLAttributes,
   ReactNode,
   Ref,
@@ -125,11 +128,32 @@ export const listFaces = (list: {
   forUser: Person | null;
   admins: Array<Person>;
 }): Array<Person> => {
+  if (list.kind === 'us') return listOwners(list);
   if (list.kind !== 'someone') return list.admins;
   if (list.forUser) return [list.forUser];
-  const name = list.forName.trim() || '?';
-  return [{ id: `for:${name.toLowerCase()}`, username: name, fullName: name }];
+  return [namedPerson(list.forName.trim() || '?')];
 };
+
+/** Someone who isn't on here, as a person made from their name */
+const namedPerson = (name: string): Person => ({
+  id: `for:${name.toLowerCase()}`,
+  username: name,
+  fullName: name,
+});
+
+/**
+ * Whose list it is: its admins, and on a list for "us", the other half named but not on
+ * here too
+ */
+export const listOwners = (list: {
+  kind: string;
+  forName: string;
+  forUser: Person | null;
+  admins: Array<Person>;
+}): Array<Person> =>
+  list.kind === 'us' && !list.forUser && list.forName.trim()
+    ? [...list.admins, namedPerson(list.forName.trim())]
+    : list.admins;
 
 /**
  * A list's face: its owner, or two of its owners stacked corner to corner when it
@@ -161,6 +185,16 @@ export const HEADER_ACTIONS = 'wish-header-actions';
 export const HeaderActions: FC<{ children: ReactNode }> = ({ children }) => {
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   useEffect(() => setSlot(document.getElementById(HEADER_ACTIONS)), []);
+  return slot ? createPortal(children, slot) : null;
+};
+
+/** Where a page hangs something under the top bar, stuck there with it */
+export const HEADER_BELOW = 'wish-header-below';
+
+/** Something stuck under the top bar while the page is showing */
+export const UnderHeader: FC<{ children: ReactNode }> = ({ children }) => {
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => setSlot(document.getElementById(HEADER_BELOW)), []);
   return slot ? createPortal(children, slot) : null;
 };
 
@@ -275,16 +309,23 @@ export const Button: FC<
     type={type}
     {...props}
     className={cn(
-      'inline-flex items-center justify-center gap-2 rounded-full leading-none cursor-pointer disabled:cursor-default transition-[background-color,color,scale] duration-150 active:not-disabled:scale-[0.98]',
+      'wish-press inline-flex items-center justify-center gap-2 rounded-full leading-none cursor-pointer disabled:cursor-default',
       BUTTON_VARIANTS[variant],
       BUTTON_SIZES[size],
       className,
     )}
   >
+    {/* Busy, its icon turns into a spinner, softly */}
     {busy ? (
-      <FontAwesomeIcon icon={faSpinner} spin className="text-[0.85em]" />
+      <span key="busy" className="wish-swap inline-flex">
+        <FontAwesomeIcon icon={faSpinner} spin className="text-[0.85em]" />
+      </span>
     ) : (
-      icon && <FontAwesomeIcon icon={icon} className="text-[0.85em]" />
+      icon && (
+        <span key={icon.iconName} className="wish-swap inline-flex">
+          <FontAwesomeIcon icon={icon} className="text-[0.85em]" />
+        </span>
+      )
     )}
     {children}
   </button>
@@ -305,14 +346,14 @@ export const IconButton: FC<{
     aria-pressed={active}
     onClick={onClick}
     className={cn(
-      'grid place-items-center shrink-0 size-9 rounded-full cursor-pointer text-sm transition-colors',
+      'wish-press grid place-items-center shrink-0 size-9 rounded-full cursor-pointer text-sm',
       active
         ? 'bg-(--w-ink) text-(--w-cream)'
         : 'bg-(--w-card) text-(--w-ink) hover:bg-(--w-banner)',
       className,
     )}
   >
-    <FontAwesomeIcon icon={icon} />
+    <FontAwesomeIcon key={icon.iconName} icon={icon} className="wish-swap" />
   </button>
 );
 
@@ -328,7 +369,7 @@ export const Chip: FC<
     type="button"
     {...props}
     className={cn(
-      'flex items-center gap-2 px-3.5 py-2 rounded-full leading-none cursor-pointer transition-colors',
+      'wish-press flex items-center gap-2 px-3.5 py-2 rounded-full leading-none cursor-pointer',
       on
         ? 'bg-(--w-ink) text-(--w-cream)'
         : dashed
@@ -364,7 +405,7 @@ export const ChoiceCard: FC<{
     aria-checked={selected}
     onClick={onSelect}
     className={cn(
-      'flex items-start gap-3.5 w-full p-4 text-left rounded-3xl cursor-pointer transition-colors',
+      'wish-press [--press:0.985] flex items-start gap-3.5 w-full p-4 text-left rounded-3xl cursor-pointer',
       selected
         ? 'bg-(--w-ink) text-(--w-cream)'
         : 'bg-(--w-card) text-(--w-ink) hover:bg-(--w-banner)',
@@ -421,7 +462,7 @@ export const ChoiceCard: FC<{
           : 'border-[1.5px] border-(--w-line)',
       )}
     >
-      {selected && <FontAwesomeIcon icon={faCheck} />}
+      {selected && <FontAwesomeIcon icon={faCheck} className="wish-tick" />}
     </span>
   </button>
 );
@@ -442,7 +483,7 @@ export const SettingCard: FC<{
   <button
     type="button"
     onClick={onOpen}
-    className="flex items-center gap-3.5 w-full p-4 text-left rounded-3xl bg-(--w-card) cursor-pointer transition-[background-color,scale] duration-150 hover:bg-(--w-banner) active:scale-[0.99]"
+    className="wish-press [--press:0.985] flex items-center gap-3.5 w-full p-4 text-left rounded-3xl bg-(--w-card) cursor-pointer hover:bg-(--w-banner)"
   >
     {faces && faces.length > 0 ? (
       <ListFace users={faces} />
@@ -477,19 +518,41 @@ export const Drawer: FC<{
   title: ReactNode;
   sub?: ReactNode;
   onClose: () => void;
+  /** It's done its job (saved, say): it slides away, then closes */
+  done?: boolean;
   children: ReactNode;
   footer: ReactNode;
-}> = ({ title, sub, onClose, children, footer }) => {
+}> = ({ title, sub, onClose, done, children, footer }) => {
+  // Closing slides it back out the way it came before it goes
+  const [leaving, setLeaving] = useState(false);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  const leave = useCallback(() => setLeaving(true), []);
+  // A breath of air as it comes up, and as it goes
+  useEffect(() => sound.open(), []);
+  useEffect(() => {
+    if (!leaving) return;
+    sound.close();
+    const t = window.setTimeout(() => closeRef.current(), calm() ? 0 : 220);
+    return () => window.clearTimeout(t);
+  }, [leaving]);
+  useEffect(() => {
+    if (done) leave();
+  }, [done, leave]);
+
   useEffect(() => {
     const overflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    const onKey = (e: KeyboardEvent) =>
+      e.key === 'Escape' &&
+      !document.querySelector('[role=alertdialog]') &&
+      leave();
     window.addEventListener('keydown', onKey);
     return () => {
       document.body.style.overflow = overflow;
       window.removeEventListener('keydown', onKey);
     };
-  }, [onClose]);
+  }, [leave]);
 
   return createPortal(
     // wish-theme paints the page color; here the page should show through the backdrop
@@ -498,15 +561,21 @@ export const Drawer: FC<{
       style={{ backgroundColor: 'transparent' }}
     >
       <div
-        className="wish-backdrop absolute inset-0"
+        className={cn(
+          'wish-backdrop absolute inset-0',
+          leaving && 'is-leaving',
+        )}
         style={{ backgroundColor: 'rgb(43 37 32 / 0.4)' }}
-        onClick={onClose}
+        onClick={leave}
       />
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="wish-drawer-title"
-        className="wish-drawer relative flex flex-col w-full sm:max-w-md max-h-[92svh] sm:max-h-none rounded-t-3xl sm:rounded-none sm:rounded-l-3xl bg-(--w-page) text-(--w-ink) shadow-2xl"
+        className={cn(
+          'wish-drawer relative flex flex-col w-full sm:max-w-md max-h-[92svh] sm:max-h-none rounded-t-3xl sm:rounded-none sm:rounded-l-3xl bg-(--w-page) text-(--w-ink) shadow-2xl',
+          leaving && 'is-leaving',
+        )}
       >
         <div className="flex items-start gap-2 pl-5 pr-3 pt-5 sm:pt-[max(1.25rem,env(safe-area-inset-top))]">
           <div className="flex flex-col gap-1 flex-1 pt-1">
@@ -518,7 +587,7 @@ export const Drawer: FC<{
             </h2>
             {sub && <p className="leading-snug text-(--w-soft)">{sub}</p>}
           </div>
-          <IconButton icon={faXmark} label="close" onClick={onClose} />
+          <IconButton icon={faXmark} label="close" onClick={leave} />
         </div>
         <div className="flex-1 min-h-0 overflow-y-auto px-5 pt-4 pb-4">
           {children}
@@ -565,19 +634,63 @@ export const ItemImage: FC<{
   onMissing?: () => void;
 }> = ({ src, className, onMissing }) => {
   const [broken, setBroken] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState<string | null>(null);
   if (broken === src) return null;
   return (
+    // Until it's in, the plate holds its place, breathing softly; then it fades up
+    <div
+      className={cn(
+        'rounded-2xl',
+        loaded !== src && 'aspect-[4/3] bg-(--w-plate) wish-waiting',
+      )}
+    >
+      <FadeImg
+        key={src}
+        src={src}
+        alt=""
+        loading="lazy"
+        // Some shops refuse pictures shown on other sites when they can tell
+        referrerPolicy="no-referrer"
+        onShown={() => setLoaded(src)}
+        onError={() => {
+          setBroken(src);
+          onMissing?.();
+        }}
+        className={cn('block w-full h-auto bg-white rounded-2xl', className)}
+      />
+    </div>
+  );
+};
+
+/**
+ * A picture that fades up as it arrives instead of popping in; one already in the
+ * browser's cache shows straight away. Key it by its src to fade each new one.
+ */
+export const FadeImg: FC<
+  ImgHTMLAttributes<HTMLImageElement> & {
+    /** It's in: loaded now, or already there from the cache */
+    onShown?: () => void;
+  }
+> = ({ className, onLoad, onShown, ...props }) => {
+  const [loaded, setLoaded] = useState(false);
+  const shownRef = useRef(onShown);
+  shownRef.current = onShown;
+  const seen = useCallback((el: HTMLImageElement | null) => {
+    if (el?.complete && el.naturalWidth > 0) {
+      setLoaded(true);
+      shownRef.current?.();
+    }
+  }, []);
+  return (
     <img
-      src={src}
-      alt=""
-      loading="lazy"
-      // Some shops refuse pictures shown on other sites when they can tell
-      referrerPolicy="no-referrer"
-      onError={() => {
-        setBroken(src);
-        onMissing?.();
+      ref={seen}
+      {...props}
+      onLoad={(e) => {
+        setLoaded(true);
+        onShown?.();
+        onLoad?.(e);
       }}
-      className={cn('block w-full h-auto bg-white rounded-2xl', className)}
+      className={cn('wish-img', loaded && 'is-loaded', className)}
     />
   );
 };
@@ -636,7 +749,7 @@ export const ConfirmProvider: FC<{ children: ReactNode }> = ({ children }) => {
       {asking &&
         createPortal(
           <div
-            className="wish-theme fixed inset-0 z-50 grid place-items-center p-4 animate-rise"
+            className="wish-theme wish-backdrop fixed inset-0 z-50 grid place-items-center p-4"
             style={{ backgroundColor: 'rgb(43 37 32 / 0.4)' }}
             onClick={() => asking.answer(false)}
           >
@@ -645,7 +758,7 @@ export const ConfirmProvider: FC<{ children: ReactNode }> = ({ children }) => {
               aria-modal="true"
               aria-labelledby="wish-confirm-title"
               onClick={(e) => e.stopPropagation()}
-              className="flex flex-col gap-3 w-full max-w-sm p-6 rounded-3xl bg-(--w-card)"
+              className="wish-pop-in flex flex-col gap-3 w-full max-w-sm p-6 rounded-3xl bg-(--w-card)"
             >
               <p id="wish-confirm-title" className="text-2xl leading-tight">
                 {asking.title}

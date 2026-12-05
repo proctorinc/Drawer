@@ -41,10 +41,13 @@ export const KINDS: Array<{
   },
 ];
 
-/** What a new list of each kind starts with, before you change anything */
+/**
+ * What a new list of each kind starts with, before you change anything: who sees it, and
+ * what its admins see of what's bought
+ */
 export const KIND_DEFAULTS: Record<
   ListKind,
-  Pick<ListSettings, 'visibility' | 'adminsSee'>
+  Pick<ListSettings, 'visibility'> & { adminsSee: AdminsSee }
 > = {
   me: { visibility: 'friends', adminsSee: 'nothing' },
   // Its maker always sees everything; this is for the friends they run it with
@@ -98,22 +101,27 @@ export const ADMINS_SEE: Record<
   {
     icon: IconDefinition;
     title: string;
+    /** For one of several people, each picked apart */
+    short: string;
     description: (you: string) => string;
   }
 > = {
   nothing: {
     icon: faGift,
     title: 'keep it a surprise',
+    short: 'surprise',
     description: (you) => `${you} won't see what's claimed.`,
   },
   taken: {
     icon: faEyeLowVision,
     title: "just show what's taken",
+    short: "what's taken",
     description: (you) => `${you}'ll see what's taken, not by whom.`,
   },
   everything: {
     icon: faEye,
     title: 'show everything',
+    short: 'everything',
     description: (you) => `${you}'ll see who's getting what.`,
   },
 };

@@ -20,9 +20,12 @@ import {
   VisibilityStep,
   asksSurprise,
   detailsDone,
+  hiddenFrom,
   revealNote,
   runningWithYou,
+  sendSees,
   surpriseQuestion,
+  surpriseSummary,
   visibilityDone,
 } from './steps';
 import {
@@ -34,15 +37,19 @@ import {
   SectionHead,
   SettingCard,
   listFaces,
+  listOwners,
   names,
   useConfirm,
 } from './ui';
-import { ADMINS_SEE, KINDS, VISIBILITY, occasionDate } from './words';
+import { KINDS, VISIBILITY, occasionDate } from './words';
+import { isFresh, mark, useNote } from './motion';
+import * as sound from './sound';
 import type { Draft } from './steps';
 import type { WishList } from './types';
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core';
 import type { FC, ReactNode } from 'react';
 import useAuth from '@/auth/hooks/useAuth';
+import { cn } from '@/utils';
 
 const route = getRouteApi('/wish/$id/settings');
 
@@ -53,24 +60,27 @@ const toDraft = (list: WishList, myId: string): Draft => ({
   forName: list.forName,
   date: list.date,
   visibility: list.visibility,
-  adminsSee: list.adminsSee,
   occasion: list.occasion,
+  hiddenFromThem: list.hiddenFromThem,
   // You're one of them already; the rest run it with you
   forUser: list.forUser,
   admins: list.admins.filter((a) => a.id !== myId && a.id !== list.forUser?.id),
   viewers: list.viewers,
+  youSee: list.adminSees[myId] ?? 'nothing',
+  adminSees: list.adminSees,
 });
 
 /** What the server takes, from a draft */
-const toChanges = (draft: Draft) => ({
+const toChanges = (draft: Draft, myId: string) => ({
   kind: draft.kind,
   title: draft.title,
   description: draft.description,
   forName: draft.forName,
-  forUserId: (draft.kind === 'someone' && draft.forUser?.id) || '',
+  forUserId: (draft.kind !== 'me' && draft.forUser?.id) || '',
+  hiddenFromThem: draft.hiddenFromThem,
   date: draft.date,
   visibility: draft.visibility,
-  adminsSee: draft.adminsSee,
+  adminSees: sendSees(draft, myId),
   occasion: draft.occasion,
   admins: draft.admins.map((u) => u.id),
   viewers: draft.visibility === 'chosen' ? draft.viewers.map((u) => u.id) : [],
@@ -88,8 +98,20 @@ const SettingDrawer: FC<{
   onClose: () => void;
 }> = ({ list, setting, onClose }) => {
   const save = useChangeList(list.id);
+  const note = useNote();
+  // Cancelled: it slides away without saving
+  const [cancelled, setCancelled] = useState(false);
   const myId = useAuth().user?.id ?? '';
   const [draft, setDraft] = useState<Draft>(() => toDraft(list, myId));
+  // Saved: a word that it took, and its card flashes as the drawer goes
+  const saveIt = () =>
+    save.mutate(toChanges(draft, myId), {
+      onSuccess: () => {
+        mark(`setting:${setting}`);
+        sound.saved();
+        note('saved');
+      },
+    });
   const change = (changes: Partial<Draft>) =>
     setDraft((d) => ({ ...d, ...changes }));
   const valid = detailsDone(draft) && visibilityDone(draft);
@@ -100,7 +122,7 @@ const SettingDrawer: FC<{
       body: (
         <div className="flex flex-col gap-5">
           <KindStep draft={draft} change={change} keepAnswers />
-          {draft.kind === 'someone' && (
+          {draft.kind !== 'me' && (
             <ForWhomFields draft={draft} change={change} autoFocus={false} />
           )}
         </div>
@@ -144,18 +166,21 @@ const SettingDrawer: FC<{
       title={asked.title}
       sub={asked.sub}
       onClose={onClose}
+      done={save.isSuccess || cancelled}
       footer={
         <>
-          <Button variant="soft" className="flex-1" onClick={onClose}>
+          <Button
+            variant="soft"
+            className="flex-1"
+            onClick={() => setCancelled(true)}
+          >
             cancel
           </Button>
           <Button
             className="flex-1"
             disabled={!valid || save.isPending}
             busy={save.isPending}
-            onClick={() =>
-              save.mutate(toChanges(draft), { onSuccess: onClose })
-            }
+            onClick={saveIt}
           >
             {save.isPending ? 'saving…' : 'save'}
           </Button>
@@ -166,8 +191,7 @@ const SettingDrawer: FC<{
         className="flex flex-col gap-4"
         onSubmit={(e) => {
           e.preventDefault();
-          if (valid && !save.isPending)
-            save.mutate(toChanges(draft), { onSuccess: onClose });
+          if (valid && !save.isPending) saveIt();
         }}
       >
         {asked.body}
@@ -181,6 +205,7 @@ const SettingDrawer: FC<{
 const Settings: FC<{ list: WishList }> = ({ list }) => {
   const navigate = useNavigate();
   const remove = useDeleteList(list.id);
+  const note = useNote();
   const confirm = useConfirm();
   const myId = useAuth().user?.id ?? '';
   const [open, setOpen] = useState<Setting | null>(null);
@@ -189,8 +214,10 @@ const Settings: FC<{ list: WishList }> = ({ list }) => {
   const team = runningWithYou(saved);
   const kind = KINDS.find((k) => k.kind === saved.kind)!;
   const visibility = VISIBILITY[saved.visibility];
-  const surprise = ADMINS_SEE[saved.adminsSee];
+  const surprise = surpriseSummary(saved);
   const me = list.admins.filter((a) => a.id === myId);
+  // Whose a list for "us" is, besides you
+  const others = listOwners(list).filter((a) => a.id !== myId);
 
   const cards: Array<{
     setting: Setting;
@@ -207,11 +234,16 @@ const Settings: FC<{ list: WishList }> = ({ list }) => {
       faces: saved.kind === 'me' ? me : listFaces(list),
       label: "who it's for",
       value:
-        saved.kind !== 'someone'
-          ? kind.title
-          : list.forUser?.id === myId
-            ? 'a wishlist for you'
-            : `you're making a wishlist for ${saved.forName}`,
+        saved.kind === 'us' && others.length > 0
+          ? `you & ${names(others)}`
+          : saved.kind !== 'someone'
+            ? kind.title
+            : list.forUser?.id === myId
+              ? 'a wishlist for you'
+              : `you're making a wishlist for ${saved.forName}`,
+      detail: hiddenFrom(saved)
+        ? `hidden from ${saved.forName}: they can't see it at all`
+        : undefined,
     },
     {
       setting: 'title',
@@ -263,7 +295,7 @@ const Settings: FC<{ list: WishList }> = ({ list }) => {
   ];
 
   return (
-    <div className="flex flex-col gap-8 w-full pb-10">
+    <div className="wish-page flex flex-col gap-8 w-full pb-10">
       <div className="flex flex-col gap-2">
         <Link
           to="/wish/$id"
@@ -278,9 +310,15 @@ const Settings: FC<{ list: WishList }> = ({ list }) => {
         </h1>
       </div>
 
-      <ul className="flex flex-col gap-2.5">
+      <ul className="stagger flex flex-col gap-2.5">
         {cards.map(({ setting, ...card }) => (
-          <li key={setting}>
+          <li
+            key={setting}
+            className={cn(
+              'rounded-3xl',
+              isFresh(`setting:${setting}`, 2500) && 'wish-touched',
+            )}
+          >
             <SettingCard {...card} onOpen={() => setOpen(setting)} />
           </li>
         ))}
@@ -304,7 +342,11 @@ const Settings: FC<{ list: WishList }> = ({ list }) => {
               (ok) =>
                 ok &&
                 remove.mutate(undefined, {
-                  onSuccess: () => void navigate({ to: '/wish' }),
+                  onSuccess: () => {
+                    sound.removed();
+                    note(`deleted “${list.title}”`);
+                    void navigate({ to: '/wish' });
+                  },
                 }),
             )
           }

@@ -186,3 +186,26 @@ export const byStore = <T extends { url: string }>(items: Array<T>) => {
       a.store.name.localeCompare(b.store.name),
   );
 };
+
+/**
+ * Amazon's link that puts a product in the visitor's cart (they confirm on Amazon), for
+ * a link to one of its products on any country's site: amazon.com/dp/<ASIN>,
+ * /gp/product/<ASIN>. '' for anything else, a short a.co link included.
+ */
+export const amazonCartLink = (url: string) => {
+  let u: URL;
+  try {
+    u = new URL(url.includes('://') ? url : `https://${url}`);
+  } catch {
+    return '';
+  }
+  const host = u.hostname.replace(/^(www|smile)\./, '');
+  if (!/^amazon\.[a-z.]+$/.test(host)) return '';
+  const asin =
+    /\/(?:dp|gp\/product|gp\/aw\/d|exec\/obidos\/ASIN)\/([A-Z0-9]{10})(?:[/?]|$)/.exec(
+      u.pathname,
+    )?.[1];
+  return asin
+    ? `https://www.${host}/gp/aws/cart/add.html?ASIN.1=${asin}&Quantity.1=1`
+    : '';
+};

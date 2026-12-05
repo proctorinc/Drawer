@@ -17,7 +17,9 @@ import {
 import { faStar as faStarOutline } from '@fortawesome/free-regular-svg-icons';
 import { fetchImages, fetchPreview } from './api';
 import { parseItems } from './parseItems';
-import { Button, Chip, IconButton, useConfirm } from './ui';
+import { Button, Chip, FadeImg, IconButton, useConfirm } from './ui';
+import { calm } from './motion';
+import * as sound from './sound';
 import type { ParsedItem } from './parseItems';
 import type { ItemInput } from './types';
 import type { FC } from 'react';
@@ -50,13 +52,17 @@ export const nameFromLink = (url: string) => {
     .split('/')
     .map((seg) =>
       decodeURIComponent(seg)
-        .replace(/\.(html?|php|aspx?)$/i, '')
+        // A page's ending, and Costco's ".product.<id>" before it (preview.go's nameFromLink)
+        .replace(/(\.product\.\d+)?\.(html?|php|aspx?|jsp|p)$/i, '')
         .replace(/[-_+]+/g, ' ')
         .trim(),
     )
-    // The words, not ids: the segment with the most letters, with a few of them
+    // The words, not ids; the last part with them is the thing, and those before it
+    // the shop's departments (dyson.com/vacuum-cleaners/cordless/v15/detect-yellow)
     .filter((seg) => /[a-z]{3,}.*\s.*[a-z]{2,}/i.test(seg))
-    .sort((a, b) => b.length - a.length)[0];
+    .at(-1)
+    // A product id on the end: Sephora's "… p420652"
+    ?.replace(/\s+[a-z]{0,3}\d{5,}$/i, '');
   return words ? words.toLowerCase().slice(0, 120) : '';
 };
 
@@ -146,16 +152,25 @@ const useLookups = (items: Array<ParsedItem>) => {
     [set],
   );
 
-  // Wait for typing to pause, so "dino", "dinos", "dinosaur" aren't each looked up
+  // Wait for typing to pause, so "dino", "dinos", "dinosaur" aren't each looked up. A
+  // link's page is free to read, so links go after a short pause; a typed name costs a
+  // picture search (Brave charges for each), so it waits for typing to stop.
   const [settled, setSettled] = useState(items);
+  const [idle, setIdle] = useState(items);
   useEffect(() => {
     const t = window.setTimeout(() => setSettled(items), 550);
-    return () => window.clearTimeout(t);
+    const u = window.setTimeout(() => setIdle(items), 1500);
+    return () => {
+      window.clearTimeout(t);
+      window.clearTimeout(u);
+    };
   }, [items]);
 
   useEffect(() => {
+    const idleKeys = new Set(idle.map((item) => item.key));
     for (const item of settled) {
       if (started.current.has(item.key)) continue;
+      if (!item.url && !idleKeys.has(item.key)) continue;
       started.current.add(item.key);
       set(item.key, { looking: true });
       queue.current.push(async () => {
@@ -193,7 +208,7 @@ const useLookups = (items: Array<ParsedItem>) => {
       });
     }
     pump();
-  }, [settled, set, search, pump]);
+  }, [settled, idle, set, search, pump]);
 
   /** More pictures for something that came with its own */
   const searchMore = (key: string, q: string) => {
@@ -252,7 +267,8 @@ const Row: FC<{
         )}
       >
         {image && !broken.has(image) ? (
-          <img
+          <FadeImg
+            key={image}
             src={image}
             alt=""
             referrerPolicy="no-referrer"
@@ -282,9 +298,11 @@ const Row: FC<{
           onChange={(e) => onEdit({ name: e.target.value })}
           className="w-full bg-transparent text-lg leading-tight outline-none placeholder:text-(--w-soft)/70 focus:underline decoration-(--w-line) underline-offset-4"
         />
-        {(host || price || item.note) && (
+        {(host || price || item.note || item.quantity > 1) && (
           <p className="truncate text-sm text-(--w-soft)">
-            {[host, price, item.note].filter(Boolean).join(' · ')}
+            {[item.quantity > 1 && `×${item.quantity}`, host, price, item.note]
+              .filter(Boolean)
+              .join(' · ')}
           </p>
         )}
       </div>
@@ -322,6 +340,8 @@ const AddThingsSheet: FC<{
   boughtLabel?: string;
   busy?: boolean;
   error?: string;
+  /** Added: it slides away, then closes */
+  done?: boolean;
   onAdd: (items: Array<ItemInput>, bought: boolean) => void;
   onClose: () => void;
 }> = ({
@@ -331,10 +351,26 @@ const AddThingsSheet: FC<{
   boughtLabel,
   busy,
   error,
+  done,
   onAdd,
   onClose,
 }) => {
   const confirm = useConfirm();
+  // Closing slides it down and fades the page back in before it goes, with a breath
+  // of air each way
+  const [leaving, setLeaving] = useState(false);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  useEffect(() => sound.open(), []);
+  useEffect(() => {
+    if (done) setLeaving(true);
+  }, [done]);
+  useEffect(() => {
+    if (!leaving) return;
+    sound.close();
+    const t = window.setTimeout(() => closeRef.current(), calm() ? 0 : 220);
+    return () => window.clearTimeout(t);
+  }, [leaving]);
   const [text, setText] = useState('');
   const [bought, setBought] = useState(false);
   const [edits, setEdits] = useState<Partial<Record<string, Edit>>>({});
@@ -369,6 +405,10 @@ const AddThingsSheet: FC<{
         price: (item.price || f?.price || '').slice(0, 20),
         note: item.note.slice(0, 300),
         starred: e.starred ?? item.starred,
+        quantity: item.quantity,
+        // It had pictures to pick from (and the one picked, or none, is the choice), or
+        // the search for this very name found nothing: either way, not searched again
+        pictureChosen: images.length > 0 || (!!f?.searched && e.name === undefined),
       };
     });
 
@@ -400,8 +440,8 @@ const AddThingsSheet: FC<{
       }))
     )
       return;
-    onClose();
-  }, [confirm, onClose]);
+    setLeaving(true);
+  }, [confirm]);
 
   // The page behind stays put; Escape closes
   useEffect(() => {
@@ -429,7 +469,10 @@ const AddThingsSheet: FC<{
   const count = rows.length;
   return createPortal(
     <div
-      className="fixed inset-0 z-40 flex items-end sm:items-center justify-center sm:p-4"
+      className={cn(
+        'wish-backdrop fixed inset-0 z-40 flex items-end sm:items-center justify-center sm:p-4',
+        leaving && 'is-leaving',
+      )}
       style={{ backgroundColor: 'rgb(43 37 32 / 0.4)' }}
       onClick={() => void close()}
     >
@@ -438,7 +481,10 @@ const AddThingsSheet: FC<{
         aria-modal="true"
         aria-label={heading}
         onClick={(e) => e.stopPropagation()}
-        className="flex flex-col w-full sm:max-w-lg max-h-[92svh] rounded-t-3xl sm:rounded-3xl bg-(--w-card) text-(--w-ink) shadow-2xl animate-rise"
+        className={cn(
+          'wish-sheet flex flex-col w-full sm:max-w-lg max-h-[92svh] rounded-t-3xl sm:rounded-3xl bg-(--w-card) text-(--w-ink) shadow-2xl',
+          leaving && 'is-leaving',
+        )}
       >
         <div className="flex items-center gap-2 pl-5 pr-3 pt-4 pb-0">
           <h2 className="flex-1 text-2xl leading-tight">{heading}</h2>
@@ -541,8 +587,8 @@ export const AddThings: FC<{
   /** Ink for the page's main thing to do; soft for a side one */
   variant?: 'primary' | 'soft';
   /**
-   * On a phone, a pill floating in the corner in thumb's reach (with this short label),
-   * like the home page's "new"; on a wide screen, the usual button
+   * A small pill floating in the corner instead (with this short label), like the home
+   * page's "new": in thumb's reach on a phone, out of the way on a wide screen
    */
   floating?: string;
   className?: string;
@@ -559,38 +605,37 @@ export const AddThings: FC<{
   className,
 }) => {
   const [open, setOpen] = useState(false);
+  const [done, setDone] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const start = () => {
     setError(undefined);
+    setDone(false);
     setOpen(true);
   };
   return (
     <>
-      {floating && (
+      {floating ? (
         <button
           type="button"
           aria-label={label}
           onClick={start}
-          className="sm:hidden fixed right-4 bottom-[max(1.25rem,env(safe-area-inset-bottom))] z-20 flex items-center gap-2 pl-5 pr-6 py-3.5 rounded-full bg-(--w-ink) text-(--w-cream) text-lg shadow-lg transition-[background-color,scale] duration-150 hover:bg-[#463d36] active:scale-95"
+          className="wish-fab wish-press fixed right-4 bottom-[max(1.25rem,env(safe-area-inset-bottom))] z-20 flex items-center gap-2 pl-5 pr-6 py-3.5 rounded-full bg-(--w-ink) text-(--w-cream) text-lg shadow-lg transition-colors duration-200 hover:bg-[#463d36]"
         >
           <FontAwesomeIcon icon={icon} className="text-sm" />
           {floating}
         </button>
+      ) : (
+        <Button
+          variant={variant}
+          icon={icon}
+          onClick={start}
+          // Across a phone; on a wide screen, just as big as it needs
+          className={cn('w-full sm:w-auto sm:self-start sm:px-10', className)}
+        >
+          {label}
+        </Button>
       )}
-      <Button
-        variant={variant}
-        icon={icon}
-        onClick={start}
-        // Across a phone; on a wide screen, just as big as it needs
-        className={cn(
-          'w-full sm:w-auto sm:self-start sm:px-10',
-          floating && 'hidden sm:inline-flex',
-          className,
-        )}
-      >
-        {label}
-      </Button>
       {open && (
         <AddThingsSheet
           heading={heading}
@@ -599,13 +644,14 @@ export const AddThings: FC<{
           boughtLabel={boughtLabel}
           busy={busy}
           error={error}
+          done={done}
           onClose={() => setOpen(false)}
           onAdd={async (items, bought) => {
             setBusy(true);
             setError(undefined);
             try {
               await onAdd(items, bought);
-              setOpen(false);
+              setDone(true);
             } catch (e) {
               setError((e as Error).message);
             } finally {

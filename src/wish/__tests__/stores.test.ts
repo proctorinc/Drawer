@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { byStore, storeOf } from '../stores';
+import { amazonCartLink, byStore, storeOf } from '../stores';
 
 describe('storeOf', () => {
   it('names the shops it knows, by any of their links', () => {
@@ -32,5 +32,22 @@ describe('storeOf', () => {
       ['Etsy', 1],
       ['no link', 1],
     ]);
+  });
+});
+
+describe('amazonCartLink', () => {
+  it("is Amazon's add-to-cart link for one of its products, on its own site", () => {
+    expect(amazonCartLink('https://www.amazon.com/dp/B09XS7JWHH')).toBe(
+      'https://www.amazon.com/gp/aws/cart/add.html?ASIN.1=B09XS7JWHH&Quantity.1=1',
+    );
+    expect(amazonCartLink('smile.amazon.co.uk/Book/dp/0143127748/ref=x')).toBe(
+      'https://www.amazon.co.uk/gp/aws/cart/add.html?ASIN.1=0143127748&Quantity.1=1',
+    );
+  });
+  it('is nothing for anything else', () => {
+    expect(amazonCartLink('https://a.co/d/0aBcDeF')).toBe('');
+    expect(amazonCartLink('https://www.amazon.com/s?k=lego')).toBe('');
+    expect(amazonCartLink('https://notamazon.com/dp/B09XS7JWHH')).toBe('');
+    expect(amazonCartLink('')).toBe('');
   });
 });

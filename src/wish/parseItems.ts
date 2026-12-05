@@ -1,6 +1,6 @@
 // Turns whatever someone typed or pasted into the things on it: one per line, each link its
 // own thing, "1." and "•" and "- [ ]" dropped, a price or "(size M)" pulled out, a ⭐ or
-// "must have" starring it. A name on one line and its link on the next are one thing.
+// "must have" starring it, an "x2" or "qty 3" asking for more than one. A name on one line and its link on the next are one thing.
 
 export type ParsedItem = {
   /** Stable while the text around it changes, so what's been looked up stays put */
@@ -10,6 +10,8 @@ export type ParsedItem = {
   price: string;
   note: string;
   starred: boolean;
+  /** How many: "socks x3", "2× mugs", "qty 2"; 1 otherwise */
+  quantity: number;
 };
 
 const BULLET =
@@ -21,6 +23,10 @@ const LINK =
 
 const PRICE =
   /(?:^|\s|\()((?:US)?[$€£¥]\s?\d[\d,]*(?:\.\d{1,2})?|\d[\d,]*(?:\.\d{1,2})?\s?(?:dollars|usd|bucks))(?=$|[\s),;])/i;
+
+// "x2", "×3", "2x", "qty: 4": a count standing on its own, so "2x4 lumber" keeps its name
+const QUANTITY =
+  /(?:^|\s|\()(?:[x×]\s?(\d{1,2})|(\d{1,2})\s?[x×]|qty:?\s*(\d{1,2}))(?=$|[\s),;])/i;
 
 const STAR =
   /(?:⭐️?|🌟|★|\*\*\*?|!!+|\(must[- ]?have\)|\bmust[- ]?have\b:?|\(top pick\))/giu;
@@ -66,6 +72,14 @@ const readLine = (raw: string): Line | null => {
     return ' ';
   });
 
+  let quantity = 1;
+  const quantityMatch = QUANTITY.exec(text);
+  if (quantityMatch) {
+    const n = Number(quantityMatch[1] || quantityMatch[2] || quantityMatch[3]);
+    if (n >= 1) quantity = n;
+    text = text.replace(quantityMatch[0].replace(/^[\s(]/, ''), ' ');
+  }
+
   let price = '';
   const priceMatch = PRICE.exec(text);
   if (priceMatch) {
@@ -89,6 +103,7 @@ const readLine = (raw: string): Line | null => {
     price,
     note,
     starred,
+    quantity,
     links,
   };
 };
@@ -147,7 +162,14 @@ export const parseItems = (text: string): Array<ParsedItem> => {
     } else {
       // Several links on a line are several things; their pages name them
       for (const url of links)
-        out.push({ name: '', url, price: '', note: '', starred: item.starred });
+        out.push({
+          name: '',
+          url,
+          price: '',
+          note: '',
+          starred: item.starred,
+          quantity: 1,
+        });
       waitingForLink = null;
     }
   }

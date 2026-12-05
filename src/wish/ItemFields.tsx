@@ -4,15 +4,18 @@ import { useEffect, useRef, useState } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
   faLink,
+  faMinus,
+  faPlus,
   faSpinner,
   faStar,
   faXmark,
 } from '@fortawesome/free-solid-svg-icons';
 import { faStar as faStarOutline } from '@fortawesome/free-regular-svg-icons';
 import { fetchPreview } from './api';
+import { DetailQuestions } from './DetailQuestions';
 import { parseItems } from './parseItems';
-import { IconButton } from './ui';
-import type { ItemInput } from './types';
+import { FadeImg, IconButton } from './ui';
+import type { Category, ItemInput } from './types';
 import type { FC } from 'react';
 import { cn } from '@/utils';
 
@@ -80,6 +83,49 @@ const useLinkPreview = (
   return lookup;
 };
 
+const MAX_QUANTITY = 99;
+
+/** How many of it: − 1 +, muted at one, which is most things */
+const Quantity: FC<{ value: number; onChange: (n: number) => void }> = ({
+  value,
+  onChange,
+}) => {
+  const step =
+    'grid place-items-center size-7 rounded-full cursor-pointer disabled:opacity-30 disabled:cursor-default hover:enabled:bg-(--w-chip)';
+  return (
+    <div
+      role="group"
+      aria-label="how many"
+      className={cn(
+        'flex items-center gap-0.5 p-0.5 rounded-full bg-(--w-banner) text-sm leading-none transition-colors',
+        value > 1 ? 'text-(--w-ink)' : 'text-(--w-soft)',
+      )}
+    >
+      <button
+        type="button"
+        aria-label="fewer"
+        disabled={value <= 1}
+        onClick={() => onChange(value - 1)}
+        className={step}
+      >
+        <FontAwesomeIcon icon={faMinus} className="text-[0.6rem]" />
+      </button>
+      <span aria-live="polite" className="min-w-8 text-center italic">
+        ×{value}
+      </span>
+      <button
+        type="button"
+        aria-label="more"
+        disabled={value >= MAX_QUANTITY}
+        onClick={() => onChange(value + 1)}
+        className={step}
+      >
+        <FontAwesomeIcon icon={faPlus} className="text-[0.6rem]" />
+      </button>
+    </div>
+  );
+};
+
 export const ItemFields: FC<{
   item: ItemInput;
   onChange: (item: ItemInput) => void;
@@ -88,7 +134,9 @@ export const ItemFields: FC<{
   /** Start with the link, price and note showing */
   open?: boolean;
   placeholder?: string;
-}> = ({ item, onChange, onRemove, autoFocus, open, placeholder }) => {
+  /** Its kind, when it's known (it's been saved): asks that kind's questions */
+  category?: Category;
+}> = ({ item, onChange, onRemove, autoFocus, open, placeholder, category }) => {
   const [more, setMore] = useState(
     open || item.url !== '' || item.price !== '' || item.note !== '',
   );
@@ -106,7 +154,8 @@ export const ItemFields: FC<{
       <div className="flex items-center gap-2.5">
         {item.image && (
           <span className="relative shrink-0">
-            <img
+            <FadeImg
+              key={item.image}
               src={item.image}
               alt=""
               referrerPolicy="no-referrer"
@@ -166,21 +215,27 @@ export const ItemFields: FC<{
           <IconButton icon={faXmark} label="remove" onClick={onRemove} />
         )}
       </div>
-      {/* Must haves go to the top of the list, marked, for everyone */}
-      <button
-        type="button"
-        aria-pressed={item.starred}
-        onClick={() => set({ starred: !item.starred })}
-        className={cn(
-          'self-start flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm italic leading-none cursor-pointer transition-colors',
-          item.starred
-            ? 'bg-(--w-gold) text-(--w-ink)'
-            : 'bg-(--w-banner) text-(--w-soft) hover:text-(--w-ink)',
-        )}
-      >
-        <FontAwesomeIcon icon={item.starred ? faStar : faStarOutline} />
-        must have
-      </button>
+      <div className="flex flex-wrap items-center gap-2">
+        {/* Must haves go to the top of the list, marked, for everyone */}
+        <button
+          type="button"
+          aria-pressed={item.starred}
+          onClick={() => set({ starred: !item.starred })}
+          className={cn(
+            'flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm italic leading-none cursor-pointer transition-colors',
+            item.starred
+              ? 'bg-(--w-gold) text-(--w-ink)'
+              : 'bg-(--w-banner) text-(--w-soft) hover:text-(--w-ink)',
+          )}
+        >
+          <FontAwesomeIcon icon={item.starred ? faStar : faStarOutline} />
+          must have
+        </button>
+        <Quantity
+          value={item.quantity ?? 1}
+          onChange={(quantity) => set({ quantity })}
+        />
+      </div>
       {more ? (
         <div className="flex flex-col gap-2 animate-rise">
           <input
@@ -217,7 +272,7 @@ export const ItemFields: FC<{
             />
             <input
               aria-label="note"
-              placeholder="size, color, any note"
+              placeholder={category ? 'any note' : 'size, color, any note'}
               maxLength={300}
               value={item.note}
               onChange={(e) => set({ note: e.target.value })}
@@ -234,6 +289,13 @@ export const ItemFields: FC<{
           <FontAwesomeIcon icon={faLink} className="text-xs" />
           add a link, price or note
         </button>
+      )}
+      {category && (
+        <DetailQuestions
+          category={category}
+          details={item.details ?? {}}
+          onChange={(details) => set({ details })}
+        />
       )}
     </div>
   );

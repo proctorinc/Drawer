@@ -5,7 +5,9 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
   faCalendarDay,
   faCheck,
+  faEyeSlash,
   faInfinity,
+  faUserGroup,
 } from '@fortawesome/free-solid-svg-icons';
 import { useFriends } from './api';
 import {
@@ -29,7 +31,13 @@ import {
   firstName,
   names,
 } from './ui';
-import type { AdminsSee, ListSettings, Visibility } from './types';
+import type {
+  AdminSees,
+  AdminsSee,
+  ListKind,
+  ListSettings,
+  Visibility,
+} from './types';
 import type { FC, ReactNode } from 'react';
 import type { User } from '@/api/Api';
 import useAuth from '@/auth/hooks/useAuth';
@@ -38,12 +46,19 @@ import useAuth from '@/auth/hooks/useAuth';
 export type Draft = ListSettings & {
   /** Kept as the list has it; new lists don't pick one */
   occasion: string;
-  /** The friend a list for someone is for, if they're on here: they run it too */
+  /**
+   * The friend a list for someone is for, or the other half of a list for "us", if
+   * they're on here: they run it too
+   */
   forUser: User | null;
   /** Who else runs it with you */
   admins: Array<User>;
   /** Who can see it, when visibility is 'chosen' */
   viewers: Array<User>;
+  /** What you see of what's bought; a list for someone's maker sees everything anyway */
+  youSee: AdminsSee;
+  /** What each of the others running it sees, by id; anyone missing sees nothing */
+  adminSees: AdminSees;
 };
 
 export const emptyDraft = (): Draft => ({
@@ -53,18 +68,24 @@ export const emptyDraft = (): Draft => ({
   forName: '',
   date: '',
   visibility: 'friends',
-  adminsSee: 'nothing',
   occasion: '',
+  hiddenFromThem: false,
   forUser: null,
   admins: [],
   viewers: [],
+  youSee: 'nothing',
+  adminSees: {},
 });
 
-/** Everyone running it with you: the friend it's for, then the rest */
+/** Everyone running it with you: the friend it's for (or the other half), then the rest */
 export const runningWithYou = (draft: Draft) =>
-  draft.kind === 'someone' && draft.forUser
+  draft.kind !== 'me' && draft.forUser && !hiddenFrom(draft)
     ? [draft.forUser, ...draft.admins]
     : draft.admins;
+
+/** The friend a list for someone is hidden from, if it is */
+export const hiddenFrom = (draft: Draft) =>
+  draft.kind === 'someone' && draft.hiddenFromThem ? draft.forUser : null;
 
 type StepProps = {
   draft: Draft;
@@ -88,7 +109,7 @@ export const Question: FC<{ children: ReactNode; sub?: ReactNode }> = ({
 
 export const KindStep: FC<
   StepProps & {
-    onPicked?: () => void;
+    onPicked?: (kind: ListKind) => void;
     /** Leave the later answers be (on a list that's made) */
     keepAnswers?: boolean;
   }
@@ -109,10 +130,17 @@ export const KindStep: FC<
           // Each kind brings its own sensible answers to the later questions
           change({
             kind,
-            ...(keepAnswers ? {} : KIND_DEFAULTS[kind]),
-            ...(kind === 'someone' ? {} : { forUser: null }),
+            ...(keepAnswers
+              ? {}
+              : {
+                  visibility: KIND_DEFAULTS[kind].visibility,
+                  youSee: KIND_DEFAULTS[kind].adminsSee,
+                  adminSees: {},
+                }),
+            // Who it's for carries between "someone" and "us"; a list for me has no one
+            ...(kind === 'me' ? { forUser: null, forName: '' } : {}),
           });
-          onPicked?.();
+          onPicked?.(kind);
         }}
       />
     ))}
@@ -121,17 +149,24 @@ export const KindStep: FC<
 
 // ---- 2. the details ----
 
-/** On a list for someone: the friend on here it's for, or else just their name */
+/**
+ * On a list for someone, who it's for; on a list for "us", the other half. Either a friend
+ * on here, or else just their name.
+ */
 export const ForWhomFields: FC<StepProps & { autoFocus?: boolean }> = ({
   draft,
   change,
   autoFocus = true,
 }) => (
   <div className="flex flex-col gap-2.5">
-    <FieldLabel hint="they'll run it with you">a friend on here?</FieldLabel>
+    <FieldLabel
+      hint={draft.kind === 'us' ? "they'll run it with you" : undefined}
+    >
+      {draft.kind === 'us' ? 'are they on here?' : 'a friend on here?'}
+    </FieldLabel>
     {/* A friend on here runs it with you; anyone else is just their name */}
     <FriendPicker
-      label="a friend it's for"
+      label={draft.kind === 'us' ? 'the other half' : "a friend it's for"}
       picked={draft.forUser ? [draft.forUser] : []}
       empty={null}
       onChange={(picked) => {
@@ -142,22 +177,71 @@ export const ForWhomFields: FC<StepProps & { autoFocus?: boolean }> = ({
           forName: friend ? firstName(friend) : '',
           // They run it as who it's for, not as well
           admins: draft.admins.filter((a) => a.id !== friend?.id),
+          // Nobody to hide it from without a friend picked
+          ...(friend ? {} : { hiddenFromThem: false }),
         });
       }}
     />
+    {draft.kind === 'someone' && draft.forUser && (
+      <HideFromThem draft={draft} change={change} />
+    )}
     {!draft.forUser && (
       <TextField
         id="wish-for-name"
-        label="their name"
-        placeholder="their first name"
+        label={draft.kind === 'us' ? 'or just their name' : 'their name'}
+        placeholder={
+          draft.kind === 'us' ? 'your partner, the kids…' : 'their first name'
+        }
         autoFocus={autoFocus}
         value={draft.forName}
         maxLength={40}
         onChange={(e) => change({ forName: e.target.value })}
       />
     )}
+    {draft.kind === 'someone' && !draft.forUser && (
+      <span className="text-sm leading-snug text-(--w-soft)">
+        if they&apos;re on here, pick them above: then you can hide the list
+        from them.
+      </span>
+    )}
   </div>
 );
+
+/**
+ * On a list for a friend on here: whether they run it with you, or never see it at all.
+ * Just naming them isn't enough to keep it from them, since they're a friend of yours.
+ */
+const HideFromThem: FC<StepProps> = ({ draft, change }) => {
+  const them = draft.forName.trim() || 'them';
+  return (
+    <div
+      role="radiogroup"
+      aria-label={`can ${them} see it?`}
+      className="flex flex-col gap-3 pt-2 animate-rise"
+    >
+      <FieldLabel>{`can ${them} see it?`}</FieldLabel>
+      <ChoiceCard
+        icon={faUserGroup}
+        title={`${them} runs it with you`}
+        description={`${them} sees the list and can add to it. you pick what ${them} sees of what's bought.`}
+        selected={!draft.hiddenFromThem}
+        onSelect={() => change({ hiddenFromThem: false })}
+      />
+      <ChoiceCard
+        icon={faEyeSlash}
+        title={`hide it from ${them}`}
+        description={`${them} won't see this list at all, not even with the link. it just has ${them}'s name on it.`}
+        selected={draft.hiddenFromThem}
+        onSelect={() =>
+          change({
+            hiddenFromThem: true,
+            viewers: draft.viewers.filter((v) => v.id !== draft.forUser?.id),
+          })
+        }
+      />
+    </div>
+  );
+};
 
 /** The list's title and what givers should know */
 export const TitleFields: FC<StepProps & { autoFocus?: boolean }> = ({
@@ -196,18 +280,18 @@ export const TitleFields: FC<StepProps & { autoFocus?: boolean }> = ({
  * getting what finds out. Null when nobody's kept from it anyway.
  */
 export const revealNote = (draft: Draft) => {
-  if (draft.adminsSee === 'everything') return null;
+  const people = surpriseFor(draft);
+  const kept = people.filter((user) => seeOf(draft, user) !== 'everything');
+  if (kept.length === 0) return null;
   if (draft.kind === 'someone') {
-    const kept = runningWithYou(draft);
-    if (kept.length === 0) return null;
     // "who got them what" only when the friend it's for is the one finding out
     const them =
-      kept.length === 1 && kept[0].id === draft.forUser?.id
+      kept.length === 1 && kept[0]?.id === draft.forUser?.id
         ? 'them'
         : draft.forName.trim() || 'them';
-    return `after it, ${names(kept)} can see who got ${them} what.`;
+    return `after it, ${peopleNames(kept)} can see who got ${them} what.`;
   }
-  return `after it, ${youAll(draft.admins.length + 1)} can see who got what.`;
+  return `after it, ${kept.length === people.length ? youAll(people.length) : peopleNames(kept)} can see who got what.`;
 };
 
 /** When the list ends: never, or after a day you pick */
@@ -273,17 +357,38 @@ export const DetailsStep: FC<StepProps & { autoFocus?: boolean }> = ({
   autoFocus = true,
 }) => (
   <div className="flex flex-col gap-5">
-    {draft.kind === 'someone' && (
-      <ForWhomFields draft={draft} change={change} autoFocus={autoFocus} />
-    )}
-    <TitleFields
-      draft={draft}
-      change={change}
-      autoFocus={autoFocus && draft.kind !== 'someone'}
-    />
+    <TitleFields draft={draft} change={change} autoFocus={autoFocus} />
     <DateField draft={draft} change={change} />
   </div>
 );
+
+/** Who it's for and, if it's for someone else too, who they are */
+export const WhoStep: FC<StepProps & { onPicked?: () => void }> = ({
+  draft,
+  change,
+  onPicked,
+}) => (
+  <div className="flex flex-col gap-6">
+    <KindStep
+      draft={draft}
+      change={change}
+      // Only "me" says it all: the others ask who next, right here
+      onPicked={(kind) => kind === 'me' && onPicked?.()}
+    />
+    {draft.kind !== 'me' && (
+      <div key={draft.kind} className="flex flex-col gap-2.5 animate-rise">
+        <p className="text-xl text-(--w-deep)">
+          {draft.kind === 'us' ? "who's in it with you?" : 'who is it for?'}
+        </p>
+        <ForWhomFields draft={draft} change={change} />
+      </div>
+    )}
+  </div>
+);
+
+/** Whether a new list knows who it's for: on "us" too, since there's someone to name */
+export const whoDone = (draft: Draft) =>
+  draft.kind === 'me' || draft.forName.trim() !== '';
 
 /** What a description might say, for the kind of list */
 const descriptionHint = (draft: Draft) =>
@@ -371,25 +476,30 @@ const FriendPicker: FC<{
 };
 
 export const teamQuestion = (draft: Draft) =>
-  draft.kind === 'us'
+  draft.kind === 'us' && draft.forUser
     ? {
-        question: "who's the other half of “us”?",
-        sub: "they'll run it with you.",
+        question: 'anyone else running it with you?',
+        sub: `${firstName(draft.forUser)}'s on it already.`,
       }
-    : draft.kind === 'someone' && draft.forUser
+    : draft.kind === 'us'
       ? {
-          question: 'anyone else running it with you?',
-          sub: `${firstName(draft.forUser)}'s on it already, since it's for them.`,
+          question: 'anyone helping you run it?',
+          sub: 'friends on here can add things too.',
         }
-      : draft.kind === 'someone'
+      : draft.kind === 'someone' && draft.forUser
         ? {
-            question: 'anyone running it with you?',
-            sub: `like ${draft.forName.trim() || 'their'}${draft.forName.trim() ? "'s" : ''} other parent.`,
+            question: 'anyone else running it with you?',
+            sub: `${firstName(draft.forUser)}'s on it already, since it's for them.`,
           }
-        : {
-            question: 'anyone helping you run it?',
-            sub: 'they can add things too.',
-          };
+        : draft.kind === 'someone'
+          ? {
+              question: 'anyone running it with you?',
+              sub: `like ${draft.forName.trim() || 'their'}${draft.forName.trim() ? "'s" : ''} other parent.`,
+            }
+          : {
+              question: 'anyone helping you run it?',
+              sub: 'they can add things too.',
+            };
 
 export const TeamStep: FC<
   StepProps & {
@@ -403,11 +513,15 @@ export const TeamStep: FC<
   if (me) fixed.push({ user: me, why: 'you' });
   if (maker && maker.id !== me?.id) fixed.push({ user: maker, why: 'made it' });
   if (
-    draft.kind === 'someone' &&
+    draft.kind !== 'me' &&
     draft.forUser &&
+    !hiddenFrom(draft) &&
     !fixed.some((f) => f.user.id === draft.forUser?.id)
   )
-    fixed.push({ user: draft.forUser, why: "it's for them" });
+    fixed.push({
+      user: draft.forUser,
+      why: draft.kind === 'us' ? 'with you' : "it's for them",
+    });
   const fixedIds = fixed.map((f) => f.user.id);
   return (
     <div className="flex flex-col gap-3">
@@ -476,6 +590,7 @@ export const VisibilityStep: FC<StepProps> = ({ draft, change }) => (
           label="who can see it"
           picked={draft.viewers}
           onChange={(viewers) => change({ viewers })}
+          exclude={hiddenFrom(draft) ? [draft.forUser?.id ?? ''] : []}
         />
       </div>
     )}
@@ -488,50 +603,149 @@ export const visibilityDone = (draft: Draft) =>
 // ---- 5. the surprise ----
 
 /**
+ * Whose view of what's bought is yours to pick, you (null) among them: on a list for
+ * someone, the friends you run it with, since you always see who's getting what; on any
+ * other list, everyone running it, you first
+ */
+export const surpriseFor = (draft: Draft): Array<User | null> =>
+  draft.kind === 'someone'
+    ? runningWithYou(draft)
+    : [null, ...runningWithYou(draft)];
+
+/** What one of them sees: you (null), or a friend running it with you */
+export const seeOf = (draft: Draft, user: User | null): AdminsSee =>
+  user ? (draft.adminSees[user.id] ?? 'nothing') : draft.youSee;
+
+/** The change to a draft that has user see see */
+const setSee = (
+  draft: Draft,
+  user: User | null,
+  see: AdminsSee,
+): Partial<Draft> =>
+  user
+    ? { adminSees: { ...draft.adminSees, [user.id]: see } }
+    : { youSee: see };
+
+/** "you & Dee", "Dee & Bo": people by first name, you (null) first */
+const peopleNames = (people: Array<User | null>) => {
+  const others = names(people.filter((user): user is User => user !== null));
+  if (!people.includes(null)) return others;
+  return others ? `you & ${others}` : 'you';
+};
+
+/** What the server takes, from a draft: what you and each friend running it see */
+export const sendSees = (draft: Draft, myId: string): AdminSees => ({
+  ...draft.adminSees,
+  [myId]: draft.youSee,
+});
+
+/**
  * Whether there's a surprise to ask about. A list for someone's maker always sees who's
  * getting what, so the question is only what the friends running it with them see.
  */
-export const asksSurprise = (draft: Draft) =>
-  draft.kind !== 'someone' || runningWithYou(draft).length > 0;
+export const asksSurprise = (draft: Draft) => surpriseFor(draft).length > 0;
 
-export const surpriseQuestion = (draft: Draft) =>
-  draft.kind === 'someone'
+export const surpriseQuestion = (draft: Draft) => {
+  const people = surpriseFor(draft);
+  const each = people.length > 1;
+  return draft.kind === 'someone'
     ? {
         question: `should ${names(runningWithYou(draft))} see what's been bought?`,
-        sub: `you'll always see who's getting what for ${draft.forName.trim() || 'them'}.`,
+        sub: `${each ? 'pick for each. ' : ''}you'll always see who's getting what for ${draft.forName.trim() || 'them'}.`,
       }
     : {
-        question:
-          draft.admins.length > 0
-            ? "should you two see what's been bought?"
-            : "should you see what's been bought?",
-        sub: "it's your list, so probably not.",
+        question: each
+          ? `should ${youAll(people.length)} see what's been bought?`
+          : "should you see what's been bought?",
+        sub: `${each ? 'pick for each of you. ' : ''}it's your list, so probably not.`,
       };
+};
 
+/**
+ * The surprise in a few words, for its card: one answer when everyone it asks about sees
+ * the same, or what each sees
+ */
+export const surpriseSummary = (draft: Draft) => {
+  const people = surpriseFor(draft);
+  const sees = people.map((user) => seeOf(draft, user));
+  if (sees.every((see) => see === sees[0]))
+    return ADMINS_SEE[sees[0] ?? 'nothing'];
+  return {
+    icon: ADMINS_SEE.taken.icon,
+    title: people
+      .map(
+        (user, i) =>
+          `${user ? firstName(user) : 'you'}: ${ADMINS_SEE[sees[i]].short}`,
+      )
+      .join(' · '),
+  };
+};
+
+const SEES: Array<AdminsSee> = ['nothing', 'taken', 'everything'];
+
+/** What one person sees, or, with several to ask about, what each of them sees */
 export const SurpriseStep: FC<StepProps> = ({ draft, change }) => {
+  const me = useAuth().user;
   const suggested = KIND_DEFAULTS[draft.kind].adminsSee;
-  const you =
-    draft.kind === 'someone' ? 'they' : youAll(draft.admins.length + 1);
+  const people = surpriseFor(draft);
+  if (people.length <= 1) {
+    const user = people[0] ?? null;
+    const you = user ? 'they' : 'you';
+    return (
+      <div
+        role="radiogroup"
+        aria-label="what you see"
+        className="flex flex-col gap-3"
+      >
+        {SEES.map((see) => {
+          const { icon, title, description } = ADMINS_SEE[see];
+          return (
+            <ChoiceCard
+              key={see}
+              icon={icon}
+              title={title}
+              tag={see === suggested ? 'suggested' : undefined}
+              description={description(you)}
+              selected={seeOf(draft, user) === see}
+              onSelect={() => change(setSee(draft, user, see))}
+            />
+          );
+        })}
+      </div>
+    );
+  }
   return (
-    <div
-      role="radiogroup"
-      aria-label="what you see"
-      className="flex flex-col gap-3"
-    >
-      {(['nothing', 'taken', 'everything'] as Array<AdminsSee>).map((see) => {
-        const { icon, title, description } = ADMINS_SEE[see];
+    <ul aria-label="what each person sees" className="flex flex-col gap-5">
+      {people.map((user) => {
+        const face = user ?? me;
+        const name = user ? displayName(user) : 'you';
         return (
-          <ChoiceCard
-            key={see}
-            icon={icon}
-            title={title}
-            tag={see === suggested ? 'suggested' : undefined}
-            description={description(you)}
-            selected={draft.adminsSee === see}
-            onSelect={() => change({ adminsSee: see })}
-          />
+          <li key={user?.id ?? 'you'} className="flex flex-col gap-2.5">
+            <span className="flex items-center gap-2 leading-none">
+              {face && <Avatar user={face} size="md" />}
+              {name}
+            </span>
+            <div
+              role="radiogroup"
+              aria-label={`what ${name} sees`}
+              className="flex flex-wrap gap-2"
+            >
+              {SEES.map((see) => (
+                <Chip
+                  key={see}
+                  role="radio"
+                  aria-checked={seeOf(draft, user) === see}
+                  on={seeOf(draft, user) === see}
+                  icon={ADMINS_SEE[see].icon}
+                  onClick={() => change(setSee(draft, user, see))}
+                >
+                  {ADMINS_SEE[see].short}
+                </Chip>
+              ))}
+            </div>
+          </li>
         );
       })}
-    </div>
+    </ul>
   );
 };

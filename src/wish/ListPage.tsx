@@ -1,10 +1,12 @@
-import { Children, useEffect, useState } from 'react';
+import { Children, useEffect, useRef, useState } from 'react';
 import { Link, getRouteApi } from '@tanstack/react-router';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
   faArrowDownWideShort,
   faArrowUpRightFromSquare,
+  faCartShopping,
   faCheck,
+  faCommentDots,
   faGear,
   faLightbulb,
   faLinkSlash,
@@ -12,11 +14,13 @@ import {
   faPlus,
   faShareNodes,
   faStar,
+  faStore,
   faTrash,
 } from '@fortawesome/free-solid-svg-icons';
 import {
   isForbidden,
   isNotFound,
+  useAcceptIdea,
   useAddItems,
   useEditItem,
   useGotIt,
@@ -29,6 +33,9 @@ import {
   SEARCH_PICTURE,
   isSearchPicture,
 } from './AddThings';
+import { AnswerQuestions, askable, openCount } from './AnswerQuestions';
+import { CategoryArt } from './CategoryArt';
+import { detailTags } from './questions';
 import { ItemFields } from './ItemFields';
 import { MARK } from './brand';
 import {
@@ -37,6 +44,8 @@ import {
   Button,
   Chip,
   Drawer,
+  FadeImg,
+  HEADER_ACTIONS,
   HeaderActions,
   IconButton,
   ItemImage,
@@ -44,16 +53,29 @@ import {
   Loading,
   Message,
   SectionHead,
+  UnderHeader,
   firstName,
   listFaces,
+  listOwners,
   names,
   useConfirm,
 } from './ui';
-import { byStore, storeIcon, storeOf } from './stores';
+import { amazonCartLink, byStore, storeIcon, storeOf } from './stores';
 import { countdown, occasionDay, youAll } from './words';
+import {
+  calm,
+  isFresh,
+  mark,
+  useMoment,
+  useMomentUp,
+  useNote,
+  useSettled,
+} from './motion';
+import * as sound from './sound';
 import type { Store } from './stores';
-import type { Item, ItemInput, WishList } from './types';
-import type { FC, ReactNode } from 'react';
+import type { AdminsSee, Item, ItemInput, WishList } from './types';
+import type { User } from '@/api/Api';
+import type { FC, ReactNode, RefObject } from 'react';
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core';
 import useAuth from '@/auth/hooks/useAuth';
 import { cn } from '@/utils';
@@ -65,23 +87,30 @@ const recipient = (list: WishList) =>
   list.kind === 'someone'
     ? list.forName
     : list.kind === 'us'
-      ? names(list.admins)
+      ? names(listOwners(list))
       : list.admins[0]
         ? firstName(list.admins[0])
         : 'them';
 
 /**
- * Who a list's claims are kept from, as far as its adminsSee says. On a list for someone
- * that's the friends its maker runs it with: the maker always sees everything.
+ * What one of a list's admins sees of what's bought: their own adminSees, but the maker of
+ * a list for someone always sees everything
  */
+const seesOf = (list: WishList, admin: User): AdminsSee =>
+  list.kind === 'someone' && admin.id === list.createdBy
+    ? 'everything'
+    : (list.adminSees[admin.id] ?? 'nothing');
+
+/** Who of a list's admins sees what: just what's taken, or nothing at all */
+const seeing = (list: WishList, see: AdminsSee) =>
+  list.admins.filter((a) => seesOf(list, a) === see);
+
+/** Who a list's claims are kept from: whoever running it doesn't see who's getting what */
 const keptFrom = (list: WishList) =>
-  list.kind === 'someone'
-    ? list.admins.filter((a) => a.id !== list.createdBy)
-    : list.admins;
+  list.admins.filter((a) => seesOf(list, a) !== 'everything');
 
 /** Whether everyone running the list sees who's getting what */
-const allSee = (list: WishList) =>
-  list.adminsSee === 'everything' || keptFrom(list).length === 0;
+const allSee = (list: WishList) => keptFrom(list).length === 0;
 
 /** The site's address for the list, to send to people */
 const shareURL = (id: string) => `${window.location.origin}/wish/${id}`;
@@ -96,6 +125,68 @@ const Title: FC<{ title: string }> = ({ title }) => {
     </>
   );
 };
+
+/**
+ * Whether the page has scrolled the list's name up under the top bar, so the bar can
+ * carry it instead
+ */
+const useScrolledPast = (ref: RefObject<HTMLElement | null>) => {
+  const [past, setPast] = useState(false);
+  useEffect(() => {
+    const check = () => {
+      const el = ref.current;
+      const bar = document.getElementById(HEADER_ACTIONS)?.closest('header');
+      if (!el || !bar) return;
+      setPast(
+        el.getBoundingClientRect().bottom < bar.getBoundingClientRect().bottom,
+      );
+    };
+    check();
+    window.addEventListener('scroll', check, { passive: true });
+    window.addEventListener('resize', check);
+    return () => {
+      window.removeEventListener('scroll', check);
+      window.removeEventListener('resize', check);
+    };
+  }, [ref]);
+  return past;
+};
+
+/** The list's name and who it's for, slid down under the top bar once scrolled past */
+const StuckTitle: FC<{
+  list: WishList;
+  byline: string;
+  shown: boolean;
+}> = ({ list, byline, shown }) => (
+  <UnderHeader>
+    <div
+      aria-hidden={!shown}
+      className={cn(
+        'grid transition-[grid-template-rows] duration-200 ease-out',
+        shown ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]',
+      )}
+    >
+      <div className="overflow-hidden">
+        <div
+          className={cn(
+            'flex items-center gap-2.5 px-4 sm:px-6 lg:px-8 pt-1 pb-2.5 border-b border-(--w-line)/50 transition-[opacity,translate] duration-200 ease-out',
+            shown ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-2',
+          )}
+        >
+          <Avatars users={listFaces(list)} />
+          <span className="flex flex-col min-w-0">
+            <span className="text-lg leading-tight text-(--w-deep) truncate">
+              <Title title={list.title} />
+            </span>
+            <span className="text-sm leading-tight text-(--w-soft) truncate">
+              {byline}
+            </span>
+          </span>
+        </div>
+      </div>
+    </div>
+  </UnderHeader>
+);
 
 /** The list's link, to send around: the phone's share sheet, or copied */
 const useShareList = (list: WishList) => {
@@ -133,7 +224,7 @@ const ListTools: FC<{ list: WishList }> = ({ list }) => {
         params={{ id: list.id }}
         aria-label="list settings"
         title="list settings"
-        className="grid place-items-center size-9 rounded-full bg-(--w-card) text-sm hover:bg-(--w-banner) transition-colors"
+        className="wish-press grid place-items-center size-9 rounded-full bg-(--w-card) text-sm hover:bg-(--w-banner)"
       >
         <FontAwesomeIcon icon={faGear} />
       </Link>
@@ -162,34 +253,78 @@ const listFacts = (list: WishList) => {
         : list.youSee === 'taken'
           ? `${you}'ll see what's taken, not by whom`
           : `${you} see who's getting what`;
-    // The maker of a list for someone, told what the friends running it see
+    // Whoever sees it all on a list for someone, told what the others running it see
+    const nothing = seeing(list, 'nothing');
+    const taken = seeing(list, 'taken');
     const theirs =
-      list.kind === 'someone' && list.youSee === 'everything' && !allSee(list)
-        ? list.adminsSee === 'nothing'
-          ? ` · ${names(others)} won't`
-          : ` · ${names(others)} just see what's taken`
+      list.kind === 'someone' && list.youSee === 'everything'
+        ? (nothing.length > 0 ? ` · ${names(nothing)} won't` : '') +
+          (taken.length > 0
+            ? ` · ${names(taken)} just ${taken.length === 1 ? 'sees' : 'see'} what's taken`
+            : '')
         : '';
-    return `${seenBy} · ${claims}${theirs}`;
+    // Kept from who it's for altogether, said first so it's never missed
+    const hidden =
+      list.kind === 'someone' && list.hiddenFromThem
+        ? `hidden from ${list.forName} · `
+        : '';
+    return `${hidden}${seenBy} · ${claims}${theirs}`;
   }
   if (list.ended) return '';
+  if (allSee(list)) return `${names(list.admins)} can see who's getting what`;
+  const nothing = seeing(list, 'nothing');
+  const taken = seeing(list, 'taken');
   if (list.kind === 'someone') {
     const sees = `${names(list.admins.filter((a) => !others.includes(a)))} can see who's getting what`;
-    if (allSee(list)) return `${names(list.admins)} can see who's getting what`;
-    return list.adminsSee === 'nothing'
-      ? `${sees}, not ${names(others)}`
-      : `${sees}; ${names(others)} just what's taken`;
+    return (
+      sees +
+      (nothing.length > 0 ? `, not ${names(nothing)}` : '') +
+      (taken.length > 0 ? `; ${names(taken)} just what's taken` : '')
+    );
   }
-  const them = recipient(list);
-  return list.adminsSee === 'nothing'
-    ? `${them} won't see who's getting what`
-    : list.adminsSee === 'taken'
-      ? `${them} can see what's taken, not by whom`
-      : `${them} can see who's getting what`;
+  // One answer for everyone it's for, said of them all
+  if (nothing.length === list.admins.length)
+    return `${recipient(list)} won't see who's getting what`;
+  if (taken.length === list.admins.length)
+    return `${recipient(list)} can see what's taken, not by whom`;
+  const all = seeing(list, 'everything');
+  return [
+    nothing.length > 0 && `${names(nothing)} won't see who's getting what`,
+    taken.length > 0 && `${names(taken)} can see what's taken, not by whom`,
+    all.length > 0 && `${names(all)} can see who's getting what`,
+  ]
+    .filter(Boolean)
+    .join('; ');
 };
 
 /** Who's getting a thing, and your part in it */
 const ClaimArea: FC<{ list: WishList; item: Item }> = ({ list, item }) => {
   const gotIt = useGotIt(list.id);
+  const play = useMoment();
+  const note = useNote();
+  const button = useRef<HTMLButtonElement>(null);
+  // Buying fills the screen from the button, says so, and draws back into the bought bar;
+  // the check waits for the server to agree
+  const buy = () => {
+    mark(`bought:${item.id}`);
+    const done = gotIt.mutateAsync({ itemId: item.id, got: true });
+    done.catch(() => {});
+    play({
+      from: button.current,
+      into: () => document.getElementById(BOUGHT_BAR),
+      title: 'bought',
+      name: item.name,
+      sub: 'crossed off for everyone else',
+      until: done,
+    });
+  };
+  const unbuy = () => {
+    sound.removed();
+    gotIt.mutate(
+      { itemId: item.id, got: false },
+      { onSuccess: () => note('back on the list') },
+    );
+  };
   // Something that isn't yours just doesn't take: no scolding about it, and the
   // button stops taking taps
   const failed = gotIt.error;
@@ -231,6 +366,9 @@ const ClaimArea: FC<{ list: WishList; item: Item }> = ({ list, item }) => {
     const got = yours;
     body = (
       <Button
+        ref={button}
+        // Buying and letting go have their own sounds, not the tap
+        data-sound="off"
         size="sm"
         variant={got ? 'soft' : 'primary'}
         icon={got ? faCheck : undefined}
@@ -240,12 +378,16 @@ const ClaimArea: FC<{ list: WishList; item: Item }> = ({ list, item }) => {
         busy={gotIt.isPending}
         aria-pressed={got}
         title={got ? 'tap to undo' : undefined}
-        onClick={() => gotIt.mutate({ itemId: item.id, got: !got })}
+        onClick={got ? unbuy : buy}
       >
-        {got ? 'bought' : "I'll get it"}
+        <span key={String(got)} className="wish-swap">
+          {got ? 'bought' : "I'll get it"}
+        </span>
       </Button>
     );
   }
+  // An Amazon thing goes straight into the giver's cart there
+  const cart = pressable ? amazonCartLink(item.url) : '';
   if (!body && !error) return null;
   return (
     // The button sits above the card's own tap, so claiming doesn't open the link or
@@ -256,7 +398,25 @@ const ClaimArea: FC<{ list: WishList; item: Item }> = ({ list, item }) => {
         pressable && 'relative z-[2]',
       )}
     >
-      {body}
+      {cart ? (
+        // The cart sits beside the button, a round icon its height
+        <div className="flex items-stretch gap-1.5">
+          <div className="flex-1 min-w-0 flex">{body}</div>
+          <a
+            href={cart}
+            target="_blank"
+            rel="noreferrer noopener"
+            aria-label={`add ${item.name} to your Amazon cart`}
+            title="add to your Amazon cart"
+            // As wide as the small button is tall (py-2, 0.95rem, leading-none): a circle
+            className="shrink-0 grid place-items-center w-[2.425rem] rounded-full bg-(--w-banner) text-(--w-ink) hover:bg-(--w-chip) transition-[background-color,scale] duration-150 active:scale-[0.95]"
+          >
+            <FontAwesomeIcon icon={faCartShopping} className="text-[0.9rem]" />
+          </a>
+        </div>
+      ) : (
+        body
+      )}
       {error && <Message error>{error.message}</Message>}
     </div>
   );
@@ -278,7 +438,7 @@ const StoreLogo: FC<{ store: Store; size?: 'sm' | 'md' }> = ({
       )}
     >
       {icon && !missing ? (
-        <img
+        <FadeImg
           src={icon}
           alt=""
           loading="lazy"
@@ -302,11 +462,13 @@ const StoreLogo: FC<{ store: Store; size?: 'sm' | 'md' }> = ({
 const ItemDrawer: FC<{
   list: WishList;
   item: Item;
-  onClose: () => void;
+  /** Closed; taken says to take the thing off, once the drawer's out of the way */
+  onClose: (taken: boolean) => void;
 }> = ({ list, item, onClose }) => {
   const edit = useEditItem(list.id);
-  const remove = useRemoveItem(list.id);
+  const note = useNote();
   const confirm = useConfirm();
+  const [taken, setTaken] = useState(false);
   const [draft, setDraft] = useState<ItemInput>({
     name: item.name,
     url: item.url,
@@ -314,24 +476,36 @@ const ItemDrawer: FC<{
     price: item.price,
     note: item.note,
     starred: item.starred,
+    quantity: item.quantity,
+    details: item.details,
   });
   const valid = !!draft.name.trim();
   const save = () =>
-    edit.mutate({ itemId: item.id, item: draft }, { onSuccess: onClose });
+    edit.mutate(
+      { itemId: item.id, item: draft },
+      {
+        onSuccess: () => {
+          mark(`changed:${item.id}`);
+          sound.saved();
+          note('saved');
+        },
+      },
+    );
   const takeOff = async () => {
     const ok = await confirm({
       title: `take “${item.name}” off?`,
       confirmLabel: 'take it off',
       cancelLabel: 'keep it',
     });
-    if (ok) remove.mutate(item.id, { onSuccess: onClose });
+    if (ok) setTaken(true);
   };
-  const busy = edit.isPending || remove.isPending;
+  const busy = edit.isPending || taken;
 
   return (
     <Drawer
       title="change it"
-      onClose={onClose}
+      onClose={() => onClose(taken)}
+      done={edit.isSuccess || taken}
       footer={
         <>
           <Button
@@ -339,7 +513,6 @@ const ItemDrawer: FC<{
             icon={faTrash}
             className="flex-1"
             disabled={busy}
-            busy={remove.isPending}
             onClick={() => void takeOff()}
           >
             take it off
@@ -362,23 +535,85 @@ const ItemDrawer: FC<{
           if (valid && !busy) save();
         }}
       >
-        <ItemFields item={draft} onChange={setDraft} open />
+        <ItemFields
+          item={draft}
+          onChange={setDraft}
+          open
+          category={item.category}
+        />
         {edit.isError && <Message error>{edit.error.message}</Message>}
-        {remove.isError && <Message error>{remove.error.message}</Message>}
       </form>
     </Drawer>
+  );
+};
+
+/**
+ * For the list's runners, on a friend's idea: take it on as one of the list's own. It
+ * leaves the friends' ideas for the list itself, and whoever's getting it still is.
+ */
+const AcceptIdea: FC<{ list: WishList; item: Item }> = ({ list, item }) => {
+  const accept = useAcceptIdea(list.id);
+  const note = useNote();
+  return (
+    // Above the card's own tap, so taking it on doesn't open the drawer
+    <div className="relative z-[2] flex flex-col gap-1.5 pt-1">
+      <Button
+        // Taking it on has its own sound, not the tap
+        data-sound="off"
+        size="sm"
+        variant="soft"
+        icon={faPlus}
+        className="w-full"
+        disabled={accept.isPending}
+        busy={accept.isPending}
+        onClick={() =>
+          accept.mutate(item.id, {
+            onSuccess: () => {
+              sound.added();
+              note('added to the list');
+            },
+          })
+        }
+      >
+        add to the list
+      </Button>
+      {accept.isError && <Message error>{accept.error.message}</Message>}
+    </div>
   );
 };
 
 const ItemCard: FC<{ list: WishList; item: Item }> = ({ list, item }) => {
   const [editing, setEditing] = useState(false);
   const [noPicture, setNoPicture] = useState(false);
+  const remove = useRemoveItem(list.id);
+  const note = useNote();
+  // Taken off: the card fades away first, then it goes
+  const [leaving, setLeaving] = useState(false);
+  const takeOff = () => {
+    setLeaving(true);
+    window.setTimeout(
+      () =>
+        remove.mutate(item.id, {
+          onSuccess: () => {
+            sound.removed();
+            note('taken off the list');
+          },
+          onError: () => setLeaving(false),
+        }),
+      calm() ? 0 : 240,
+    );
+  };
   // Someone else has it: it fades back so the open ones stand out
   const othersHaveIt =
     !!item.claim && !item.claim.mine && list.role === 'giver';
-  const struck = isBought(item);
+  // Just bought here: under the moment it waits, then the line draws through as it goes
+  const momentUp = useMomentUp();
+  const justBought = isBought(item) && isFresh(`bought:${item.id}`, 15_000);
+  const struck = isBought(item) && !(justBought && momentUp);
+  const justAdded = isFresh(`added:${item.id}`);
+  const justChanged = isFresh(`changed:${item.id}`);
   // A searched-for picture shows the kind of thing, not the thing: it's faded into a
-  // tinted plate. With no picture at all, the plate holds a faint flower instead.
+  // tinted plate. With no picture at all, the plate holds a drawing of its kind instead.
   const guessed = !!item.image && !noPicture && isSearchPicture(item.image);
   const hasPicture = !!item.image && !noPicture && !guessed;
 
@@ -395,7 +630,8 @@ const ItemCard: FC<{ list: WishList; item: Item }> = ({ list, item }) => {
     >
       {guessed ? (
         <>
-          <img
+          <FadeImg
+            key={item.image}
             src={item.image}
             alt=""
             loading="lazy"
@@ -414,14 +650,23 @@ const ItemCard: FC<{ list: WishList; item: Item }> = ({ list, item }) => {
           />
         </>
       ) : (
-        <img src={MARK} alt="" className="size-10 opacity-30" />
+        <CategoryArt category={item.category} className="w-2/5 max-w-28" />
       )}
     </div>
   );
 
+  // Still a friend's idea, or one the list took on: either way, it's their credit
+  const ideaOf = item.ideaFrom ?? (item.extra ? null : item.suggestedBy);
+
   return (
     // Bought, it's done: the whole card fades back
-    <div className={cn('relative transition-opacity', struck && 'opacity-55')}>
+    <div
+      className={cn(
+        'relative transition-opacity duration-500',
+        struck && 'opacity-55',
+        leaving && 'wish-leave',
+      )}
+    >
       {item.starred && (
         <span className="absolute -top-2.5 left-3 z-10 flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-(--w-gold) text-xs italic">
           <FontAwesomeIcon icon={faStar} className="text-[0.6rem]" />
@@ -440,8 +685,9 @@ const ItemCard: FC<{ list: WishList; item: Item }> = ({ list, item }) => {
       )}
       <div
         className={cn(
-          'relative flex flex-col p-[7px] rounded-[1.4rem] bg-(--w-card) transition-[opacity,background-color]',
+          'wish-card relative flex flex-col p-[7px] rounded-[1.4rem] bg-(--w-card)',
           othersHaveIt && !struck && 'opacity-60',
+          justAdded ? 'wish-arrive' : justChanged && 'wish-touched',
           (item.canEdit || item.url) && 'hover:bg-(--w-banner)',
         )}
       >
@@ -452,7 +698,7 @@ const ItemCard: FC<{ list: WishList; item: Item }> = ({ list, item }) => {
           <button
             type="button"
             aria-label={`change “${item.name}”`}
-            className="absolute inset-0 z-[1] rounded-[1.4rem] cursor-pointer"
+            className="wish-hit absolute inset-0 z-[1] rounded-[1.4rem] cursor-pointer"
             onClick={() => setEditing(true)}
           />
         ) : (
@@ -462,7 +708,7 @@ const ItemCard: FC<{ list: WishList; item: Item }> = ({ list, item }) => {
               target="_blank"
               rel="noreferrer noopener"
               aria-label={`${item.name} at ${storeOf(item.url).name}`}
-              className="absolute inset-0 z-[1] rounded-[1.4rem]"
+              className="wish-hit absolute inset-0 z-[1] rounded-[1.4rem]"
             />
           )
         )}
@@ -470,12 +716,24 @@ const ItemCard: FC<{ list: WishList; item: Item }> = ({ list, item }) => {
         <div className="flex flex-col gap-1 px-1.5 pt-2.5 pb-1">
           <p
             title={item.name}
-            className={cn(
-              'leading-snug break-words line-clamp-3',
-              struck && 'line-through',
-            )}
+            className="leading-snug break-words line-clamp-3"
           >
-            {item.name}
+            <span
+              className={cn(
+                isBought(item) && 'wish-strike',
+                justBought && (momentUp ? 'is-waiting' : 'is-drawing'),
+              )}
+            >
+              {item.name}
+            </span>
+            {item.quantity > 1 && (
+              <span
+                aria-label={`${item.quantity} of them`}
+                className="inline-block ml-1.5 px-2 rounded-full bg-(--w-chip) text-sm leading-normal align-[0.1em]"
+              >
+                ×{item.quantity}
+              </span>
+            )}
           </p>
           {(item.price || item.url) && (
             <p className="flex items-center gap-2 min-w-0 text-sm">
@@ -492,22 +750,46 @@ const ItemCard: FC<{ list: WishList; item: Item }> = ({ list, item }) => {
               )}
             </p>
           )}
+          {/* Its answered questions: what a giver needs to get the right one */}
+          {detailTags(item.details, item.category).length > 0 && (
+            <ul aria-label="details" className="flex flex-wrap gap-1">
+              {detailTags(item.details, item.category).map((tag) => (
+                <li
+                  key={tag}
+                  className="px-2 py-0.5 rounded-full bg-(--w-banner) text-xs leading-snug break-words"
+                >
+                  {tag}
+                </li>
+              ))}
+            </ul>
+          )}
           {item.note && (
             <p className="text-sm leading-snug italic text-(--w-soft) break-words">
               “{item.note}”
             </p>
           )}
-          {item.suggestedBy && !item.extra && (
+          {ideaOf && (
             <p className="flex items-center gap-1.5 text-xs italic text-(--w-soft)">
               <FontAwesomeIcon icon={faLightbulb} />
-              {firstName(item.suggestedBy)}'s idea
+              {firstName(ideaOf)}'s idea
             </p>
           )}
+          {item.suggestedBy && !item.extra && list.role === 'admin' && (
+            <AcceptIdea list={list} item={item} />
+          )}
           <ClaimArea list={list} item={item} />
+          {remove.isError && <Message error>{remove.error.message}</Message>}
         </div>
       </div>
       {editing && (
-        <ItemDrawer list={list} item={item} onClose={() => setEditing(false)} />
+        <ItemDrawer
+          list={list}
+          item={item}
+          onClose={(taken) => {
+            setEditing(false);
+            if (taken) takeOff();
+          }}
+        />
       )}
     </div>
   );
@@ -542,7 +824,17 @@ const Masonry: FC<{ children: ReactNode; label?: string }> = ({
   children,
   label,
 }) => {
-  const cards = Children.toArray(children);
+  // Each card rises in a beat after the one before it, in reading order; a card that
+  // moves columns (the list re-sorted) rises in again where it lands
+  const cards = Children.toArray(children).map((card, i) => (
+    <div
+      key={(card as { key?: string }).key ?? i}
+      className="wish-in"
+      style={{ animationDelay: `${Math.min(i, 12) * 35}ms` }}
+    >
+      {card}
+    </div>
+  ));
   const columns = useColumns();
   return (
     <div aria-label={label} className="flex items-start gap-2.5 sm:gap-4 pt-2">
@@ -603,7 +895,40 @@ const AddItem: FC<{ list: WishList; mode: AddMode; floating?: string }> = ({
   floating,
 }) => {
   const add = useAddItems(list.id);
+  const play = useMoment();
+  const note = useNote();
   const { icon, open, heading, placeholder, submit, bought } = ADD_MODES[mode];
+  const post = async (items: Array<ItemInput>, got: boolean) => {
+    const before = new Set(list.items.map((i) => i.id));
+    const done = add.mutateAsync(items.map((i) => ({ ...i, extra: got })));
+    // Already bought is still buying: the same moment as tapping "I'll get it"
+    if (got) {
+      done.catch(() => {});
+      play({
+        into: () => document.getElementById(BOUGHT_BAR),
+        title: 'bought',
+        name: items.length === 1 ? items[0].name : `${items.length} things`,
+        sub: 'posted, so nobody doubles up',
+        until: done,
+      });
+    }
+    const now = await done;
+    // The new cards settle in with a ring, so they're easy to find
+    now.items
+      .filter((i) => !before.has(i.id))
+      .forEach((i) => mark(`added:${i.id}`));
+    if (!got) sound.added();
+    if (!got)
+      note(
+        mode === 'idea'
+          ? items.length === 1
+            ? 'suggested it'
+            : `suggested ${items.length} things`
+          : items.length === 1
+            ? 'added it'
+            : `added ${items.length} things`,
+      );
+  };
   return (
     <AddThings
       floating={floating}
@@ -614,18 +939,15 @@ const AddItem: FC<{ list: WishList; mode: AddMode; floating?: string }> = ({
       submitLabel={submit}
       boughtLabel={bought}
       variant={mode === 'item' ? 'primary' : 'soft'}
-      onAdd={(items, got) =>
-        add.mutateAsync(items.map((i) => ({ ...i, extra: got })))
-      }
+      onAdd={post}
     />
   );
 };
 
-type Sort = 'added' | 'store' | 'low' | 'high' | 'open';
+type Sort = 'added' | 'low' | 'high' | 'open';
 
 const SORTS: Record<Sort, string> = {
   added: 'as added',
-  store: 'by store',
   low: 'price: low to high',
   high: 'price: high to low',
   open: 'not claimed first',
@@ -691,16 +1013,39 @@ const Countdown: FC<{ date: string }> = ({ date }) => {
       aria-label={`${left}, ${occasionDay(date)}`}
       className="self-start text-sm italic text-(--w-soft) underline decoration-dotted underline-offset-4 cursor-pointer"
     >
-      {showDay ? occasionDay(date) : left}
+      <span key={String(showDay)} className="wish-swap inline-block">
+        {showDay ? occasionDay(date) : left}
+      </span>
     </button>
   );
 };
 
-/** How much of the list has been bought, as a bar */
+/** The bought bar's track, where a purchase's moment draws back into */
+const BOUGHT_BAR = 'wish-bought-bar';
+
+/**
+ * How much of the list has been bought, as a bar. It fills from empty as the page opens,
+ * and, after a purchase, as the moment hands back to the page, with a small swell.
+ */
 const BoughtBar: FC<{ items: Array<Item> }> = ({ items }) => {
   const things = items.filter((i) => !i.extra);
+  const bought = useSettled(things.filter(isBought).length);
+  const [filled, setFilled] = useState(false);
+  const track = useRef<HTMLDivElement>(null);
+  const last = useRef(bought);
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => setFilled(true));
+    return () => cancelAnimationFrame(raf);
+  }, []);
+  useEffect(() => {
+    if (bought > last.current && !calm())
+      track.current?.animate(
+        [{ scale: '1 1' }, { scale: '1 1.6' }, { scale: '1 1' }],
+        { duration: 520, delay: 380, easing: 'ease-out' },
+      );
+    last.current = bought;
+  }, [bought]);
   if (things.length === 0) return null;
-  const bought = things.filter(isBought).length;
   return (
     <div className="flex flex-col gap-1.5">
       <div
@@ -709,14 +1054,18 @@ const BoughtBar: FC<{ items: Array<Item> }> = ({ items }) => {
         aria-valuemin={0}
         aria-valuemax={things.length}
         aria-valuenow={bought}
+        id={BOUGHT_BAR}
+        ref={track}
         className="h-2.5 rounded-full bg-(--w-card) overflow-hidden"
       >
         <div
-          className="h-full rounded-full bg-(--w-ink) transition-[width] duration-500"
-          style={{ width: `${(bought / things.length) * 100}%` }}
+          className="h-full rounded-full bg-(--w-ink) transition-[width] duration-700 ease-[cubic-bezier(0.3,0.7,0.2,1)]"
+          style={{
+            width: filled ? `${(bought / things.length) * 100}%` : '0%',
+          }}
         />
       </div>
-      <p className="text-sm text-(--w-soft)">
+      <p key={bought} className="wish-swap text-sm text-(--w-soft)">
         {bought === things.length
           ? 'everything’s bought'
           : `${bought} of ${things.length} bought`}
@@ -751,19 +1100,22 @@ const SortMenu: FC<{
   </label>
 );
 
-/**
- * The shops things are from, as pills to see just one shop's things: shown once a list
- * has things from more than one
- */
+/** Whether a list's things come from more than one shop, worth sorting out by store */
+const severalStores = (items: Array<Item>) => byStore(items).length > 1;
+
+/** The shops things are from, as pills to see just one shop's things */
 const StoreFilter: FC<{
   items: Array<Item>;
   store: string | null;
   onChange: (store: string | null) => void;
 }> = ({ items, store, onChange }) => {
   const groups = byStore(items);
-  if (groups.length < 2) return null;
   return (
-    <div role="group" aria-label="stores" className="flex flex-wrap gap-2">
+    <div
+      role="group"
+      aria-label="stores"
+      className="wish-swap flex flex-wrap gap-2"
+    >
       <Chip on={store === null} onClick={() => onChange(null)}>
         all stores
       </Chip>
@@ -789,18 +1141,22 @@ const ListView: FC<{ list: WishList; justMade: boolean }> = ({
 }) => {
   const isAdmin = list.role === 'admin';
   const [sort, setSort] = useState<Sort>('added');
+  // Stores, switched on: things grouped under their shops, with pills to pick one
+  const canGroup = severalStores(list.items);
+  const [storesOn, setStoresOn] = useState(false);
+  const grouped = storesOn && canGroup;
   const [picked, setStore] = useState<string | null>(null);
   // A shop whose things have all gone stops being picked
   const store =
-    picked !== null && list.items.some((i) => storeOf(i.url).key === picked)
+    grouped &&
+    picked !== null &&
+    list.items.some((i) => storeOf(i.url).key === picked)
       ? picked
       : null;
   const shown = list.items.filter(
     (i) => store === null || storeOf(i.url).key === store,
   );
   const own = shown.filter((i) => !i.suggestedBy);
-  // By store, with every shop showing: a heading and its things for each
-  const grouped = sort === 'store' && store === null;
   const musts = sorted(own.filter(stillMust), sort);
   const rest = sorted(
     own.filter((i) => !stillMust(i)),
@@ -814,11 +1170,16 @@ const ListView: FC<{ list: WishList; justMade: boolean }> = ({
   // Givers can't add or claim once it's over; its runners still can
   const open = isAdmin || !list.ended;
   const mine = list.items.filter((i) => i.claim?.mine);
+  // Held while a purchase's moment is up, so it ticks over as the page comes back
+  const mineCount = useSettled(mine.length);
   // Only for whoever sees what's taken: a surprise stays one
   const seesBought = !isAdmin || list.youSee !== 'nothing';
   const them = recipient(list);
   // Who givers' ideas and extras are kept from, unless everyone running it sees them
-  const owner = list.kind === 'someone' ? names(keptFrom(list)) : them;
+  const owner =
+    list.kind === 'someone' || keptFrom(list).length < list.admins.length
+      ? names(keptFrom(list))
+      : them;
   const shownToAll = allSee(list);
   const myId = useAuth().user?.id;
   const facts = listFacts(list);
@@ -827,13 +1188,31 @@ const ListView: FC<{ list: WishList; justMade: boolean }> = ({
     (a) => a.id !== myId && a.id !== list.forUser?.id,
   );
 
+  const byline =
+    isAdmin && list.kind === 'someone'
+      ? `for ${list.forUser?.id === myId ? 'you' : list.forName}${withYou.length > 0 ? `, with ${names(withYou)}` : ''}`
+      : isAdmin
+        ? listOwners(list).length > 1
+          ? `${list.kind === 'us' ? 'yours with' : 'run by you &'} ${names(listOwners(list).filter((a) => a.id !== myId))}`
+          : 'your list'
+        : list.kind === 'someone'
+          ? `for ${list.forName}, from ${names(list.admins.filter((a) => a.id !== list.forUser?.id))}`
+          : `${them}'s list`;
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const scrolledPast = useScrolledPast(titleRef);
+  // Its runners' open questions (a sweater's size), gone through one at a time
+  const questionsOpen = openCount(askable(list));
+  const [answering, setAnswering] = useState(false);
+
   return (
+    // Fades in as the loader gives way
     <div
       className={cn(
-        'flex flex-col gap-5 w-full pb-12',
-        isAdmin && 'pb-28 sm:pb-12',
+        'wish-page flex flex-col gap-5 w-full pb-12',
+        isAdmin && 'pb-28',
       )}
     >
+      <StuckTitle list={list} byline={byline} shown={scrolledPast} />
       {isAdmin && (
         <HeaderActions>
           <ListTools list={list} />
@@ -841,21 +1220,16 @@ const ListView: FC<{ list: WishList; justMade: boolean }> = ({
       )}
       <header className="flex flex-col gap-2.5 pt-2">
         <Countdown date={list.date} />
-        <h1 className="text-[2.6rem] leading-[1.02] tracking-[-0.01em] text-(--w-deep) break-words">
+        <h1
+          ref={titleRef}
+          className="text-[2.6rem] leading-[1.02] tracking-[-0.01em] text-(--w-deep) break-words"
+        >
           <Title title={list.title} />
         </h1>
         <p className="flex items-center gap-2 text-(--w-deep)">
           {/* Who it's for, not who made it */}
           <Avatars users={listFaces(list)} />
-          {isAdmin && list.kind === 'someone'
-            ? `for ${list.forUser?.id === myId ? 'you' : list.forName}${withYou.length > 0 ? `, with ${names(withYou)}` : ''}`
-            : isAdmin
-              ? list.admins.length > 1
-                ? `run by you & ${names(list.admins.filter((a) => a.id !== myId))}`
-                : 'your list'
-              : list.kind === 'someone'
-                ? `for ${list.forName}, from ${names(list.admins.filter((a) => a.id !== list.forUser?.id))}`
-                : `${them}'s list`}
+          {byline}
         </p>
         {facts && (
           <p className="text-sm italic leading-snug text-(--w-soft)">{facts}</p>
@@ -869,8 +1243,27 @@ const ListView: FC<{ list: WishList; justMade: boolean }> = ({
 
       {seesBought && <BoughtBar items={list.items} />}
 
-      {/* Adding things is what its runners come back for: on a phone it floats in the
-          corner, in thumb's reach */}
+      {questionsOpen > 0 && (
+        <button
+          type="button"
+          onClick={() => setAnswering(true)}
+          className="wish-press self-start flex items-center gap-2.5 pl-2 pr-4 py-2 rounded-full bg-(--w-card) hover:bg-(--w-banner) cursor-pointer"
+        >
+          <span className="grid place-items-center min-w-7 h-7 px-1.5 rounded-full bg-(--w-gold) text-sm leading-none">
+            {questionsOpen}
+          </span>
+          <span className="leading-tight">
+            {questionsOpen === 1 ? 'a question' : 'questions'} to help givers
+          </span>
+          <FontAwesomeIcon icon={faCommentDots} className="text-(--w-soft)" />
+        </button>
+      )}
+      {answering && (
+        <AnswerQuestions list={list} onClose={() => setAnswering(false)} />
+      )}
+
+      {/* Adding things is what its runners come back for: it floats in the corner, in
+          thumb's reach */}
       {isAdmin && <AddItem list={list} mode="item" floating="add" />}
 
       {list.ended && (
@@ -886,12 +1279,18 @@ const ListView: FC<{ list: WishList; justMade: boolean }> = ({
         </p>
       )}
 
-      {mine.length > 0 && (
-        <p className="flex items-center gap-2.5 px-4 py-3 rounded-2xl bg-(--w-banner)">
+      {mineCount > 0 && (
+        <p className="wish-in flex items-center gap-2.5 px-4 py-3 rounded-2xl bg-(--w-banner)">
           <span className="grid place-items-center shrink-0 size-6 rounded-full bg-(--w-ink) text-(--w-cream) text-[0.65rem]">
-            <FontAwesomeIcon icon={faCheck} />
+            <FontAwesomeIcon
+              key={mineCount}
+              icon={faCheck}
+              className="wish-tick"
+            />
           </span>
-          you got {mine.length} {mine.length === 1 ? 'thing' : 'things'}
+          <span key={mineCount} className="wish-swap">
+            you got {mineCount} {mineCount === 1 ? 'thing' : 'things'}
+          </span>
         </p>
       )}
 
@@ -899,18 +1298,37 @@ const ListView: FC<{ list: WishList; justMade: boolean }> = ({
         <SectionHead
           count={own.length}
           aside={
-            list.items.filter((i) => !i.suggestedBy).length > 2 && (
-              <SortMenu
-                sort={sort}
-                onChange={setSort}
-                canSeeClaims={list.canClaim}
-              />
-            )
+            <>
+              {canGroup && (
+                <Chip
+                  on={grouped}
+                  aria-pressed={grouped}
+                  icon={faStore}
+                  title="group things by the store they're from"
+                  className="py-1.5 px-3 text-sm"
+                  onClick={() => {
+                    setStoresOn(!grouped);
+                    setStore(null);
+                  }}
+                >
+                  stores
+                </Chip>
+              )}
+              {list.items.filter((i) => !i.suggestedBy).length > 2 && (
+                <SortMenu
+                  sort={sort}
+                  onChange={setSort}
+                  canSeeClaims={list.canClaim}
+                />
+              )}
+            </>
           }
         >
           {isAdmin ? 'on the list' : `${them} would love`}
         </SectionHead>
-        <StoreFilter items={list.items} store={store} onChange={setStore} />
+        {grouped && (
+          <StoreFilter items={list.items} store={store} onChange={setStore} />
+        )}
         {own.length === 0 && (
           <Message>
             {store !== null
@@ -920,7 +1338,7 @@ const ListView: FC<{ list: WishList; justMade: boolean }> = ({
                 : 'nothing on it yet.'}
           </Message>
         )}
-        {/* By store: each shop's things together, must haves first in each */}
+        {/* Stores on: each shop's things together, must haves first in each */}
         {grouped &&
           byStore(own).map(({ store: s, items }) => (
             <div key={s.key} className="flex flex-col gap-1 pt-2">
@@ -930,7 +1348,7 @@ const ListView: FC<{ list: WishList; justMade: boolean }> = ({
                 <span className="text-sm text-(--w-soft)">{items.length}</span>
               </h3>
               <Masonry label={s.name}>
-                {mustHavesFirst(items, 'added').map((item) => (
+                {mustHavesFirst(items, sort).map((item) => (
                   <ItemCard key={item.id} list={list} item={item} />
                 ))}
               </Masonry>
@@ -963,7 +1381,7 @@ const ListView: FC<{ list: WishList; justMade: boolean }> = ({
           <SectionHead>ideas from friends</SectionHead>
           <Message>
             {isAdmin
-              ? 'friends can claim these too.'
+              ? 'add one to the list to make it yours, or leave it for friends to claim.'
               : shownToAll
                 ? 'add an idea, or something you already got.'
                 : `add an idea, or something you already got. only friends see these, not ${owner}.`}

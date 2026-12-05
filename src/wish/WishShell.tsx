@@ -6,13 +6,17 @@ import {
   Button,
   ConfirmProvider,
   HEADER_ACTIONS,
+  HEADER_BELOW,
   Kicker,
   Loading,
   Message,
 } from './ui';
 import { useFriends, useHome, useList, usePrefetchLists } from './api';
+import { MotionProvider } from './motion';
+import { pressSound } from './sound';
 import type { FormEvent, ReactNode } from 'react';
 import useAuth from '@/auth/hooks/useAuth';
+import { setClickSound } from '@/lib/buttonClicks';
 import { fetchAPI } from '@/api/apiClient';
 import { useTabIcon } from '@/components/logo/BrandProvider';
 import { Config } from '@/config/Config';
@@ -243,12 +247,20 @@ const Door = () => {
   return <Loading />;
 };
 
+/** While Wishlist's showing, its own soft tap in place of the Doodle's pencil click */
+const useWishClicks = () =>
+  useEffect(() => {
+    setClickSound(pressSound);
+    return () => setClickSound(null);
+  }, []);
+
 /**
  * Wishlist's own frame: its masthead, sign-in and loading instead of the Daily Doodle's,
  * and none of the doodle app's navbar or popups. The account is the app's.
  */
 const WishShell = () => {
   useTabBrand();
+  useWishClicks();
   // The lists and the home page spread out on a wide screen; making and changing a
   // list are one question at a time, so they keep to a phone's width
   const wide = useRouterState({
@@ -257,32 +269,50 @@ const WishShell = () => {
       return path === '/wish' || /^\/wish\/(?!new$)[^/]+$/.test(path);
     },
   });
+  // Each page fades in as you move to it
+  const path = useRouterState({ select: (state) => state.location.pathname });
   return (
     <ConfirmProvider>
-      <div className="wish-theme flex justify-center min-h-svh">
-        <div className="flex flex-col w-full max-w-7xl">
-          <header className="flex items-center px-4 sm:px-6 lg:px-8 pt-[max(1rem,env(safe-area-inset-top))] pb-2">
-            <Link to="/wish" className="flex items-center gap-1.5">
-              <span className="grid place-items-center size-9 rounded-full bg-(--w-card)">
-                <img src={MARK} alt="" className="size-6" />
-              </span>
-              <span className="text-xl font-medium">{BRAND.toLowerCase()}</span>
-            </Link>
-            <div id={HEADER_ACTIONS} className="flex gap-1.5 ml-auto" />
-          </header>
-          <main className="flex flex-col flex-1 items-center px-4 sm:px-6 lg:px-8 pt-2">
-            <SignInGate>
-              {wide ? (
-                <Outlet />
-              ) : (
-                <Narrow>
-                  <Outlet />
-                </Narrow>
-              )}
-            </SignInGate>
-          </main>
+      <MotionProvider>
+        <div className="wish-theme flex justify-center min-h-svh">
+          <div className="flex flex-col w-full max-w-7xl">
+            {/* The top bar stays put; a page can hang more under it (the list's name, once
+              it's scrolled past) */}
+            <div className="sticky top-0 z-30 bg-(--w-page)">
+              <header className="flex items-center px-4 sm:px-6 lg:px-8 pt-[max(1rem,env(safe-area-inset-top))] pb-2">
+                <Link to="/wish" className="flex items-center gap-1.5">
+                  <span className="grid place-items-center size-9 rounded-full bg-(--w-card)">
+                    <img src={MARK} alt="" className="size-6" />
+                  </span>
+                  <span className="text-xl font-medium">
+                    {BRAND.toLowerCase()}
+                  </span>
+                </Link>
+                <div className="flex items-center gap-1.5 ml-auto">
+                  <div id={HEADER_ACTIONS} className="flex gap-1.5" />
+                </div>
+              </header>
+              <div id={HEADER_BELOW} />
+            </div>
+            <main className="flex flex-col flex-1 items-center px-4 sm:px-6 lg:px-8 pt-2">
+              <SignInGate>
+                <div
+                  key={path}
+                  className="wish-page flex flex-col flex-1 items-center w-full"
+                >
+                  {wide ? (
+                    <Outlet />
+                  ) : (
+                    <Narrow>
+                      <Outlet />
+                    </Narrow>
+                  )}
+                </div>
+              </SignInGate>
+            </main>
+          </div>
         </div>
-      </div>
+      </MotionProvider>
     </ConfirmProvider>
   );
 };

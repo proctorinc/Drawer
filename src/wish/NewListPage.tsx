@@ -9,23 +9,28 @@ import {
 import { useCreateList } from './api';
 import {
   DetailsStep,
-  KindStep,
   Question,
   SurpriseStep,
   TeamStep,
   VisibilityStep,
+  WhoStep,
   asksSurprise,
-  detailsDone,
   emptyDraft,
+  hiddenFrom,
   runningWithYou,
+  sendSees,
   surpriseQuestion,
+  surpriseSummary,
   teamQuestion,
   visibilityDone,
+  whoDone,
 } from './steps';
-import { ADMINS_SEE, KINDS, VISIBILITY, occasionDate } from './words';
+import { KINDS, VISIBILITY, occasionDate } from './words';
 import { Button, Message, firstName, names } from './ui';
+import { useMoment } from './motion';
 import type { Draft } from './steps';
 import type { FC, ReactNode } from 'react';
+import useAuth from '@/auth/hooks/useAuth';
 import { cn } from '@/utils';
 
 type Step = {
@@ -54,20 +59,24 @@ const STEPS: Array<Step> = [
       question: "who's this list for?",
       sub: 'you can change anything later.',
     }),
-    body: KindStep,
+    body: WhoStep,
+    done: whoDone,
     answer: (d) =>
       d.kind === 'someone'
-        ? d.forName.trim() || 'someone you shop for'
-        : KINDS.find((k) => k.kind === d.kind)?.title,
+        ? `${d.forName.trim() || 'someone you shop for'}${hiddenFrom(d) ? ' · hidden from them' : ''}`
+        : d.kind === 'us'
+          ? `you & ${d.forName.trim()}`
+          : KINDS.find((k) => k.kind === d.kind)?.title,
   },
   {
     id: 'details',
-    label: 'called',
-    question: (d) => ({
-      question: d.kind === 'someone' ? 'who is it for?' : 'name your list',
+    label: 'about',
+    question: () => ({
+      question: 'tell us about the list',
+      sub: 'what it is, and when it ends.',
     }),
     body: DetailsStep,
-    done: detailsDone,
+    done: (d) => d.title.trim() !== '',
     answer: (d) => (
       <>
         {d.title}
@@ -116,7 +125,7 @@ const STEPS: Array<Step> = [
     question: surpriseQuestion,
     body: SurpriseStep,
     asked: asksSurprise,
-    answer: (d) => ADMINS_SEE[d.adminsSee].title,
+    answer: (d) => surpriseSummary(d).title,
   },
 ];
 
@@ -138,18 +147,20 @@ const Progress: FC<{ steps: Array<Step>; step: number }> = ({
       aria-valuenow={Math.min(step + 1, steps.length)}
       className="flex gap-1.5"
     >
+      {/* Each segment fills left to right as you reach it, and empties as you go back */}
       {steps.map((s, i) => (
         <span
           key={s.id}
-          className={cn(
-            'h-1.5 flex-1 rounded-full transition-colors duration-300',
-            i < step
-              ? 'bg-(--w-ink)'
-              : i === step
-                ? 'bg-(--w-deep)/50'
-                : 'bg-(--w-card)',
-          )}
-        />
+          className="h-1.5 flex-1 rounded-full overflow-hidden bg-(--w-card)"
+        >
+          <span
+            className={cn(
+              'block h-full rounded-full transition-[width,background-color] duration-500 ease-[cubic-bezier(0.3,0.7,0.2,1)]',
+              i < step ? 'bg-(--w-ink)' : 'bg-(--w-deep)/50',
+            )}
+            style={{ width: i <= step ? '100%' : '0%' }}
+          />
+        </span>
       ))}
     </div>
   </div>
@@ -191,6 +202,9 @@ const Review: FC<{
 const NewListPage = () => {
   const navigate = useNavigate();
   const create = useCreateList();
+  const myId = useAuth().user?.id ?? '';
+  const play = useMoment();
+  const makeButton = useRef<HTMLButtonElement>(null);
   const [draft, setDraft] = useState<Draft>(emptyDraft);
   const [step, setStep] = useState(0);
   // Came from the last look to change one answer: going on goes straight back there
@@ -231,22 +245,44 @@ const NewListPage = () => {
         title: draft.title,
         description: draft.description,
         forName: draft.forName,
-        forUserId: (draft.kind === 'someone' && draft.forUser?.id) || '',
+        forUserId: (draft.kind !== 'me' && draft.forUser?.id) || '',
+        hiddenFromThem: draft.hiddenFromThem,
         date: draft.date,
         visibility: draft.visibility,
-        adminsSee: draft.adminsSee,
+        adminSees: sendSees(draft, myId),
         occasion: draft.occasion,
         admins: draft.admins.map((u) => u.id),
         viewers:
           draft.visibility === 'chosen' ? draft.viewers.map((u) => u.id) : [],
       },
       {
-        onSuccess: (list) =>
+        // Made: the card's cream fills the screen from the button with the flower
+        // turning into place, and the new list is there underneath as it goes
+        onSuccess: (list) => {
+          play({
+            from: makeButton.current,
+            tone: 'cream',
+            glyph: 'flower',
+            // Set the way the list's own page sets it: its last word in italics
+            title: (() => {
+              const words = list.title.trim().split(/\s+/);
+              return words.length < 2 ? (
+                list.title
+              ) : (
+                <>
+                  {words.slice(0, -1).join(' ')}{' '}
+                  <i>{words[words.length - 1]}</i>
+                </>
+              );
+            })(),
+            sub: 'ready to share',
+          });
           void navigate({
             to: '/wish/$id',
             params: { id: list.id },
             search: { made: true },
-          }),
+          });
+        },
       },
     );
 
@@ -288,7 +324,7 @@ const NewListPage = () => {
           <Body
             draft={draft}
             change={change}
-            // Picking who it's for is the whole step, so it moves on by itself
+            // Picking a list for yourself is the whole step, so it moves on by itself
             onPicked={() => window.setTimeout(next, 250)}
           />
         ) : (
@@ -314,6 +350,7 @@ const NewListPage = () => {
             </Button>
           )}
           <Button
+            ref={makeButton}
             type="submit"
             form="wish-new-list"
             className="flex-1"

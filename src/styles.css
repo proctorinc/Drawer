@@ -447,6 +447,346 @@
 .wish-backdrop {
   animation: wish-fade 0.2s ease-out both;
 }
+/* And back out the way it came, when it's closed */
+@keyframes wish-drawer-down {
+  to {
+    translate: 0 100%;
+  }
+}
+@keyframes wish-drawer-out {
+  to {
+    translate: 100% 0;
+  }
+}
+@keyframes wish-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+.wish-drawer.is-leaving {
+  animation: wish-drawer-down 0.22s cubic-bezier(0.5, 0, 0.75, 0) forwards;
+  @media (width >= 40rem) {
+    animation-name: wish-drawer-out;
+  }
+}
+.wish-backdrop.is-leaving {
+  animation: wish-fade-out 0.22s ease-in forwards;
+}
+
+/*
+ * Wishlist's small motions: soft and short, settling rather than bouncing. Opacity and
+ * translate only where something fixed might sit inside, so nothing traps it.
+ */
+@keyframes wish-in {
+  from {
+    opacity: 0;
+    translate: 0 10px;
+  }
+}
+@keyframes wish-swap {
+  from {
+    opacity: 0;
+    translate: 0 4px;
+  }
+}
+@keyframes wish-tick {
+  from {
+    scale: 0.3;
+    opacity: 0;
+  }
+}
+/* A card just put on the list: settles in with a gold ring that fades */
+@keyframes wish-arrive {
+  0% {
+    opacity: 0;
+    scale: 0.94;
+    box-shadow: 0 0 0 3px var(--w-gold);
+  }
+  35% {
+    opacity: 1;
+    scale: 1;
+    box-shadow: 0 0 0 3px var(--w-gold);
+  }
+  100% {
+    box-shadow: 0 0 0 3px transparent;
+  }
+}
+/* A card just changed: a soft wash of the banner color */
+@keyframes wish-touched {
+  0%,
+  30% {
+    box-shadow: 0 0 0 3px var(--w-line);
+  }
+  100% {
+    box-shadow: 0 0 0 3px transparent;
+  }
+}
+@keyframes wish-leave {
+  to {
+    opacity: 0;
+    scale: 0.92;
+  }
+}
+@keyframes wish-strike {
+  from {
+    background-size: 0% 1.5px;
+  }
+}
+@keyframes wish-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes wish-turn {
+  from {
+    rotate: -120deg;
+    scale: 0.6;
+    opacity: 0;
+  }
+}
+@keyframes wish-fab {
+  from {
+    opacity: 0;
+    translate: 0 24px;
+    scale: 0.9;
+  }
+}
+@keyframes wish-note-in {
+  from {
+    opacity: 0;
+    translate: 0 -10px;
+    scale: 0.96;
+  }
+}
+@keyframes wish-note-out {
+  to {
+    opacity: 0;
+    translate: 0 -8px;
+  }
+}
+@keyframes wish-receive {
+  0%,
+  100% {
+    scale: 1;
+  }
+  40% {
+    scale: 1 1.6;
+  }
+}
+/*
+ * Pressing: down quickly, back up with a little give. Colors ease rather than snap.
+ * Plain CSS outside Tailwind's layers, so it wins over any transition utility beside it.
+ * A big pressable (a card) sets --press nearer 1, so it gives less.
+ */
+.wish-press {
+  transition:
+    scale 0.45s var(--ease-spring),
+    background-color 0.2s ease,
+    color 0.2s ease,
+    opacity 0.2s ease;
+  &:active:not(:disabled, [aria-disabled='true']) {
+    scale: var(--press, 0.96);
+    transition:
+      scale 0.08s ease-out,
+      background-color 0.2s ease,
+      color 0.2s ease,
+      opacity 0.2s ease;
+  }
+}
+/* An item card: the whole card gives when its cover (the tap that opens it) is pressed */
+.wish-card {
+  transition:
+    scale 0.45s var(--ease-spring),
+    background-color 0.2s ease,
+    opacity 0.3s ease;
+  &:has(> .wish-hit:active) {
+    scale: 0.985;
+    transition:
+      scale 0.1s ease-out,
+      background-color 0.2s ease,
+      opacity 0.3s ease;
+  }
+}
+/* A picture coming in: fades up from the plate, settling from a hair larger */
+.wish-img {
+  opacity: 0;
+  scale: 1.015;
+  transition:
+    opacity 0.45s ease-out,
+    scale 0.6s cubic-bezier(0.2, 0.7, 0.2, 1);
+  &.is-loaded {
+    opacity: 1;
+    scale: 1;
+  }
+}
+/* Where a picture will be while it loads: the plate, breathing softly */
+@keyframes wish-breathe {
+  50% {
+    opacity: 0.55;
+  }
+}
+.wish-waiting {
+  animation: wish-breathe 1.6s ease-in-out infinite;
+}
+/* A dialog's card: up and in from a touch smaller */
+@keyframes wish-pop-in {
+  from {
+    opacity: 0;
+    scale: 0.96;
+    translate: 0 6px;
+  }
+}
+.wish-pop-in {
+  animation: wish-pop-in 0.3s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+/* The add sheet: up from below, and back down */
+@keyframes wish-sheet-in {
+  from {
+    opacity: 0;
+    translate: 0 32px;
+  }
+}
+@keyframes wish-sheet-out {
+  to {
+    opacity: 0;
+    translate: 0 32px;
+  }
+}
+.wish-sheet {
+  animation: wish-sheet-in 0.36s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  &.is-leaving {
+    animation: wish-sheet-out 0.2s ease-in forwards;
+  }
+}
+/* A page coming in: a fade only, so the floating buttons stay pinned to the screen */
+.wish-page {
+  animation: wish-fade 0.28s ease-out backwards;
+}
+.wish-in {
+  animation: wish-in 0.42s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+}
+.wish-swap {
+  animation: wish-swap 0.24s ease-out backwards;
+}
+.wish-tick {
+  animation: wish-tick 0.32s var(--ease-spring) backwards;
+}
+.wish-arrive {
+  animation: wish-arrive 1.6s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+}
+.wish-touched {
+  animation: wish-touched 1.4s ease-out;
+}
+.wish-leave {
+  animation: wish-leave 0.26s ease-in forwards;
+  pointer-events: none;
+}
+.wish-fab {
+  animation: wish-fab 0.5s 0.15s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+.wish-receive {
+  animation: wish-receive 0.5s ease-out;
+}
+/* Bought: a line drawn through the name, left to right when it's just happened */
+.wish-strike {
+  background: linear-gradient(currentColor, currentColor) no-repeat 0 58% / 100%
+    1.5px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  /* Waiting under a moment, to be drawn as it goes */
+  &.is-waiting {
+    background-size: 0% 1.5px;
+  }
+  &.is-drawing {
+    animation: wish-strike 0.6s 0.25s cubic-bezier(0.6, 0, 0.3, 1) backwards;
+  }
+}
+.wish-note {
+  animation: wish-note-in 0.32s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  &.is-leaving {
+    animation: wish-note-out 0.26s ease-in forwards;
+  }
+}
+/* The moment's words and glyph: the ring draws as the color grows, the check once it's done */
+.wish-moment-ring {
+  stroke-dasharray: 1;
+  animation: wish-draw 0.7s 0.15s cubic-bezier(0.4, 0, 0.2, 1) backwards;
+}
+.wish-moment-check {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+}
+.wish-moment-flower {
+  opacity: 0;
+}
+.wish-moment-line {
+  opacity: 0;
+  translate: 0 8px;
+  transition:
+    opacity 0.4s ease-out,
+    translate 0.5s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.wish-moment.is-shown {
+  .wish-moment-check {
+    animation: wish-draw 0.4s cubic-bezier(0.5, 0, 0.2, 1) forwards;
+  }
+  .wish-moment-flower {
+    opacity: 1;
+    animation: wish-turn 0.8s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  }
+  .wish-moment-line {
+    opacity: 1;
+    translate: 0 0;
+  }
+  .wish-moment-line:nth-child(3) {
+    transition-delay: 0.1s;
+  }
+  .wish-moment-line:nth-child(4) {
+    transition-delay: 0.2s;
+  }
+}
+.wish-moment.is-leaving {
+  opacity: 0;
+  transition: opacity 0.18s ease-in;
+}
+@media (prefers-reduced-motion: reduce) {
+  .wish-page,
+  .wish-in,
+  .wish-swap,
+  .wish-tick,
+  .wish-arrive,
+  .wish-touched,
+  .wish-fab,
+  .wish-receive,
+  .wish-strike.is-drawing,
+  .wish-note,
+  .wish-pop-in,
+  .wish-sheet,
+  .wish-sheet.is-leaving,
+  .wish-waiting,
+  .wish-drawer,
+  .wish-drawer.is-leaving,
+  .wish-moment-ring,
+  .wish-moment-flower {
+    animation: none !important;
+  }
+  .wish-moment-line,
+  .wish-img {
+    translate: none !important;
+    scale: none !important;
+  }
+  .wish-press:active,
+  .wish-card:has(> .wish-hit:active) {
+    scale: none !important;
+  }
+  .wish-moment.is-shown .wish-moment-check {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+}
 
 /*
  * Wishlist's look: Fraunces in its soft cut on a dusty rose page, with soft rounded cards
@@ -480,9 +820,12 @@
   border-radius: 1rem;
   font-size: 1.05rem;
   outline: none;
-  transition: border-color 0.15s ease;
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.25s ease;
   &:focus {
     border-color: var(--w-deep);
+    box-shadow: 0 0 0 4px rgb(201 157 140 / 0.25);
   }
   &::placeholder {
     color: var(--w-soft);
