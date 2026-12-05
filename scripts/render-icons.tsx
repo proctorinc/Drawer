@@ -94,7 +94,7 @@ const wishOnPaper = rasterize(
   // Inset on its paper, since home screens crop their icons' corners
   WISH_MARK_SVG.replace(
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">',
-    '<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="-6 -6 44 44"><rect x="-6" y="-6" width="44" height="44" fill="#fcf5ee"/>',
+    '<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="-6 -6 44 44"><rect x="-6" y="-6" width="44" height="44" fill="#f7f2eb"/>',
   ),
 );
 writeFileSync(join(PUBLIC, 'wish/favicon.svg'), WISH_MARK_SVG);

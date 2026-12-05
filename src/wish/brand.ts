@@ -5,9 +5,9 @@
 /** The app's own name */
 export const BRAND = 'Wishlist';
 
-/** The mark: a flat gift box in butter with a coral ribbon and bow, in ink */
+/** The mark: a flat five-petal flower in dusty rose with a cream and brown center */
 export const MARK_SVG =
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><g stroke="#2b2a33" stroke-width="2" stroke-linejoin="round"><path d="M16 9c-2.5-5-8.5-6-8.5-2.5S12.5 9 16 9zM16 9c2.5-5 8.5-6 8.5-2.5S19.5 9 16 9z" fill="#ff6b57"/><rect x="5" y="14" width="22" height="15" rx="1.5" fill="#ffe08a"/><rect x="3" y="9" width="26" height="5.5" rx="1.5" fill="#ffd9d2"/><path d="M13.5 9h5v20h-5z" fill="#ff6b57"/></g></svg>';
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><g fill="#cf7f6a"><ellipse cx="16" cy="8.4" rx="4.7" ry="6.6" transform="rotate(0 16 16)"/><ellipse cx="16" cy="8.4" rx="4.7" ry="6.6" transform="rotate(72 16 16)"/><ellipse cx="16" cy="8.4" rx="4.7" ry="6.6" transform="rotate(144 16 16)"/><ellipse cx="16" cy="8.4" rx="4.7" ry="6.6" transform="rotate(216 16 16)"/><ellipse cx="16" cy="8.4" rx="4.7" ry="6.6" transform="rotate(288 16 16)"/></g><circle cx="16" cy="16" r="3.4" fill="#f7f2eb"/><circle cx="16" cy="16" r="2.1" fill="#5e3a2e"/></svg>';
 
 /** The mark as an image URL, for <img> and the tab icon */
 export const MARK = `data:image/svg+xml,${encodeURIComponent(MARK_SVG)}`;
