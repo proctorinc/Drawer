@@ -148,8 +148,7 @@ const Settings: FC<{ list: WishList }> = ({ list }) => {
           onClick={() =>
             void confirm({
               title: `delete “${list.title}”?`,
-              message:
-                "everything on it goes too, and friends won't see what they claimed. this can't be undone.",
+              message: "this can't be undone.",
               confirmLabel: 'delete it',
               cancelLabel: 'keep it',
             }).then(

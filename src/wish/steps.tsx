@@ -7,10 +7,9 @@ import {
   faCheck,
   faInfinity,
   faPen,
-  faPlus,
 } from '@fortawesome/free-solid-svg-icons';
 import { useFriends } from './api';
-import { ItemFields } from './ItemFields';
+import { PickedThings } from './AddThings';
 import {
   ADMINS_SEE,
   CUSTOM,
@@ -22,10 +21,8 @@ import {
   whose,
   youAll,
 } from './words';
-import { emptyItem } from './types';
 import {
   Avatar,
-  Button,
   Chip,
   ChoiceCard,
   FieldLabel,
@@ -66,7 +63,7 @@ export const emptyDraft = (): Draft => ({
   endsOn: false,
   admins: [],
   viewers: [],
-  items: [emptyItem(), emptyItem(), emptyItem()],
+  items: [],
 });
 
 type StepProps = {
@@ -286,13 +283,12 @@ const EndsField: FC<StepProps> = ({ draft, change }) => (
           className="wish-field"
         />
         <p className="text-sm leading-snug text-(--w-soft)">
-          the day of the occasion. the list wraps up after it and leaves
-          friends' home pages.
+          the list ends after this day.
         </p>
       </>
     ) : (
       <p className="text-sm leading-snug text-(--w-soft)">
-        it stays up until you delete it: good for an anytime list.
+        it stays up until you delete it.
       </p>
     )}
   </div>
@@ -317,11 +313,7 @@ const FriendPicker: FC<{
   if (friends.isPending) return <Loading />;
   if (friends.isError) return <Message error>{friends.error.message}</Message>;
   if (friends.data.length === 0)
-    return (
-      <Message>
-        no friends here yet. friends you add on the daily doodle show up here.
-      </Message>
-    );
+    return <Message>no friends yet. add some on the daily doodle.</Message>;
 
   const isPicked = (user: User) => picked.some((p) => p.id === user.id);
   const query = filter.trim().toLowerCase();
@@ -374,16 +366,16 @@ export const teamQuestion = (draft: Draft) =>
   draft.kind === 'us'
     ? {
         question: "who's the other half of “us”?",
-        sub: "they'll run the list with you and see just what you see.",
+        sub: "they'll run it with you.",
       }
     : draft.kind === 'someone'
       ? {
           question: 'anyone running it with you?',
-          sub: `like ${draft.forName.trim() || 'their'}${draft.forName.trim() ? "'s" : ''} other parent. you'll both add things and see the same view.`,
+          sub: `like ${draft.forName.trim() || 'their'}${draft.forName.trim() ? "'s" : ''} other parent.`,
         }
       : {
           question: 'anyone helping you run it?',
-          sub: "someone to add things and keep it tidy. they'll see what you see.",
+          sub: 'they can add things too.',
         };
 
 export const TeamStep: FC<StepProps> = ({ draft, change }) => (
@@ -451,8 +443,8 @@ export const surpriseQuestion = (draft: Draft) => ({
       : "should you see what's been bought?",
   sub:
     draft.kind === 'someone'
-      ? `friends tap "I'll get it" so nothing doubles up. you're buying for ${draft.forName.trim() || 'them'}, so you probably want to know.`
-      : 'friends tap "I\'ll get it" so nothing doubles up. it\'s your list, so you might rather not know.',
+      ? `you're shopping for ${draft.forName.trim() || 'them'}, so probably yes.`
+      : "it's your list, so probably not.",
 });
 
 export const SurpriseStep: FC<StepProps> = ({ draft, change }) => {
@@ -484,40 +476,12 @@ export const SurpriseStep: FC<StepProps> = ({ draft, change }) => {
 
 // ---- 6. a few things ----
 
-export const ItemsStep: FC<StepProps> = ({ draft, change }) => {
-  const setItem = (i: number, item: ItemInput) =>
-    change({ items: draft.items.map((it, j) => (j === i ? item : it)) });
-  const examples =
-    draft.kind === 'someone'
-      ? ['a balance bike', 'dinosaur pajamas', 'books at bedtime']
-      : ['cozy socks', 'a good cookbook', 'concert tickets'];
-  return (
-    <div className="flex flex-col gap-3">
-      {draft.items.map((item, i) => (
-        <ItemFields
-          key={i}
-          item={item}
-          placeholder={examples[i] ? `like ${examples[i]}` : 'what is it?'}
-          onChange={(next) => setItem(i, next)}
-          onRemove={
-            draft.items.length > 1
-              ? () => change({ items: draft.items.filter((_, j) => j !== i) })
-              : undefined
-          }
-        />
-      ))}
-      <Button
-        variant="dashed"
-        size="sm"
-        icon={faPlus}
-        className="self-start"
-        onClick={() => change({ items: [...draft.items, emptyItem()] })}
-      >
-        another
-      </Button>
-    </div>
-  );
-};
+export const ItemsStep: FC<StepProps> = ({ draft, change }) => (
+  <PickedThings
+    items={filledItems(draft)}
+    onChange={(items) => change({ items })}
+  />
+);
 
 export const filledItems = (draft: Draft) =>
   draft.items.filter((item) => item.name.trim() !== '');

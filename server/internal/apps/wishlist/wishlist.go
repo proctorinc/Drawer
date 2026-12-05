@@ -22,17 +22,22 @@ var App = apps.App{
 }
 
 func routes(r apps.Routers) {
-	h := handlers{db: r.DB, previews: newPreviewer(false)}
+	previews := newPreviewer(false)
+	h := handlers{db: r.DB, previews: previews, imageSearch: newImageSearcher(previews.client)}
 	g := r.Authed.Group("/wishlist")
 	g.GET("/friends", h.friends)
 	// What a pasted link is selling: its name, picture and price
 	g.GET("/preview", h.preview)
+	// Pictures of a thing that came without one
+	g.GET("/images", h.images)
 	g.GET("/lists", h.home)
 	g.POST("/lists", h.create)
 	g.GET("/lists/:id", h.get)
 	g.PUT("/lists/:id", h.change)
 	g.DELETE("/lists/:id", h.delete)
 	g.POST("/lists/:id/items", h.addItem)
+	// A pasted list's worth at once
+	g.POST("/lists/:id/items/batch", h.addItems)
 	g.PUT("/lists/:id/items/:item", h.itemAction("editItem", h.editItem))
 	g.DELETE("/lists/:id/items/:item", h.itemAction("removeItem", h.removeItem))
 	g.POST("/lists/:id/items/:item/claim", h.itemAction("claim", h.claim))
@@ -41,8 +46,9 @@ func routes(r apps.Routers) {
 }
 
 type handlers struct {
-	db       *sql.DB
-	previews *previewer
+	db          *sql.DB
+	previews    *previewer
+	imageSearch *imageSearcher
 }
 
 // fail answers with what went wrong: the person's own mistakes in words, the rest logged
@@ -143,6 +149,21 @@ func (h handlers) addItem(c *gin.Context) {
 	}
 	if err := AddItem(c.Request.Context(), h.db, c.Param("id"), me(c), in); err != nil {
 		fail(c, "addItem", err)
+		return
+	}
+	h.respondWithList(c, c.Param("id"))
+}
+
+func (h handlers) addItems(c *gin.Context) {
+	var in struct {
+		Items []ItemInput `json:"items"`
+	}
+	if err := c.ShouldBindJSON(&in); err != nil {
+		fail(c, "addItems", invalid("That didn't come through right"))
+		return
+	}
+	if err := AddItems(c.Request.Context(), h.db, c.Param("id"), me(c), in.Items); err != nil {
+		fail(c, "addItems", err)
 		return
 	}
 	h.respondWithList(c, c.Param("id"))

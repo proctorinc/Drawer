@@ -17,15 +17,15 @@ import {
 } from '@fortawesome/free-solid-svg-icons';
 import {
   isNotFound,
-  useAddItem,
+  useAddItems,
   useClaim,
   useEditItem,
   useList,
   useMarkBought,
   useRemoveItem,
 } from './api';
+import { AddThings, SEARCH_PICTURE, isSearchPicture } from './AddThings';
 import { ItemFields } from './ItemFields';
-import { emptyItem } from './types';
 import {
   Avatar,
   Avatars,
@@ -140,20 +140,20 @@ const HowItWorks: FC<{ list: WishList }> = ({ list }) => {
     const you = youAll(list.admins.length);
     const line =
       list.adminsSee === 'nothing'
-        ? `it's a surprise: ${you} won't see what's claimed or what friends suggest.`
+        ? `it's a surprise: ${you} won't see what's claimed.`
         : list.adminsSee === 'taken'
-          ? `${you}'ll see what's taken, never who's getting it.`
-          : `${you} see who's getting what, and can claim things too.`;
+          ? `${you}'ll see what's taken, not by whom.`
+          : `${you} see who's getting what.`;
     return <Message>{line}</Message>;
   }
   const them = list.kind === 'someone' ? names(list.admins) : recipient(list);
   const line =
     list.adminsSee === 'nothing'
-      ? `${them} can't see who's getting what, so it stays a surprise.`
+      ? `${them} won't see who's getting what.`
       : list.adminsSee === 'taken'
-        ? `${them} can see something's taken, but not who's getting it.`
+        ? `${them} can see what's taken, not by whom.`
         : `${them} can see who's getting what.`;
-  return <Message>tap “I'll get it” so nobody doubles up. {line}</Message>;
+  return <Message>{line}</Message>;
 };
 
 /** Who's getting a thing, and your part in it */
@@ -308,17 +308,41 @@ const ItemCard: FC<{ list: WishList; item: Item }> = ({ list, item }) => {
   const othersHaveIt =
     !!item.claim && !item.claim.mine && list.role === 'giver';
   const struck = item.claim?.bought && !item.extra;
-  const hasPicture = !!item.image && !noPicture;
+  // A searched-for picture shows the kind of thing, not the thing: it's faded into the
+  // name's plate, so the name reads through it
+  const guessed = !!item.image && !noPicture && isSearchPicture(item.image);
+  const hasPicture = !!item.image && !noPicture && !guessed;
 
   // A picture is just the picture; with none, the name sits on a tinted plate
   const plate = hasPicture ? (
     <ItemImage src={item.image} onMissing={() => setNoPicture(true)} />
   ) : (
-    <div className="px-3 py-5 rounded-2xl bg-(--w-plate) text-center">
+    <div
+      className={cn(
+        'relative grid place-items-center overflow-hidden px-3 py-5 rounded-2xl bg-(--w-plate) text-center',
+        guessed && 'aspect-[4/3]',
+      )}
+    >
+      {guessed && (
+        <img
+          src={item.image}
+          alt=""
+          loading="lazy"
+          referrerPolicy="no-referrer"
+          onError={() => setNoPicture(true)}
+          className={cn(
+            'absolute inset-0 size-full object-cover',
+            SEARCH_PICTURE,
+          )}
+        />
+      )}
       <p
         title={item.name}
         className={cn(
-          'text-xl leading-tight italic text-(--w-deep) break-words line-clamp-5',
+          'relative text-xl leading-tight italic text-(--w-deep) break-words line-clamp-5',
+          // A soft halo of the plate's color keeps it readable over a busy picture
+          guessed &&
+            '[text-shadow:0_0_6px_var(--w-plate),0_0_14px_var(--w-plate),0_0_2px_var(--w-plate)]',
           struck && 'line-through',
         )}
       >
@@ -456,68 +480,55 @@ type AddMode = 'item' | 'idea' | 'extra';
 
 const ADD_MODES: Record<
   AddMode,
-  { icon: IconDefinition; open: string; submit: string }
+  {
+    icon: IconDefinition;
+    open: string;
+    heading: string;
+    placeholder: string;
+    submit: (n: number) => string;
+  }
 > = {
-  item: { icon: faPlus, open: 'add something', submit: 'add it' },
-  idea: { icon: faLightbulb, open: 'suggest something', submit: 'suggest it' },
+  item: {
+    icon: faPlus,
+    open: 'add things',
+    heading: 'add things',
+    placeholder: 'type or paste a list',
+    submit: (n) => (n === 1 ? 'add it' : `add ${n} things`),
+  },
+  idea: {
+    icon: faLightbulb,
+    open: 'suggest something',
+    heading: 'suggest something',
+    placeholder: 'an idea or a link',
+    submit: (n) => (n === 1 ? 'suggest it' : `suggest ${n} things`),
+  },
   extra: {
     icon: faBagShopping,
     open: 'I got something else',
-    submit: 'post it',
+    heading: 'what did you get?',
+    placeholder: 'what you got',
+    submit: (n) => (n === 1 ? 'post it' : `post ${n} things`),
   },
 };
 
 /**
- * A thing to put on the list (an admin's), an idea for it, or a gift a giver got that
- * wasn't on it, posted so nobody else gets it too
+ * Things to put on the list (an admin's), ideas for it, or gifts a giver got that weren't
+ * on it, posted so nobody else gets them too. Opens a sheet you can paste a whole list into.
  */
 const AddItem: FC<{ list: WishList; mode: AddMode }> = ({ list, mode }) => {
-  const [item, setItem] = useState<ItemInput | null>(null);
-  const add = useAddItem(list.id);
-  const { icon, open, submit } = ADD_MODES[mode];
-  if (!item)
-    return (
-      <Button
-        variant="dashed"
-        className="w-full"
-        icon={icon}
-        onClick={() => setItem(emptyItem())}
-      >
-        {open}
-      </Button>
-    );
+  const add = useAddItems(list.id);
+  const { icon, open, heading, placeholder, submit } = ADD_MODES[mode];
   return (
-    <form
-      className="flex flex-col gap-2 animate-rise"
-      onSubmit={(e) => {
-        e.preventDefault();
-        add.mutate(
-          { ...item, extra: mode === 'extra' },
-          { onSuccess: () => setItem(emptyItem()) },
-        );
-      }}
-    >
-      <ItemFields
-        item={item}
-        onChange={setItem}
-        autoFocus
-        placeholder={mode === 'extra' ? 'what did you get?' : undefined}
-      />
-      {add.isError && <Message error>{add.error.message}</Message>}
-      <div className="flex gap-2">
-        <Button
-          type="submit"
-          size="sm"
-          disabled={!item.name.trim() || add.isPending}
-          busy={add.isPending}
-        >
-          {submit}
-        </Button>
-        <Button variant="soft" size="sm" onClick={() => setItem(null)}>
-          done
-        </Button>
-      </div>
-    </form>
+    <AddThings
+      icon={icon}
+      label={open}
+      heading={heading}
+      placeholder={placeholder}
+      submitLabel={submit}
+      onAdd={(items) =>
+        add.mutateAsync(items.map((i) => ({ ...i, extra: mode === 'extra' })))
+      }
+    />
   );
 };
 
@@ -648,8 +659,8 @@ const ListView: FC<{ list: WishList; justMade: boolean }> = ({
       {list.ended && (
         <p className="px-4 py-3 rounded-2xl bg-(--w-banner) leading-snug">
           {isAdmin
-            ? "this list has ended, so it's off friends' home pages. push its date back in settings to keep it going."
-            : "this list has ended, so there's nothing more to claim."}
+            ? 'this list has ended. change its date in settings to reopen it.'
+            : 'this list has ended.'}
         </p>
       )}
       {isAdmin && <ShareCard list={list} justMade={justMade} />}
@@ -682,11 +693,7 @@ const ListView: FC<{ list: WishList; justMade: boolean }> = ({
           {isAdmin ? 'on the list' : `${them} would love`}
         </SectionHead>
         {own.length === 0 && (
-          <Message>
-            {isAdmin
-              ? 'nothing yet. add the first thing below.'
-              : 'nothing on it yet. check back soon, or suggest an idea below.'}
-          </Message>
+          <Message>{isAdmin ? 'nothing yet.' : 'nothing on it yet.'}</Message>
         )}
         {/* Must haves on top, then everything else, each in the order picked */}
         {musts.length > 0 && (
@@ -719,10 +726,10 @@ const ListView: FC<{ list: WishList; justMade: boolean }> = ({
           <SectionHead>ideas from friends</SectionHead>
           <Message>
             {isAdmin
-              ? 'things friends thought of. they can claim them too.'
+              ? 'friends can claim these too.'
               : list.adminsSee === 'everything'
-                ? "got an idea that isn't on the list? add it for everyone."
-                : `got an idea that isn't on the list? only other friends will see it, not ${owner}.`}
+                ? 'add an idea for everyone.'
+                : `only friends see these, not ${owner}.`}
           </Message>
           {ideas.length > 0 && (
             <Masonry>
@@ -741,10 +748,10 @@ const ListView: FC<{ list: WishList; justMade: boolean }> = ({
           <SectionHead>gifts not on the list</SectionHead>
           <Message>
             {isAdmin
-              ? "things friends got that you didn't list."
+              ? 'friends got these.'
               : list.adminsSee === 'everything'
-                ? "got something that isn't on the list? post it so nobody gets it too."
-                : `got something that isn't on the list? post it so nobody gets it too. ${owner} won't see it.`}
+                ? 'got something else? post it so nobody doubles up.'
+                : `got something else? post it so nobody doubles up. ${owner} won't see it.`}
           </Message>
           {extras.length > 0 && (
             <Masonry>
@@ -776,7 +783,7 @@ const ListPage = () => {
         </p>
         <Message>
           {isNotFound(list.error)
-            ? "it may have been taken down, or it isn't shared with you."
+            ? "it was deleted, or it isn't shared with you."
             : list.error.message}
         </Message>
         <Link to="/wish" className="underline decoration-dotted">

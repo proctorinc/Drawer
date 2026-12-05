@@ -50,7 +50,7 @@ const STEPS: Array<Step> = [
     label: 'for',
     question: () => ({
       question: "who's this list for?",
-      sub: 'this sets up the rest with good guesses. you can change anything later.',
+      sub: 'you can change anything later.',
     }),
     body: KindStep,
     answer: (d) =>
@@ -97,7 +97,6 @@ const STEPS: Array<Step> = [
     label: 'seen by',
     question: () => ({
       question: 'who can see it?',
-      sub: 'people who can see it can claim things and suggest ideas.',
     }),
     body: VisibilityStep,
     done: visibilityDone,
@@ -118,7 +117,7 @@ const STEPS: Array<Step> = [
     label: 'on it',
     question: () => ({
       question: 'add a few things',
-      sub: 'just the first few. you can add more any time, or skip this for now.',
+      sub: 'type them or paste a list.',
     }),
     body: ItemsStep,
     answer: (d) => {

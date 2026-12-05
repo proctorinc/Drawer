@@ -30,22 +30,19 @@ export const KINDS: Array<{
     kind: 'me',
     icon: faUser,
     title: 'me',
-    description:
-      "things you'd love. friends sort out who gets what, and you stay surprised.",
+    description: "things you'd love.",
   },
   {
     kind: 'someone',
     icon: faChild,
     title: 'someone I shop for',
-    description:
-      "a kid, a parent, a grandparent. you're in charge and can see who's getting what.",
+    description: 'a kid, a parent, a grandparent.',
   },
   {
     kind: 'us',
     icon: faUserGroup,
     title: 'us',
-    description:
-      'a couple or a family. make it with your other half, and stay surprised together.',
+    description: 'a couple or a family.',
   },
 ];
 
@@ -149,20 +146,17 @@ export const VISIBILITY: Record<
     icon: faUsers,
     title: 'all my friends',
     description: (team) =>
-      team
-        ? 'any friend of yours, or of anyone running it with you.'
-        : 'any of your friends can open it from their home page.',
+      team ? 'your friends, and theirs.' : 'any of your friends.',
   },
   chosen: {
     icon: faUserCheck,
     title: 'just friends I pick',
-    description: () => 'only the people you choose next.',
+    description: () => 'only people you pick.',
   },
   link: {
     icon: faLink,
     title: 'anyone with the link',
-    description: () =>
-      "handy for family who aren't on here yet: they'll sign up to claim.",
+    description: () => "good for family who aren't on here yet.",
   },
 };
 
@@ -177,20 +171,17 @@ export const ADMINS_SEE: Record<
   nothing: {
     icon: faGift,
     title: 'keep it a surprise',
-    description: (you) =>
-      `${you} won't see what's been claimed or what friends suggest. givers still see each other, so nothing doubles up.`,
+    description: (you) => `${you} won't see what's claimed.`,
   },
   taken: {
     icon: faEyeLowVision,
     title: "just show what's taken",
-    description: (you) =>
-      `${you}'ll see that something's claimed, never who claimed it or whether it's bought.`,
+    description: (you) => `${you}'ll see what's taken, not by whom.`,
   },
   everything: {
     icon: faEye,
     title: 'show everything',
-    description: (you) =>
-      `${you}'ll see who's getting what, what's bought, and friends' ideas. best when you're shopping for someone.`,
+    description: (you) => `${you}'ll see who's getting what.`,
   },
 };
 

@@ -74,9 +74,7 @@ const PickUsername = () => {
       <label htmlFor="wish-username" className="text-4xl leading-none">
         pick a username
       </label>
-      <p className="text-(--w-soft)">
-        it's how friends find you. you'll add your real name next.
-      </p>
+      <p className="text-(--w-soft)">it's how friends find you.</p>
       <input
         id="wish-username"
         autoFocus
@@ -141,8 +139,7 @@ const AskFullName = () => {
         what's your <i>name</i>?
       </label>
       <p className="leading-relaxed text-(--w-soft)">
-        your first and last name, so family and friends know whose list it is
-        and who's getting what.
+        so friends know whose list it is.
       </p>
       <input
         id="wish-full-name"

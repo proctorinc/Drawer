@@ -170,7 +170,7 @@ export const ItemFields: FC<{
         <div className="flex flex-col gap-2 animate-rise">
           <input
             aria-label="link"
-            placeholder="paste a link to fill this in"
+            placeholder="link"
             inputMode="url"
             value={item.url}
             onChange={(e) => set({ url: e.target.value })}
@@ -184,13 +184,11 @@ export const ItemFields: FC<{
               {lookup === 'looking' && (
                 <>
                   <FontAwesomeIcon icon={faSpinner} spin />
-                  looking at that page…
+                  looking…
                 </>
               )}
-              {lookup === 'found' &&
-                'filled in from the link. change anything.'}
-              {lookup === 'missed' &&
-                "that shop didn't share its details. fill them in yourself."}
+              {lookup === 'found' && 'filled in from the link.'}
+              {lookup === 'missed' && "couldn't read that page."}
             </p>
           )}
           <div className="flex gap-2">

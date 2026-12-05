@@ -68,14 +68,9 @@ const Welcome = () => (
       make a list, share it, <i>get the right things</i>
     </p>
     <ol className="flex flex-col gap-1.5 leading-snug list-decimal pl-5 text-(--w-soft)">
-      <li>
-        answer six quick questions: who it's for, the occasion, who sees it.
-      </li>
-      <li>add what's wanted, with links if you like.</li>
-      <li>
-        friends claim things so nothing doubles up, and you can keep it a
-        surprise.
-      </li>
+      <li>answer a few questions.</li>
+      <li>add things.</li>
+      <li>friends claim gifts, so nothing doubles up.</li>
     </ol>
   </div>
 );
@@ -114,10 +109,7 @@ const HomePage = () => {
           <section className="flex flex-col gap-3">
             <SectionHead>from friends</SectionHead>
             {home.data.shared.length === 0 ? (
-              <Message>
-                no friends' lists yet. when a friend shares one with you, it
-                shows up here.
-              </Message>
+              <Message>no friends' lists yet.</Message>
             ) : (
               <ul className="flex flex-col gap-2.5">
                 {home.data.shared.map((list) => (

@@ -171,3 +171,18 @@ export const useMarkBought = (id: string) =>
 /** What a pasted link is selling. A shop that won't say gives back just the link. */
 export const fetchPreview = (url: string) =>
   call<LinkPreview>('GET', `/wishlist/preview?url=${encodeURIComponent(url)}`);
+
+/** A pasted list's worth of things, added together */
+export const useAddItems = (id: string) =>
+  useListMutation(id, (items: Array<ItemInput>) =>
+    call<WishList>('POST', `/wishlist/lists/${id}/items/batch`, { items }),
+  );
+
+/** A few pictures of a thing that came without one, best first; maybe none */
+export const fetchImages = async (q: string) =>
+  (
+    await call<{ images: Array<string> }>(
+      'GET',
+      `/wishlist/images?q=${encodeURIComponent(q)}`,
+    )
+  ).images;
