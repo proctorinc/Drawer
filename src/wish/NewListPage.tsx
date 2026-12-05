@@ -8,7 +8,6 @@ import {
 } from '@fortawesome/free-solid-svg-icons';
 import { useCreateList } from './api';
 import {
-  ItemsStep,
   KindStep,
   OccasionStep,
   Question,
@@ -16,7 +15,6 @@ import {
   TeamStep,
   VisibilityStep,
   emptyDraft,
-  filledItems,
   occasionDone,
   surpriseQuestion,
   teamQuestion,
@@ -112,21 +110,6 @@ const STEPS: Array<Step> = [
     body: SurpriseStep,
     answer: (d) => ADMINS_SEE[d.adminsSee].title,
   },
-  {
-    id: 'items',
-    label: 'on it',
-    question: () => ({
-      question: 'add a few things',
-      sub: 'type them or paste a list.',
-    }),
-    body: ItemsStep,
-    answer: (d) => {
-      const items = filledItems(d);
-      return items.length === 0
-        ? 'nothing yet'
-        : items.map((i) => i.name.trim()).join(', ');
-    },
-  },
 ];
 
 /** The steps' progress: a segment each, filled up to where you are */
@@ -191,7 +174,7 @@ const Review: FC<{ draft: Draft; goTo: (step: number) => void }> = ({
 
 /**
  * Making a list: one easy question at a time (who it's for, the occasion, who runs it, who
- * sees it, how much you see, a few things), then a last look before it's made
+ * sees it, how much you see), then a last look before it's made
  */
 const NewListPage = () => {
   const navigate = useNavigate();
@@ -241,7 +224,6 @@ const NewListPage = () => {
         admins: draft.admins.map((u) => u.id),
         viewers:
           draft.visibility === 'chosen' ? draft.viewers.map((u) => u.id) : [],
-        items: filledItems(draft),
       },
       {
         onSuccess: (list) =>
@@ -257,11 +239,7 @@ const NewListPage = () => {
     ? current.question(draft)
     : { question: 'look good?', sub: 'tap anything to change it.' };
   const Body = current?.body;
-  const continueLabel = fromReview
-    ? 'done'
-    : current?.id === 'items' && filledItems(draft).length === 0
-      ? 'skip for now'
-      : 'next';
+  const continueLabel = fromReview ? 'done' : 'next';
 
   return (
     <div ref={top} className="flex flex-col gap-6 w-full scroll-mt-4">

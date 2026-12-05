@@ -9,7 +9,6 @@ import {
   faPen,
 } from '@fortawesome/free-solid-svg-icons';
 import { useFriends } from './api';
-import { PickedThings } from './AddThings';
 import {
   ADMINS_SEE,
   CUSTOM,
@@ -31,7 +30,7 @@ import {
   TextField,
   displayName,
 } from './ui';
-import type { AdminsSee, ItemInput, ListSettings, Visibility } from './types';
+import type { AdminsSee, ListSettings, Visibility } from './types';
 import type { FC, ReactNode } from 'react';
 import type { User } from '@/api/Api';
 
@@ -47,7 +46,6 @@ export type Draft = ListSettings & {
   admins: Array<User>;
   /** Who can see it, when visibility is 'chosen' */
   viewers: Array<User>;
-  items: Array<ItemInput>;
 };
 
 export const emptyDraft = (): Draft => ({
@@ -63,7 +61,6 @@ export const emptyDraft = (): Draft => ({
   endsOn: false,
   admins: [],
   viewers: [],
-  items: [],
 });
 
 type StepProps = {
@@ -473,15 +470,3 @@ export const SurpriseStep: FC<StepProps> = ({ draft, change }) => {
     </div>
   );
 };
-
-// ---- 6. a few things ----
-
-export const ItemsStep: FC<StepProps> = ({ draft, change }) => (
-  <PickedThings
-    items={filledItems(draft)}
-    onChange={(items) => change({ items })}
-  />
-);
-
-export const filledItems = (draft: Draft) =>
-  draft.items.filter((item) => item.name.trim() !== '');

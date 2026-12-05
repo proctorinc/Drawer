@@ -2,7 +2,14 @@ import { useEffect, useState } from 'react';
 import { Link, Outlet } from '@tanstack/react-router';
 import { SignIn, useUser } from '@clerk/react';
 import { BRAND, MARK } from './brand';
-import { Button, ConfirmProvider, Kicker, Loading, Message } from './ui';
+import {
+  Button,
+  ConfirmProvider,
+  HEADER_ACTIONS,
+  Kicker,
+  Loading,
+  Message,
+} from './ui';
 import type { FormEvent, ReactNode } from 'react';
 import useAuth from '@/auth/hooks/useAuth';
 import { fetchAPI } from '@/api/apiClient';
@@ -199,12 +206,13 @@ const WishShell = () => {
       <div className="wish-theme flex justify-center min-h-svh">
         <div className="flex flex-col w-full max-w-md">
           <header className="flex items-center px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-2">
-            <Link to="/wish" className="flex items-center gap-2.5">
+            <Link to="/wish" className="flex items-center gap-1.5">
               <span className="grid place-items-center size-9 rounded-full bg-(--w-card)">
                 <img src={MARK} alt="" className="size-6" />
               </span>
               <span className="text-xl font-medium">{BRAND.toLowerCase()}</span>
             </Link>
+            <div id={HEADER_ACTIONS} className="flex gap-1.5 ml-auto" />
           </header>
           <main className="flex flex-col flex-1 items-center px-4 pt-2 animate-rise">
             <SignInGate>

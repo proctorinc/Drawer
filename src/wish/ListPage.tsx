@@ -16,20 +16,27 @@ import {
   faTrash,
 } from '@fortawesome/free-solid-svg-icons';
 import {
+  isForbidden,
   isNotFound,
   useAddItems,
-  useClaim,
   useEditItem,
+  useGotIt,
   useList,
-  useMarkBought,
   useRemoveItem,
 } from './api';
-import { AddThings, SEARCH_PICTURE, isSearchPicture } from './AddThings';
+import {
+  AddThings,
+  SEARCH_BACKING,
+  SEARCH_PICTURE,
+  isSearchPicture,
+} from './AddThings';
 import { ItemFields } from './ItemFields';
+import { MARK } from './brand';
 import {
   Avatar,
   Avatars,
   Button,
+  HeaderActions,
   IconButton,
   ItemImage,
   Kicker,
@@ -74,10 +81,7 @@ const Title: FC<{ title: string }> = ({ title }) => {
 };
 
 /** The list's link, to send around: the phone's share sheet, or copied */
-const ShareCard: FC<{ list: WishList; justMade: boolean }> = ({
-  list,
-  justMade,
-}) => {
+const useShareList = (list: WishList) => {
   const [copied, setCopied] = useState(false);
   const share = async () => {
     const url = shareURL(list.id);
@@ -94,74 +98,71 @@ const ShareCard: FC<{ list: WishList; justMade: boolean }> = ({
     setCopied(true);
     window.setTimeout(() => setCopied(false), 2000);
   };
-  const seenBy =
-    list.visibility === 'chosen'
-      ? `just ${names(list.viewers)} can see it`
-      : list.visibility === 'friends'
-        ? 'all your friends can see it on their home page'
-        : 'anyone with the link can see it';
+  return { share, copied };
+};
+
+/** Sharing and settings, small in the top bar: the runners' tools */
+const ListTools: FC<{ list: WishList }> = ({ list }) => {
+  const { share, copied } = useShareList(list);
   return (
-    <div
-      className={cn(
-        'flex flex-col gap-3 p-4 rounded-3xl',
-        justMade ? 'bg-(--w-card) animate-pop' : 'bg-(--w-banner)',
-      )}
-    >
-      {justMade && <p className="text-2xl leading-tight">your list is ready</p>}
-      <p className="leading-snug text-(--w-soft)">
-        {seenBy}. {list.visibility !== 'friends' && 'send them the link:'}
-      </p>
-      <div className="flex gap-2">
-        <Button
-          size="sm"
-          className="flex-1"
-          icon={copied ? faCheck : faShareNodes}
-          onClick={() => void share()}
-        >
-          {copied ? 'link copied' : 'share the link'}
-        </Button>
-        <Link
-          to="/wish/$id/settings"
-          params={{ id: list.id }}
-          aria-label="list settings"
-          title="list settings"
-          className="grid place-items-center size-10 rounded-full bg-(--w-card) hover:bg-(--w-plate) transition-colors"
-        >
-          <FontAwesomeIcon icon={faGear} className="text-sm" />
-        </Link>
-      </div>
-    </div>
+    <>
+      <IconButton
+        icon={copied ? faCheck : faShareNodes}
+        label={copied ? 'link copied' : 'share the link'}
+        onClick={() => void share()}
+      />
+      <Link
+        to="/wish/$id/settings"
+        params={{ id: list.id }}
+        aria-label="list settings"
+        title="list settings"
+        className="grid place-items-center size-9 rounded-full bg-(--w-card) text-sm hover:bg-(--w-banner) transition-colors"
+      >
+        <FontAwesomeIcon icon={faGear} />
+      </Link>
+    </>
   );
 };
 
-/** What the list's admins can and can't see, said plainly at the top */
-const HowItWorks: FC<{ list: WishList }> = ({ list }) => {
+/**
+ * The fine print, in one small italic line under the byline: for its runners, who
+ * sees it and how much they'll see of what's claimed; for a giver, what the list's
+ * people won't see
+ */
+const listFacts = (list: WishList) => {
   if (list.role === 'admin') {
     const you = youAll(list.admins.length);
-    const line =
+    const seenBy =
+      list.visibility === 'chosen'
+        ? `just ${names(list.viewers)} can see it`
+        : list.visibility === 'friends'
+          ? 'your friends can see it'
+          : 'anyone with the link can see it';
+    const claims =
       list.adminsSee === 'nothing'
-        ? `it's a surprise: ${you} won't see what's claimed.`
+        ? "it's a surprise"
         : list.adminsSee === 'taken'
-          ? `${you}'ll see what's taken, not by whom.`
-          : `${you} see who's getting what.`;
-    return <Message>{line}</Message>;
+          ? `${you}'ll see what's taken, not by whom`
+          : `${you} see who's getting what`;
+    return `${seenBy} · ${claims}`;
   }
+  if (list.ended) return '';
   const them = list.kind === 'someone' ? names(list.admins) : recipient(list);
-  const line =
-    list.adminsSee === 'nothing'
-      ? `${them} won't see who's getting what.`
-      : list.adminsSee === 'taken'
-        ? `${them} can see what's taken, not by whom.`
-        : `${them} can see who's getting what.`;
-  return <Message>{line}</Message>;
+  return list.adminsSee === 'nothing'
+    ? `${them} won't see who's getting what`
+    : list.adminsSee === 'taken'
+      ? `${them} can see what's taken, not by whom`
+      : `${them} can see who's getting what`;
 };
 
 /** Who's getting a thing, and your part in it */
 const ClaimArea: FC<{ list: WishList; item: Item }> = ({ list, item }) => {
-  const claim = useClaim(list.id);
-  const bought = useMarkBought(list.id);
-  const busy = claim.isPending || bought.isPending;
-  const error = claim.error ?? bought.error;
+  const gotIt = useGotIt(list.id);
+  // Something that isn't yours just doesn't take: no scolding about it, and the
+  // button stops taking taps
+  const failed = gotIt.error;
+  const error = failed && !isForbidden(failed) ? failed : null;
+  const busy = gotIt.isPending || (!!failed && isForbidden(failed));
 
   let body: ReactNode = null;
   if (item.extra && item.claim?.by) {
@@ -173,31 +174,6 @@ const ClaimArea: FC<{ list: WishList; item: Item }> = ({ list, item }) => {
           ? 'you got this'
           : `${firstName(item.claim.by)} got this`}
       </span>
-    );
-  } else if (item.claim?.mine) {
-    body = (
-      <div className="flex flex-col gap-1.5">
-        <label className="flex items-center gap-2 text-sm cursor-pointer">
-          <input
-            type="checkbox"
-            checked={item.claim.bought}
-            disabled={busy}
-            onChange={(e) =>
-              bought.mutate({ itemId: item.id, bought: e.target.checked })
-            }
-            className="size-4 accent-(--w-ink) cursor-pointer"
-          />
-          {item.claim.bought ? 'bought it!' : "you're getting this. bought it?"}
-        </label>
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => claim.mutate({ itemId: item.id, claim: false })}
-          className="self-start text-sm text-(--w-soft) underline decoration-dotted hover:text-(--w-ink) cursor-pointer"
-        >
-          let it go
-        </button>
-      </div>
     );
   } else if (item.claim?.by) {
     body = (
@@ -217,16 +193,26 @@ const ClaimArea: FC<{ list: WishList; item: Item }> = ({ list, item }) => {
         taken
       </span>
     );
-  } else if (list.canClaim && !list.ended) {
+  }
+  // Yours, or open to get: one button that flips between "I'll get it" and "bought"
+  const yours = !!item.claim?.mine && !item.extra;
+  const open = !item.claim && list.canClaim && !list.ended;
+  if (yours || open) {
+    const got = yours;
     body = (
       <Button
         size="sm"
-        className="w-full"
+        variant={got ? 'soft' : 'primary'}
+        icon={got ? faCheck : undefined}
+        // Got, it's a quiet tinted pill, still plainly a button to undo it
+        className={cn('w-full', got && 'bg-(--w-plate) hover:bg-(--w-chip)')}
         disabled={busy}
-        busy={claim.isPending}
-        onClick={() => claim.mutate({ itemId: item.id, claim: true })}
+        busy={gotIt.isPending}
+        aria-pressed={got}
+        title={got ? 'tap to undo' : undefined}
+        onClick={() => gotIt.mutate({ itemId: item.id, got: !got })}
       >
-        I'll get it
+        {got ? 'bought' : "I'll get it"}
       </Button>
     );
   }
@@ -307,52 +293,50 @@ const ItemCard: FC<{ list: WishList; item: Item }> = ({ list, item }) => {
   // Someone else has it: it fades back so the open ones stand out
   const othersHaveIt =
     !!item.claim && !item.claim.mine && list.role === 'giver';
-  const struck = item.claim?.bought && !item.extra;
-  // A searched-for picture shows the kind of thing, not the thing: it's faded into the
-  // name's plate, so the name reads through it
+  const struck = isBought(item);
+  // A searched-for picture shows the kind of thing, not the thing: it's faded into a
+  // tinted plate. With no picture at all, the plate holds a faint flower instead.
   const guessed = !!item.image && !noPicture && isSearchPicture(item.image);
   const hasPicture = !!item.image && !noPicture && !guessed;
 
-  // A picture is just the picture; with none, the name sits on a tinted plate
+  // Every card has a picture up top and its name underneath; a thing without a
+  // picture of its own gets the plate where its picture would be
   const plate = hasPicture ? (
     <ItemImage src={item.image} onMissing={() => setNoPicture(true)} />
   ) : (
     <div
       className={cn(
-        'relative grid place-items-center overflow-hidden px-3 py-5 rounded-2xl bg-(--w-plate) text-center',
-        guessed && 'aspect-[4/3]',
+        'relative grid place-items-center overflow-hidden aspect-[4/3] rounded-2xl bg-(--w-plate)',
+        guessed && SEARCH_BACKING,
       )}
     >
-      {guessed && (
-        <img
-          src={item.image}
-          alt=""
-          loading="lazy"
-          referrerPolicy="no-referrer"
-          onError={() => setNoPicture(true)}
-          className={cn(
-            'absolute inset-0 size-full object-cover',
-            SEARCH_PICTURE,
-          )}
-        />
+      {guessed ? (
+        <>
+          <img
+            src={item.image}
+            alt=""
+            loading="lazy"
+            referrerPolicy="no-referrer"
+            onError={() => setNoPicture(true)}
+            className={cn(
+              'absolute inset-0 size-full object-cover',
+              SEARCH_PICTURE,
+            )}
+          />
+          {/* Says outright it's a stand-in, not the very thing */}
+          <span className="absolute left-2 bottom-2 px-2 py-0.5 rounded-full bg-(--w-card) text-xs italic text-(--w-soft)">
+            something like this
+          </span>
+        </>
+      ) : (
+        <img src={MARK} alt="" className="size-10 opacity-30" />
       )}
-      <p
-        title={item.name}
-        className={cn(
-          'relative text-xl leading-tight italic text-(--w-deep) break-words line-clamp-5',
-          // A soft halo of the plate's color keeps it readable over a busy picture
-          guessed &&
-            '[text-shadow:0_0_6px_var(--w-plate),0_0_14px_var(--w-plate),0_0_2px_var(--w-plate)]',
-          struck && 'line-through',
-        )}
-      >
-        {item.name}
-      </p>
     </div>
   );
 
   return (
-    <div className="relative">
+    // Bought, it's done: the whole card fades back
+    <div className={cn('relative transition-opacity', struck && 'opacity-55')}>
       {item.starred && (
         <span className="absolute -top-2.5 left-3 z-10 flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-(--w-gold) text-xs italic">
           <FontAwesomeIcon icon={faStar} className="text-[0.6rem]" />
@@ -385,7 +369,7 @@ const ItemCard: FC<{ list: WishList; item: Item }> = ({ list, item }) => {
       <div
         className={cn(
           'flex flex-col p-[7px] rounded-[1.4rem] bg-(--w-card) transition-opacity',
-          othersHaveIt && 'opacity-60',
+          othersHaveIt && !struck && 'opacity-60',
         )}
       >
         {item.url ? (
@@ -402,17 +386,15 @@ const ItemCard: FC<{ list: WishList; item: Item }> = ({ list, item }) => {
           plate
         )}
         <div className="flex flex-col gap-1 px-1.5 pt-2.5 pb-1">
-          {hasPicture && (
-            <p
-              title={item.name}
-              className={cn(
-                'leading-snug break-words line-clamp-3',
-                struck && 'line-through',
-              )}
-            >
-              {item.name}
-            </p>
-          )}
+          <p
+            title={item.name}
+            className={cn(
+              'leading-snug break-words line-clamp-3',
+              struck && 'line-through',
+            )}
+          >
+            {item.name}
+          </p>
           {(item.price || item.url) && (
             <p className="flex items-center gap-2 min-w-0 text-sm">
               {item.price && <span className="shrink-0">{item.price}</span>}
@@ -525,6 +507,7 @@ const AddItem: FC<{ list: WishList; mode: AddMode }> = ({ list, mode }) => {
       heading={heading}
       placeholder={placeholder}
       submitLabel={submit}
+      variant={mode === 'item' ? 'primary' : 'soft'}
       onAdd={(items) =>
         add.mutateAsync(items.map((i) => ({ ...i, extra: mode === 'extra' })))
       }
@@ -547,9 +530,17 @@ const priceOf = (price: string) => {
   return match ? Number(match[0]) : null;
 };
 
-/** Items in the order picked; ones with no price go last; ties stay as added */
+/** Someone's bought it (a giver's own extra being "bought" is just them bringing it) */
+const isBought = (item: Item) => !!item.claim?.bought && !item.extra;
+
+/**
+ * Items in the order picked, with what's been bought always sunk to the bottom; ones
+ * with no price go last; ties stay as added
+ */
 const sorted = (items: Array<Item>, sort: Sort) =>
   [...items].sort((a, b) => {
+    const done = Number(isBought(a)) - Number(isBought(b));
+    if (done) return done;
     if (sort === 'low' || sort === 'high') {
       const pa = priceOf(a.price);
       const pb = priceOf(b.price);
@@ -566,14 +557,14 @@ const sorted = (items: Array<Item>, sort: Sort) =>
     return a.id - b.id;
   });
 
+/** A must have still to get: once it's bought it drops down with the rest */
+const stillMust = (item: Item) => item.starred && !isBought(item);
+
 /** Must haves first, always; the order picked within each */
 const mustHavesFirst = (items: Array<Item>, sort: Sort) => [
+  ...sorted(items.filter(stillMust), sort),
   ...sorted(
-    items.filter((i) => i.starred),
-    sort,
-  ),
-  ...sorted(
-    items.filter((i) => !i.starred),
+    items.filter((i) => !stillMust(i)),
     sort,
   ),
 ];
@@ -611,12 +602,9 @@ const ListView: FC<{ list: WishList; justMade: boolean }> = ({
   const isAdmin = list.role === 'admin';
   const [sort, setSort] = useState<Sort>('added');
   const own = list.items.filter((i) => !i.suggestedBy);
-  const musts = sorted(
-    own.filter((i) => i.starred),
-    sort,
-  );
+  const musts = sorted(own.filter(stillMust), sort);
   const rest = sorted(
-    own.filter((i) => !i.starred),
+    own.filter((i) => !stillMust(i)),
     sort,
   );
   const ideas = mustHavesFirst(
@@ -631,9 +619,15 @@ const ListView: FC<{ list: WishList; justMade: boolean }> = ({
   const them = recipient(list);
   const owner = list.kind === 'someone' ? names(list.admins) : them;
   const myId = useAuth().user?.id;
+  const facts = listFacts(list);
 
   return (
     <div className="flex flex-col gap-5 w-full pb-12">
+      {isAdmin && (
+        <HeaderActions>
+          <ListTools list={list} />
+        </HeaderActions>
+      )}
       <header className="flex flex-col gap-2.5 pt-2">
         {when && <Kicker>{when}</Kicker>}
         <h1 className="text-[2.6rem] leading-[1.02] tracking-[-0.01em] text-(--w-deep) break-words">
@@ -649,12 +643,18 @@ const ListView: FC<{ list: WishList; justMade: boolean }> = ({
               ? `for ${list.forName}, from ${names(list.admins)}`
               : `${them}'s list`}
         </p>
+        {facts && (
+          <p className="text-sm italic leading-snug text-(--w-soft)">{facts}</p>
+        )}
         {list.description && (
           <p className="pt-1 text-lg leading-relaxed whitespace-pre-line break-words">
             {list.description}
           </p>
         )}
       </header>
+
+      {/* Adding things is what its runners come back for, so it's first */}
+      {isAdmin && <AddItem list={list} mode="item" />}
 
       {list.ended && (
         <p className="px-4 py-3 rounded-2xl bg-(--w-banner) leading-snug">
@@ -663,8 +663,11 @@ const ListView: FC<{ list: WishList; justMade: boolean }> = ({
             : 'this list has ended.'}
         </p>
       )}
-      {isAdmin && <ShareCard list={list} justMade={justMade} />}
-      {open && <HowItWorks list={list} />}
+      {isAdmin && justMade && (
+        <p className="px-4 py-3 rounded-2xl bg-(--w-card) text-xl leading-tight animate-pop">
+          your list is ready
+        </p>
+      )}
 
       {mine.length > 0 && (
         <p className="flex items-center gap-2.5 px-4 py-3 rounded-2xl bg-(--w-banner)">
@@ -712,11 +715,6 @@ const ListView: FC<{ list: WishList; justMade: boolean }> = ({
               <ItemCard key={item.id} list={list} item={item} />
             ))}
           </Masonry>
-        )}
-        {isAdmin && (
-          <div className="pt-2">
-            <AddItem list={list} mode="item" />
-          </div>
         )}
       </section>
 

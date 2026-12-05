@@ -45,6 +45,10 @@ async function call<T>(
 export const isNotFound = (error: unknown) =>
   (error as WishError | null)?.status === 404;
 
+/** The server said it isn't this person's to do */
+export const isForbidden = (error: unknown) =>
+  (error as WishError | null)?.status === 403;
+
 const retry = (failures: number, error: Error) =>
   !isNotFound(error) && failures < 3;
 
@@ -81,7 +85,6 @@ export const useList = (id: string) =>
 export type NewList = ListSettings & {
   admins: Array<string>;
   viewers: Array<string>;
-  items: Array<ItemInput>;
 };
 
 /** Every change to a list answers with the list as it is now */
@@ -151,21 +154,19 @@ export const useRemoveItem = (id: string) =>
     call<WishList>('DELETE', `/wishlist/lists/${id}/items/${itemId}`),
   );
 
-export const useClaim = (id: string) =>
-  useListMutation(id, ({ itemId, claim }: { itemId: number; claim: boolean }) =>
-    call<WishList>(
-      claim ? 'POST' : 'DELETE',
-      `/wishlist/lists/${id}/items/${itemId}/claim`,
-    ),
-  );
-
-export const useMarkBought = (id: string) =>
+/**
+ * The one button on a thing: getting it claims it and marks it bought in one go;
+ * taking that back lets go of it (the server clears bought with the claim)
+ */
+export const useGotIt = (id: string) =>
   useListMutation(
     id,
-    ({ itemId, bought }: { itemId: number; bought: boolean }) =>
-      call<WishList>('PUT', `/wishlist/lists/${id}/items/${itemId}/bought`, {
-        bought,
-      }),
+    async ({ itemId, got }: { itemId: number; got: boolean }) => {
+      const path = `/wishlist/lists/${id}/items/${itemId}`;
+      if (!got) return call<WishList>('DELETE', `${path}/claim`);
+      await call<WishList>('POST', `${path}/claim`);
+      return call<WishList>('PUT', `${path}/bought`, { bought: true });
+    },
   );
 
 /** What a pasted link is selling. A shop that won't say gives back just the link. */

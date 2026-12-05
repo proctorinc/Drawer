@@ -37,7 +37,6 @@ const toDraft = (list: WishList, myId: string): Draft => ({
   // You're one of them already; the rest run it with you
   admins: list.admins.filter((a) => a.id !== myId),
   viewers: list.viewers,
-  items: [],
 });
 
 /** The walkthrough's questions again, all on one page, for a list that's made */

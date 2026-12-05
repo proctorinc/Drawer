@@ -81,10 +81,11 @@ const AVATAR_SIZES = {
 } as const;
 
 /** Someone's initials on their own color: Wishlist's face for a person */
-export const Avatar: FC<{ user: Person; size?: keyof typeof AVATAR_SIZES }> = ({
-  user,
-  size = 'sm',
-}) => (
+export const Avatar: FC<{
+  user: Person;
+  size?: keyof typeof AVATAR_SIZES;
+  className?: string;
+}> = ({ user, size = 'sm', className }) => (
   <span
     aria-hidden="true"
     title={displayName(user)}
@@ -92,6 +93,7 @@ export const Avatar: FC<{ user: Person; size?: keyof typeof AVATAR_SIZES }> = ({
     className={cn(
       'inline-grid place-items-center shrink-0 rounded-full font-medium leading-none tracking-wide text-(--w-cream) ring-2 ring-(--w-page)',
       AVATAR_SIZES[size],
+      className,
     )}
   >
     {initials(user)}
@@ -110,12 +112,52 @@ export const Avatars: FC<{
   </span>
 );
 
+/**
+ * A list's face: its owner, or two of its owners stacked corner to corner when it
+ * has more, set far enough apart that both sets of initials show. Either way it
+ * takes the same room, so the rows' titles line up.
+ */
+export const ListFace: FC<{ users: Array<Person> }> = ({ users }) => (
+  <span className="relative shrink-0 w-14 h-11">
+    {users.length === 1 && <Avatar user={users[0]} size="lg" />}
+    {users.length > 1 && (
+      <>
+        <Avatar user={users[0]} size="md" className="absolute top-0 left-0" />
+        <Avatar
+          user={users[1]}
+          size="md"
+          className="absolute right-0 bottom-0"
+        />
+      </>
+    )}
+  </span>
+);
+
+// ---- the top bar ----
+
+/** Where a page's own buttons sit in the top bar, across from the logo */
+export const HEADER_ACTIONS = 'wish-header-actions';
+
+/** A page's buttons, put up in the top bar while it's showing */
+export const HeaderActions: FC<{ children: ReactNode }> = ({ children }) => {
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => setSlot(document.getElementById(HEADER_ACTIONS)), []);
+  return slot ? createPortal(children, slot) : null;
+};
+
 // ---- bits of page ----
 
 export const Loading: FC = () => (
-  <div className="flex flex-1 flex-col items-center justify-center gap-2 w-full min-h-48 italic text-(--w-soft)">
-    <img src={MARK} alt="" className="size-10 animate-float" />
-    loading…
+  <div
+    role="status"
+    aria-label="loading"
+    className="flex flex-1 items-center justify-center w-full min-h-48"
+  >
+    <img
+      src={MARK}
+      alt=""
+      className="size-10 animate-spin [animation-duration:1.6s]"
+    />
   </div>
 );
 

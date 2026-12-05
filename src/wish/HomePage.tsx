@@ -2,7 +2,7 @@ import { Link } from '@tanstack/react-router';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faChevronRight, faPlus } from '@fortawesome/free-solid-svg-icons';
 import { useHome } from './api';
-import { Avatar, Avatars, Loading, Message, SectionHead, names } from './ui';
+import { ListFace, Loading, Message, SectionHead, names } from './ui';
 import { KINDS, occasionDate } from './words';
 import type { ListSummary } from './types';
 import type { FC } from 'react';
@@ -28,9 +28,9 @@ const ListCard: FC<{ list: ListSummary }> = ({ list }) => {
         params={{ id: list.id }}
         className="flex items-center gap-3.5 p-4 rounded-3xl bg-(--w-card) transition-[background-color,scale] duration-150 hover:bg-(--w-banner) active:scale-[0.99]"
       >
-        {/* A friend's list wears their face; yours, what kind it is */}
-        {list.role === 'giver' && list.admins[0] ? (
-          <Avatar user={list.admins[0]} size="lg" />
+        {/* A list wears its owners' faces; one with none yet, what kind it is */}
+        {list.admins.length > 0 ? (
+          <ListFace users={list.admins} />
         ) : (
           <span className="grid place-items-center shrink-0 size-11 rounded-full bg-(--w-card) text-(--w-deep)">
             <FontAwesomeIcon icon={kind.icon} />
@@ -41,9 +41,6 @@ const ListCard: FC<{ list: ListSummary }> = ({ list }) => {
             {list.title}
           </span>
           <span className="flex items-center gap-1.5 text-sm text-(--w-soft) truncate">
-            {list.role === 'admin' && list.admins.length > 1 && (
-              <Avatars users={list.admins} size="xs" />
-            )}
             {whose}
             {list.role === 'admin' &&
               ` · ${list.itemCount} ${list.itemCount === 1 ? 'thing' : 'things'}`}

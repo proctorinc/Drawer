@@ -71,8 +71,15 @@ export const isSearchPicture = (image: string) => {
 };
 const SEARCH_HOSTS = new Set(['api.openverse.org', 'imgs.search.brave.com']);
 
-/** How a search picture shows: see-through, washed into the plate under it */
-export const SEARCH_PICTURE = 'opacity-35 mix-blend-multiply';
+/**
+ * How a search picture shows: a rose print of the kind of thing. The picture goes
+ * black and white and multiplies over a rose backing (SEARCH_BACKING, on whatever
+ * holds it), so its whites turn rose and its darks stay deep. Faded would read as
+ * bought.
+ */
+export const SEARCH_PICTURE =
+  'grayscale contrast-75 brightness-110 mix-blend-multiply';
+export const SEARCH_BACKING = 'bg-[#e7b3b6]';
 
 // ---- looking things up ----
 
@@ -237,7 +244,10 @@ const Row: FC<{
         onClick={nextPicture}
         aria-label={image ? 'another picture' : 'find a picture'}
         title={image ? 'another picture' : 'find a picture'}
-        className="relative grid place-items-center shrink-0 size-14 overflow-hidden rounded-2xl bg-(--w-plate) text-(--w-soft) cursor-pointer"
+        className={cn(
+          'relative grid place-items-center shrink-0 size-14 overflow-hidden rounded-2xl bg-(--w-plate) text-(--w-soft) cursor-pointer',
+          image && isSearchPicture(image) && SEARCH_BACKING,
+        )}
       >
         {image && !broken.has(image) ? (
           <img
@@ -497,6 +507,8 @@ export const AddThings: FC<{
   placeholder?: string;
   submitLabel?: (count: number) => string;
   onAdd: (items: Array<ItemInput>) => Promise<unknown> | void;
+  /** Ink for the page's main thing to do; soft for a side one */
+  variant?: 'primary' | 'soft';
   className?: string;
 }> = ({
   label,
@@ -505,6 +517,7 @@ export const AddThings: FC<{
   submitLabel = (n) => (n === 1 ? 'add it' : `add ${n} things`),
   onAdd,
   icon = faPlus,
+  variant = 'soft',
   className,
 }) => {
   const [open, setOpen] = useState(false);
@@ -512,20 +525,17 @@ export const AddThings: FC<{
   const [error, setError] = useState<string>();
   return (
     <>
-      <button
-        type="button"
+      <Button
+        variant={variant}
+        icon={icon}
         onClick={() => {
           setError(undefined);
           setOpen(true);
         }}
-        className={cn(
-          'flex items-center gap-3 w-full px-4 py-3.5 rounded-2xl text-left text-lg text-(--w-soft) bg-(--w-card) border-[1.5px] border-dashed border-(--w-line) cursor-pointer transition-colors hover:text-(--w-ink) hover:border-(--w-soft)',
-          className,
-        )}
+        className={cn('w-full', className)}
       >
-        <FontAwesomeIcon icon={icon} className="text-base" />
         {label}
-      </button>
+      </Button>
       {open && (
         <AddThingsSheet
           heading={heading}
@@ -549,80 +559,5 @@ export const AddThings: FC<{
         />
       )}
     </>
-  );
-};
-
-/**
- * Things picked so far, before there's a list to put them on (the walkthrough's last
- * step): each a line you can star or drop, and the way in to add more
- */
-export const PickedThings: FC<{
-  items: Array<ItemInput>;
-  onChange: (items: Array<ItemInput>) => void;
-  label?: string;
-}> = ({ items, onChange, label }) => {
-  const set = (i: number, changes: Partial<ItemInput>) =>
-    onChange(items.map((it, j) => (j === i ? { ...it, ...changes } : it)));
-  return (
-    <div className="flex flex-col gap-3">
-      {items.length > 0 && (
-        <ul className="flex flex-col divide-y divide-(--w-plate) px-4 py-1 rounded-2xl bg-(--w-card)">
-          {items.map((item, i) => (
-            <li key={i} className="flex items-center gap-3 py-2 animate-rise">
-              <span className="grid place-items-center shrink-0 size-12 overflow-hidden rounded-xl bg-(--w-plate) text-(--w-soft)">
-                {item.image ? (
-                  <img
-                    src={item.image}
-                    alt=""
-                    referrerPolicy="no-referrer"
-                    className={cn(
-                      'size-full object-cover',
-                      isSearchPicture(item.image) ? SEARCH_PICTURE : 'bg-white',
-                    )}
-                  />
-                ) : (
-                  <FontAwesomeIcon icon={faGift} />
-                )}
-              </span>
-              <div className="flex-1 min-w-0">
-                <p className="truncate text-lg leading-tight">{item.name}</p>
-                {(item.url || item.price || item.note) && (
-                  <p className="truncate text-sm text-(--w-soft)">
-                    {[item.url && hostOf(item.url), item.price, item.note]
-                      .filter(Boolean)
-                      .join(' · ')}
-                  </p>
-                )}
-              </div>
-              <button
-                type="button"
-                aria-pressed={item.starred}
-                aria-label="must have"
-                title="must have"
-                onClick={() => set(i, { starred: !item.starred })}
-                className={cn(
-                  'grid place-items-center shrink-0 size-9 rounded-full cursor-pointer transition-colors',
-                  item.starred
-                    ? 'text-[#c99a1e]'
-                    : 'text-(--w-line) hover:text-(--w-soft)',
-                )}
-              >
-                <FontAwesomeIcon icon={item.starred ? faStar : faStarOutline} />
-              </button>
-              <IconButton
-                icon={faXmark}
-                label="remove"
-                onClick={() => onChange(items.filter((_, j) => j !== i))}
-                className="size-8 bg-transparent text-(--w-soft)"
-              />
-            </li>
-          ))}
-        </ul>
-      )}
-      <AddThings
-        label={label ?? (items.length ? 'add more' : 'add things')}
-        onAdd={(added) => onChange([...items, ...added])}
-      />
-    </div>
   );
 };
