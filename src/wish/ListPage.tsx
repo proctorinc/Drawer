@@ -25,7 +25,6 @@ import {
   useRemoveItem,
 } from './api';
 import { ItemFields } from './ItemFields';
-import { useOccasionTheme } from './theme';
 import { emptyItem } from './types';
 import {
   Avatar,
@@ -41,7 +40,7 @@ import {
   names,
   useConfirm,
 } from './ui';
-import { occasionDate, themeOf, youAll } from './words';
+import { occasionDate, youAll } from './words';
 import type { Item, ItemInput, WishList } from './types';
 import type { FC, ReactNode } from 'react';
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core';
@@ -266,7 +265,6 @@ const EditSheet: FC<{
   });
   return createPortal(
     <div
-      data-occasion={themeOf(list) || undefined}
       className="wish-theme fixed inset-0 z-40 flex items-end sm:items-center justify-center p-3 animate-rise"
       style={{ backgroundColor: 'rgb(43 37 32 / 0.4)' }}
       onClick={onClose}
@@ -599,7 +597,6 @@ const ListView: FC<{ list: WishList; justMade: boolean }> = ({
   list,
   justMade,
 }) => {
-  useOccasionTheme(themeOf(list));
   const isAdmin = list.role === 'admin';
   const [sort, setSort] = useState<Sort>('added');
   const own = list.items.filter((i) => !i.suggestedBy);

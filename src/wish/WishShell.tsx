@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { Link, Outlet } from '@tanstack/react-router';
 import { SignIn, useUser } from '@clerk/react';
 import { BRAND, MARK } from './brand';
-import { ThemeProvider } from './theme';
 import { Button, ConfirmProvider, Kicker, Loading, Message } from './ui';
 import type { FormEvent, ReactNode } from 'react';
 import useAuth from '@/auth/hooks/useAuth';
@@ -10,14 +9,29 @@ import { fetchAPI } from '@/api/apiClient';
 import { useTabIcon } from '@/components/logo/BrandProvider';
 import { Config } from '@/config/Config';
 
-/** The tab shows Wishlist's name and mark while you're here, and the app's after */
+/** Wishlist's page color, behind everything */
+const PAGE = '#efd9cf';
+
+/**
+ * The tab shows Wishlist's name and mark while you're here, and the app's after. The page
+ * color goes behind the whole window too (what shows when you scroll past the ends) and on
+ * the browser's toolbar.
+ */
 const useTabBrand = () => {
   useTabIcon(MARK);
   useEffect(() => {
     const title = document.title;
     document.title = BRAND;
+    const meta = document.querySelector('meta[name="theme-color"]');
+    const toolbar = meta?.getAttribute('content');
+    meta?.setAttribute('content', PAGE);
+    document.documentElement.style.backgroundColor = PAGE;
+    document.body.style.backgroundColor = PAGE;
     return () => {
       document.title = title;
+      if (toolbar) meta?.setAttribute('content', toolbar);
+      document.documentElement.style.backgroundColor = '';
+      document.body.style.backgroundColor = '';
     };
   }, []);
 };
@@ -179,40 +193,30 @@ const SignInGate = ({ children }: { children: ReactNode }) => {
 
 /**
  * Wishlist's own frame: its masthead, sign-in and loading instead of the Daily Doodle's,
- * and none of the doodle app's navbar or popups. The page wears the colors of the list
- * you're on. The account is the app's.
+ * and none of the doodle app's navbar or popups. The account is the app's.
  */
 const WishShell = () => {
   useTabBrand();
   return (
-    <ThemeProvider>
-      {(occasion) => (
-        <ConfirmProvider>
-          <div
-            data-occasion={occasion || undefined}
-            className="wish-theme flex justify-center min-h-svh"
-          >
-            <div className="flex flex-col w-full max-w-md">
-              <header className="flex items-center px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-2">
-                <Link to="/wish" className="flex items-center gap-2.5">
-                  <span className="grid place-items-center size-9 rounded-full bg-(--w-card)">
-                    <img src={MARK} alt="" className="size-6" />
-                  </span>
-                  <span className="text-xl font-medium">
-                    {BRAND.toLowerCase()}
-                  </span>
-                </Link>
-              </header>
-              <main className="flex flex-col flex-1 items-center px-4 pt-2 animate-rise">
-                <SignInGate>
-                  <Outlet />
-                </SignInGate>
-              </main>
-            </div>
-          </div>
-        </ConfirmProvider>
-      )}
-    </ThemeProvider>
+    <ConfirmProvider>
+      <div className="wish-theme flex justify-center min-h-svh">
+        <div className="flex flex-col w-full max-w-md">
+          <header className="flex items-center px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-2">
+            <Link to="/wish" className="flex items-center gap-2.5">
+              <span className="grid place-items-center size-9 rounded-full bg-(--w-card)">
+                <img src={MARK} alt="" className="size-6" />
+              </span>
+              <span className="text-xl font-medium">{BRAND.toLowerCase()}</span>
+            </Link>
+          </header>
+          <main className="flex flex-col flex-1 items-center px-4 pt-2 animate-rise">
+            <SignInGate>
+              <Outlet />
+            </SignInGate>
+          </main>
+        </div>
+      </div>
+    </ConfirmProvider>
   );
 };
 

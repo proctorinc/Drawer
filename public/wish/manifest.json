@@ -9,6 +9,6 @@
   "start_url": "/wish",
   "scope": "/wish",
   "display": "standalone",
-  "theme_color": "#ece1d3",
-  "background_color": "#ece1d3"
+  "theme_color": "#efd9cf",
+  "background_color": "#efd9cf"
 }

@@ -22,9 +22,8 @@ import {
   teamQuestion,
   visibilityDone,
 } from './steps';
-import { ADMINS_SEE, KINDS, VISIBILITY, occasionDate, themeOf } from './words';
+import { ADMINS_SEE, KINDS, VISIBILITY, occasionDate } from './words';
 import { Button, Message, names } from './ui';
-import { useOccasionTheme } from './theme';
 import type { Draft } from './steps';
 import type { FC, ReactNode } from 'react';
 import { cn } from '@/utils';
@@ -199,8 +198,6 @@ const NewListPage = () => {
   const navigate = useNavigate();
   const create = useCreateList();
   const [draft, setDraft] = useState<Draft>(emptyDraft);
-  // The page takes on the occasion's colors as soon as it's picked
-  useOccasionTheme(themeOf(draft));
   const [step, setStep] = useState(0);
   // Came from the last look to change one answer: going on goes straight back there
   const [fromReview, setFromReview] = useState(false);

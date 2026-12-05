@@ -15,8 +15,6 @@ import {
   visibilityDone,
 } from './steps';
 import { Button, Loading, Message, SectionHead, useConfirm } from './ui';
-import { useOccasionTheme } from './theme';
-import { themeOf } from './words';
 import type { Draft } from './steps';
 import type { WishList } from './types';
 import type { FC } from 'react';
@@ -50,7 +48,6 @@ const Settings: FC<{ list: WishList }> = ({ list }) => {
   const confirm = useConfirm();
   const myId = useAuth().user?.id ?? '';
   const [draft, setDraft] = useState<Draft>(() => toDraft(list, myId));
-  useOccasionTheme(themeOf(draft));
   const change = (changes: Partial<Draft>) =>
     setDraft((d) => ({ ...d, ...changes }));
   const valid = occasionDone(draft) && visibilityDone(draft);

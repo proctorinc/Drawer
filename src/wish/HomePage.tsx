@@ -3,15 +3,13 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faChevronRight, faPlus } from '@fortawesome/free-solid-svg-icons';
 import { useHome } from './api';
 import { Avatar, Avatars, Loading, Message, SectionHead, names } from './ui';
-import { KINDS, occasionDate, themeOf } from './words';
+import { KINDS, occasionDate } from './words';
 import type { ListSummary } from './types';
 import type { FC } from 'react';
-import { cn } from '@/utils';
 
-/** A list on the home page, in its own occasion's colors: tap to open it */
+/** A list on the home page: tap to open it */
 const ListCard: FC<{ list: ListSummary }> = ({ list }) => {
   const kind = KINDS.find((k) => k.kind === list.kind)!;
-  const theme = themeOf(list);
   const when = occasionDate(list.date);
   const whose =
     list.role === 'admin'
@@ -28,13 +26,7 @@ const ListCard: FC<{ list: ListSummary }> = ({ list }) => {
       <Link
         to="/wish/$id"
         params={{ id: list.id }}
-        data-occasion={theme || undefined}
-        // Each list wears its occasion: the card is that occasion's page color. One with
-        // no occasion of its own is a plain card on the sand page
-        className={cn(
-          'wish-theme flex items-center gap-3.5 p-4 rounded-3xl transition-[scale] duration-150 active:scale-[0.99]',
-          !theme && 'bg-(--w-card)!',
-        )}
+        className="flex items-center gap-3.5 p-4 rounded-3xl bg-(--w-card) transition-[background-color,scale] duration-150 hover:bg-(--w-banner) active:scale-[0.99]"
       >
         {/* A friend's list wears their face; yours, what kind it is */}
         {list.role === 'giver' && list.admins[0] ? (

@@ -209,22 +209,3 @@ export const occasionDate = (date: string) => {
           : 'ended';
   return `${format(day, 'EEE, MMM d').toLowerCase()} · ${when}`;
 };
-
-/** The occasions with their own colors (styles.css .wish-theme[data-occasion]) */
-const TINTED = ['birthday', 'christmas', 'wedding', 'baby', 'graduation'];
-
-/**
- * Which occasion's colors a list wears: the one it was made for, or for lists made before
- * occasions were kept, a guess from its name. Anything else wears the default sand.
- */
-export const themeOf = (list: Pick<ListSettings, 'occasion' | 'title'>) => {
-  if (TINTED.includes(list.occasion)) return list.occasion;
-  if (list.occasion) return '';
-  const title = list.title.toLowerCase();
-  if (title.includes('birthday') || title.includes('bday')) return 'birthday';
-  if (/christmas|xmas|holiday/.test(title)) return 'christmas';
-  if (title.includes('wedding') || title.includes('registry')) return 'wedding';
-  if (title.includes('baby')) return 'baby';
-  if (title.includes('graduat')) return 'graduation';
-  return '';
-};
