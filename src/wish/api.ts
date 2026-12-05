@@ -72,17 +72,27 @@ export const useFriends = () =>
         .friends,
   });
 
-export const useList = (id: string) =>
-  useQuery({
-    queryKey: wishKeys.list(id),
-    queryFn: () => call<WishList>('GET', `/wishlist/lists/${id}`),
-    retry,
-    // Claims change under you while you shop: check back now and then
-    staleTime: 15_000,
-    refetchInterval: 30_000,
-  });
+const listQuery = (id: string) => ({
+  queryKey: wishKeys.list(id),
+  queryFn: () => call<WishList>('GET', `/wishlist/lists/${id}`),
+  retry,
+  // Claims change under you while you shop: check back now and then
+  staleTime: 15_000,
+});
+
+export const useList = (id: string, enabled = true) =>
+  useQuery({ ...listQuery(id), refetchInterval: 30_000, enabled });
+
+/** Fetch lists ahead, so opening one shows it straight away */
+export const usePrefetchLists = () => {
+  const queryClient = useQueryClient();
+  return (ids: Array<string>) =>
+    ids.forEach((id) => void queryClient.prefetchQuery(listQuery(id)));
+};
 
 export type NewList = ListSettings & {
+  /** The friend a list for someone is for, or '': they run it too */
+  forUserId: string;
   admins: Array<string>;
   viewers: Array<string>;
 };
@@ -118,14 +128,8 @@ export const useCreateList = () => {
 };
 
 export const useChangeList = (id: string) =>
-  useListMutation(
-    id,
-    (
-      settings: ListSettings & {
-        admins: Array<string>;
-        viewers: Array<string>;
-      },
-    ) => call<WishList>('PUT', `/wishlist/lists/${id}`, settings),
+  useListMutation(id, (settings: NewList) =>
+    call<WishList>('PUT', `/wishlist/lists/${id}`, settings),
   );
 
 export const useDeleteList = (id: string) => {
@@ -155,18 +159,15 @@ export const useRemoveItem = (id: string) =>
   );
 
 /**
- * The one button on a thing: getting it claims it and marks it bought in one go;
- * taking that back lets go of it (the server clears bought with the claim)
+ * The one button on a thing: getting it is buying it (a claim is always bought);
+ * taking that back lets go of it
  */
 export const useGotIt = (id: string) =>
-  useListMutation(
-    id,
-    async ({ itemId, got }: { itemId: number; got: boolean }) => {
-      const path = `/wishlist/lists/${id}/items/${itemId}`;
-      if (!got) return call<WishList>('DELETE', `${path}/claim`);
-      await call<WishList>('POST', `${path}/claim`);
-      return call<WishList>('PUT', `${path}/bought`, { bought: true });
-    },
+  useListMutation(id, ({ itemId, got }: { itemId: number; got: boolean }) =>
+    call<WishList>(
+      got ? 'POST' : 'DELETE',
+      `/wishlist/lists/${id}/items/${itemId}/claim`,
+    ),
   );
 
 /** What a pasted link is selling. A shop that won't say gives back just the link. */

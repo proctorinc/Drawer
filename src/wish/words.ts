@@ -1,16 +1,11 @@
 // How Wishlist talks about a list, which depends on who it's for: "my birthday" or
 // "Robin's birthday", "you'll see" or "you two will see".
 import {
-  faBabyCarriage,
-  faCakeCandles,
   faChild,
   faEye,
   faEyeLowVision,
   faGift,
-  faGraduationCap,
   faLink,
-  faRing,
-  faTree,
   faUser,
   faUserCheck,
   faUserGroup,
@@ -52,74 +47,12 @@ export const KIND_DEFAULTS: Record<
   Pick<ListSettings, 'visibility' | 'adminsSee'>
 > = {
   me: { visibility: 'friends', adminsSee: 'nothing' },
-  someone: { visibility: 'friends', adminsSee: 'everything' },
+  // Its maker always sees everything; this is for the friends they run it with
+  someone: { visibility: 'friends', adminsSee: 'nothing' },
   us: { visibility: 'friends', adminsSee: 'nothing' },
 };
 
-export type Occasion = {
-  id: string;
-  label: string;
-  icon: IconDefinition;
-  /** The list's name, from whose it is ("my", "Robin's", "our") */
-  title: (whose: string) => string;
-  /** Its usual day, if it has one */
-  date?: () => string;
-};
-
-/** The next Dec 25 (this year's, until it's passed) */
-const nextChristmas = () => {
-  const now = new Date();
-  const year =
-    now.getMonth() === 11 && now.getDate() > 25
-      ? now.getFullYear() + 1
-      : now.getFullYear();
-  return `${year}-12-25`;
-};
-
 export const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-
-/** The occasion chip for one that isn't in OCCASIONS: you name it yourself */
-export const CUSTOM = 'custom';
-
-export const OCCASIONS: Array<Occasion> = [
-  {
-    id: 'birthday',
-    label: 'birthday',
-    icon: faCakeCandles,
-    title: (whose) => `${capitalize(whose)} birthday`,
-  },
-  {
-    id: 'christmas',
-    label: 'christmas',
-    icon: faTree,
-    title: (whose) => `${capitalize(whose)} Christmas list`,
-    date: nextChristmas,
-  },
-  {
-    id: 'wedding',
-    label: 'wedding',
-    icon: faRing,
-    title: (whose) => `${capitalize(whose)} wedding`,
-  },
-  {
-    id: 'baby',
-    label: 'baby shower',
-    icon: faBabyCarriage,
-    title: (whose) => `${capitalize(whose)} baby shower`,
-  },
-  {
-    id: 'graduation',
-    label: 'graduation',
-    icon: faGraduationCap,
-    title: (whose) => `${capitalize(whose)} graduation`,
-  },
-  {
-    id: 'anything',
-    label: 'just because',
-    icon: faGift,
-    title: (whose) => `${capitalize(whose)} wishlist`,
-  },
-];
 
 /** "my", "Robin's", "our": whose list it is, as its maker says it */
 export const whose = (kind: ListKind, forName: string) => {

@@ -407,6 +407,47 @@
   }
 }
 
+/* Wishlist's drawer: up from the bottom on a phone, in from the right on a wide screen */
+@keyframes wish-drawer-up {
+  from {
+    translate: 0 100%;
+  }
+}
+@keyframes wish-drawer-in {
+  from {
+    translate: 100% 0;
+  }
+}
+@keyframes wish-fade {
+  from {
+    opacity: 0;
+  }
+}
+.wish-drawer {
+  animation: wish-drawer-up 0.32s var(--ease-spring) both;
+  @media (width >= 40rem) {
+    animation-name: wish-drawer-in;
+  }
+  /* More drawer past its edge, so the spring's overshoot never shows a gap under it */
+  &::after {
+    content: '';
+    position: absolute;
+    inset-inline: 0;
+    top: 100%;
+    height: 50vh;
+    background: inherit;
+    pointer-events: none;
+    @media (width >= 40rem) {
+      inset: 0 auto 0 100%;
+      width: 50vw;
+      height: auto;
+    }
+  }
+}
+.wish-backdrop {
+  animation: wish-fade 0.2s ease-out both;
+}
+
 /*
  * Wishlist's look: Fraunces in its soft cut on a dusty rose page, with soft rounded cards
  * in blush. The same on every Wishlist page; every color is a --w-* variable.

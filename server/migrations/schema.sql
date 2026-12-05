@@ -213,7 +213,7 @@ CREATE TABLE wishlists (
     visibility TEXT NOT NULL CHECK (visibility IN ('link', 'friends', 'chosen')),
     admins_see TEXT NOT NULL CHECK (admins_see IN ('everything', 'taken', 'nothing')),
     created_by TEXT NOT NULL,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, occasion TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, occasion TEXT NOT NULL DEFAULT '', for_user TEXT,
     FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE CASCADE
 );
 CREATE INDEX idx_wishlists_created_by ON wishlists (created_by);
@@ -253,6 +253,16 @@ CREATE TABLE wishlist_items (
     FOREIGN KEY (claimed_by) REFERENCES users (id) ON DELETE SET NULL
 );
 CREATE INDEX idx_wishlist_items_wishlist_id ON wishlist_items (wishlist_id);
+CREATE TRIGGER wishlist_items_claim_is_bought_insert AFTER INSERT ON wishlist_items
+WHEN NEW.claimed_by IS NOT NULL AND NEW.bought_at IS NULL
+BEGIN
+    UPDATE wishlist_items SET bought_at = COALESCE(NEW.claimed_at, CURRENT_TIMESTAMP) WHERE id = NEW.id;
+END;
+CREATE TRIGGER wishlist_items_claim_is_bought_update AFTER UPDATE OF claimed_by, bought_at ON wishlist_items
+WHEN NEW.claimed_by IS NOT NULL AND NEW.bought_at IS NULL
+BEGIN
+    UPDATE wishlist_items SET bought_at = COALESCE(NEW.claimed_at, CURRENT_TIMESTAMP) WHERE id = NEW.id;
+END;
 CREATE TABLE wishlist_saved (
     wishlist_id TEXT NOT NULL,
     user_id TEXT NOT NULL,

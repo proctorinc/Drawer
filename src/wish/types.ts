@@ -31,6 +31,8 @@ export type Role = 'admin' | 'giver';
 export type ListSummary = ListSettings & {
   id: string;
   admins: Array<User>;
+  /** The friend a list for someone is for, when they're on here (one of its admins) */
+  forUser: User | null;
   itemCount: number;
   role: Role;
   /** Its day has passed */
@@ -42,7 +44,6 @@ export type Claim = {
   /** Who: null when the admins only see that it's taken */
   by: User | null;
   mine: boolean;
-  bought: boolean;
 };
 
 export type Item = {
@@ -67,10 +68,17 @@ export type WishList = ListSettings & {
   id: string;
   createdBy: string;
   admins: Array<User>;
+  /** The friend a list for someone is for, when they're on here (one of its admins) */
+  forUser: User | null;
   /** Who was picked to see it (admins only, when visibility is 'chosen') */
   viewers: Array<User>;
   role: Role;
   canClaim: boolean;
+  /**
+   * How much of the claims you see: everything as a giver, or as the maker of a list
+   * for someone; adminsSee for the rest of its admins
+   */
+  youSee: AdminsSee;
   /** Its day has passed: givers can't claim or add any more */
   ended: boolean;
   items: Array<Item>;

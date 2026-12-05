@@ -8,20 +8,22 @@ import {
 } from '@fortawesome/free-solid-svg-icons';
 import { useCreateList } from './api';
 import {
+  DetailsStep,
   KindStep,
-  OccasionStep,
   Question,
   SurpriseStep,
   TeamStep,
   VisibilityStep,
+  asksSurprise,
+  detailsDone,
   emptyDraft,
-  occasionDone,
+  runningWithYou,
   surpriseQuestion,
   teamQuestion,
   visibilityDone,
 } from './steps';
 import { ADMINS_SEE, KINDS, VISIBILITY, occasionDate } from './words';
-import { Button, Message, names } from './ui';
+import { Button, Message, firstName, names } from './ui';
 import type { Draft } from './steps';
 import type { FC, ReactNode } from 'react';
 import { cn } from '@/utils';
@@ -29,7 +31,7 @@ import { cn } from '@/utils';
 type Step = {
   id: string;
   /** What the review calls this answer */
-  label: string;
+  label: string | ((draft: Draft) => string);
   question: (draft: Draft) => { question: ReactNode; sub?: ReactNode };
   body: FC<{
     draft: Draft;
@@ -40,6 +42,8 @@ type Step = {
   done?: (draft: Draft) => boolean;
   /** The answer, said back in the review */
   answer: (draft: Draft) => ReactNode;
+  /** Whether this draft gets the question at all */
+  asked?: (draft: Draft) => boolean;
 };
 
 const STEPS: Array<Step> = [
@@ -57,22 +61,18 @@ const STEPS: Array<Step> = [
         : KINDS.find((k) => k.kind === d.kind)?.title,
   },
   {
-    id: 'occasion',
+    id: 'details',
     label: 'called',
     question: (d) => ({
-      question:
-        d.kind === 'someone' ? 'who is it for, and why?' : "what's it for?",
-      sub: 'a birthday, a holiday, or just because.',
+      question: d.kind === 'someone' ? 'who is it for?' : 'name your list',
     }),
-    body: OccasionStep,
-    done: occasionDone,
+    body: DetailsStep,
+    done: detailsDone,
     answer: (d) => (
       <>
         {d.title}
         <span className="block text-sm italic text-(--w-soft)">
-          {d.endsOn && d.date
-            ? `ends after ${occasionDate(d.date)}`
-            : 'keeps going'}
+          {d.date ? `ends after ${occasionDate(d.date)}` : 'keeps going'}
         </span>
         {d.description.trim() && (
           <span className="block text-sm text-(--w-soft) line-clamp-2">
@@ -88,7 +88,9 @@ const STEPS: Array<Step> = [
     question: teamQuestion,
     body: TeamStep,
     answer: (d) =>
-      d.admins.length === 0 ? 'just you' : `you & ${names(d.admins)}`,
+      runningWithYou(d).length === 0
+        ? 'just you'
+        : `you & ${names(runningWithYou(d))}`,
   },
   {
     id: 'visibility',
@@ -105,29 +107,38 @@ const STEPS: Array<Step> = [
   },
   {
     id: 'surprise',
-    label: 'you see',
+    label: (d) =>
+      d.kind === 'someone'
+        ? runningWithYou(d).length === 1
+          ? `${firstName(runningWithYou(d)[0])} sees`
+          : 'they see'
+        : 'you see',
     question: surpriseQuestion,
     body: SurpriseStep,
+    asked: asksSurprise,
     answer: (d) => ADMINS_SEE[d.adminsSee].title,
   },
 ];
 
 /** The steps' progress: a segment each, filled up to where you are */
-const Progress: FC<{ step: number }> = ({ step }) => (
+const Progress: FC<{ steps: Array<Step>; step: number }> = ({
+  steps,
+  step,
+}) => (
   <div className="flex flex-col gap-1.5">
     <p className="text-sm italic text-(--w-soft)">
-      {step < STEPS.length
-        ? `step ${step + 1} of ${STEPS.length}`
+      {step < steps.length
+        ? `step ${step + 1} of ${steps.length}`
         : 'last look'}
     </p>
     <div
       role="progressbar"
       aria-valuemin={1}
-      aria-valuemax={STEPS.length}
-      aria-valuenow={Math.min(step + 1, STEPS.length)}
+      aria-valuemax={steps.length}
+      aria-valuenow={Math.min(step + 1, steps.length)}
       className="flex gap-1.5"
     >
-      {STEPS.map((s, i) => (
+      {steps.map((s, i) => (
         <span
           key={s.id}
           className={cn(
@@ -145,12 +156,13 @@ const Progress: FC<{ step: number }> = ({ step }) => (
 );
 
 /** The answers so far, each a tap away from changing */
-const Review: FC<{ draft: Draft; goTo: (step: number) => void }> = ({
-  draft,
-  goTo,
-}) => (
+const Review: FC<{
+  steps: Array<Step>;
+  draft: Draft;
+  goTo: (step: number) => void;
+}> = ({ steps, draft, goTo }) => (
   <ul className="flex flex-col rounded-3xl bg-(--w-card) divide-y divide-(--w-chip) overflow-hidden">
-    {STEPS.map((step, i) => (
+    {steps.map((step, i) => (
       <li key={step.id}>
         <button
           type="button"
@@ -158,7 +170,7 @@ const Review: FC<{ draft: Draft; goTo: (step: number) => void }> = ({
           className="flex items-start gap-3 w-full px-4 py-3.5 text-left cursor-pointer hover:bg-(--w-banner)"
         >
           <span className="w-16 shrink-0 pt-1 text-sm italic text-(--w-soft)">
-            {step.label}
+            {typeof step.label === 'string' ? step.label : step.label(draft)}
           </span>
           <span className="flex-1 min-w-0 text-lg leading-snug break-words">
             {step.answer(draft)}
@@ -173,7 +185,7 @@ const Review: FC<{ draft: Draft; goTo: (step: number) => void }> = ({
 );
 
 /**
- * Making a list: one easy question at a time (who it's for, the occasion, who runs it, who
+ * Making a list: one easy question at a time (who it's for, its name, who runs it, who
  * sees it, how much you see), then a last look before it's made
  */
 const NewListPage = () => {
@@ -192,22 +204,24 @@ const NewListPage = () => {
     top.current?.scrollIntoView({ block: 'start' });
   }, [step]);
 
-  const reviewing = step === STEPS.length;
-  const current = STEPS[step] as Step | undefined;
+  // A list for someone, run by its maker alone, skips the surprise: they see everything
+  const steps = STEPS.filter((s) => !s.asked || s.asked(draft));
+  const reviewing = step >= steps.length;
+  const current = steps[step] as Step | undefined;
   const canGoOn = !current?.done || current.done(draft);
 
   const next = () => {
     if (!canGoOn) return;
     if (fromReview) {
       setFromReview(false);
-      setStep(STEPS.length);
+      setStep(steps.length);
     } else {
-      setStep((s) => Math.min(s + 1, STEPS.length));
+      setStep((s) => Math.min(s + 1, steps.length));
     }
   };
   const back = () => {
     setFromReview(false);
-    setStep((s) => Math.max(s - 1, 0));
+    setStep((s) => Math.max(Math.min(s, steps.length) - 1, 0));
   };
 
   const make = () =>
@@ -217,7 +231,8 @@ const NewListPage = () => {
         title: draft.title,
         description: draft.description,
         forName: draft.forName,
-        date: draft.endsOn ? draft.date : '',
+        forUserId: (draft.kind === 'someone' && draft.forUser?.id) || '',
+        date: draft.date,
         visibility: draft.visibility,
         adminsSee: draft.adminsSee,
         occasion: draft.occasion,
@@ -242,10 +257,10 @@ const NewListPage = () => {
   const continueLabel = fromReview ? 'done' : 'next';
 
   return (
-    <div ref={top} className="flex flex-col gap-6 w-full scroll-mt-4">
+    <div ref={top} className="flex flex-col gap-6 w-full scroll-mt-4 pb-28">
       <div className="flex items-start gap-3">
         <div className="flex-1">
-          <Progress step={step} />
+          <Progress steps={steps} step={step} />
         </div>
         <Link
           to="/wish"
@@ -260,6 +275,7 @@ const NewListPage = () => {
       {/* Keyed by step, so each question rises in fresh */}
       <form
         key={step}
+        id="wish-new-list"
         onSubmit={(e) => {
           e.preventDefault();
           if (reviewing) make();
@@ -277,6 +293,7 @@ const NewListPage = () => {
           />
         ) : (
           <Review
+            steps={steps}
             draft={draft}
             goTo={(i) => {
               setFromReview(true);
@@ -285,9 +302,12 @@ const NewListPage = () => {
           />
         )}
         {create.isError && <Message error>{create.error.message}</Message>}
+      </form>
 
-        {/* Back and on, stuck to the bottom in thumb's reach */}
-        <div className="sticky bottom-0 z-10 flex items-center gap-3 -mx-4 px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] bg-linear-to-t from-(--w-page) from-70% to-transparent">
+      {/* Back and on, fixed to the bottom of the screen in thumb's reach, however long
+          the step. Outside the form, whose rise animation would anchor it */}
+      <div className="fixed inset-x-0 bottom-0 z-10 px-4 sm:px-6 lg:px-8 pt-6 pb-[max(1rem,env(safe-area-inset-bottom))] bg-linear-to-t from-(--w-page) from-60% to-transparent">
+        <div className="flex items-center gap-3 mx-auto max-w-md">
           {step > 0 && !fromReview && (
             <Button variant="soft" icon={faArrowLeft} onClick={back}>
               back
@@ -295,6 +315,7 @@ const NewListPage = () => {
           )}
           <Button
             type="submit"
+            form="wish-new-list"
             className="flex-1"
             disabled={!canGoOn || create.isPending}
             busy={create.isPending}
@@ -313,7 +334,7 @@ const NewListPage = () => {
             )}
           </Button>
         </div>
-      </form>
+      </div>
     </div>
   );
 };

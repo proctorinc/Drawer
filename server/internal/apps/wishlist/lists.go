@@ -103,6 +103,9 @@ type Settings struct {
 	// What it's for (src/wish/words.ts OCCASIONS): it picks the list's colors. "" for
 	// lists made before occasions were kept
 	Occasion string `json:"occasion"`
+	// The friend a list for someone is for, if they're on here: they run it too. "" for
+	// someone who isn't.
+	ForUserID string `json:"forUserId"`
 }
 
 // occasions are the occasions a list can be for; anything else is kept as ""
@@ -124,6 +127,7 @@ func (s *Settings) clean() error {
 	}
 	if s.Kind != KindSomeone {
 		s.ForName = ""
+		s.ForUserID = ""
 	} else if s.ForName == "" {
 		return invalid("Say who the list is for")
 	}
@@ -222,9 +226,11 @@ type NewList struct {
 type Summary struct {
 	ID string `json:"id"`
 	Settings
-	Admins    []models.User `json:"admins"`
-	ItemCount int           `json:"itemCount"`
-	Role      string        `json:"role"`
+	Admins []models.User `json:"admins"`
+	// The friend it's for (ForUserID), to wear their face; nil when it isn't for one
+	ForUser   *models.User `json:"forUser"`
+	ItemCount int          `json:"itemCount"`
+	Role      string       `json:"role"`
 	// Its day has passed
 	Ended bool `json:"ended"`
 }
@@ -236,8 +242,6 @@ type Claim struct {
 	By *models.User `json:"by"`
 	// The person asking is the one getting it
 	Mine bool `json:"mine"`
-	// They have it already (always false when By is hidden)
-	Bought bool `json:"bought"`
 }
 
 // Item is a thing on a list (src/wish/types.ts Item)
@@ -265,11 +269,17 @@ type List struct {
 	Settings
 	CreatedBy string        `json:"createdBy"`
 	Admins    []models.User `json:"admins"`
+	// The friend it's for (ForUserID), to wear their face; nil when it isn't for one
+	ForUser *models.User `json:"forUser"`
 	// Who was picked to see it: only for its admins, when Visibility is VisibleChosen
 	Viewers []models.User `json:"viewers"`
 	Role    string        `json:"role"`
 	// The person asking may claim things on it
 	CanClaim bool `json:"canClaim"`
+	// How much of the claims the person asking sees: everything for givers, and for whoever
+	// made a list for someone; AdminsSee for the rest of its admins, until the list ends and
+	// they see everything
+	YouSee string `json:"youSee"`
 	// Its day has passed: nothing new can be claimed or added by givers
 	Ended bool   `json:"ended"`
 	Items []Item `json:"items"`
@@ -373,6 +383,10 @@ func Create(ctx context.Context, db *sql.DB, userID string, in NewList) (string,
 		item.Extra = false
 		items = append(items, item)
 	}
+	// The friend it's for runs it with its maker
+	if in.ForUserID != "" {
+		in.Admins = append([]string{in.ForUserID}, in.Admins...)
+	}
 	admins, err := onlyFriends(ctx, db, userID, in.Admins, nil)
 	if err != nil {
 		return "", err
@@ -395,9 +409,9 @@ func Create(ctx context.Context, db *sql.DB, userID string, in NewList) (string,
 	defer tx.Rollback()
 	s := in.Settings
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO wishlists (id, kind, title, description, for_name, occasion_date, visibility, admins_see, occasion, created_by)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		id, s.Kind, s.Title, s.Description, s.ForName, nullable(s.Date), s.Visibility, s.AdminsSee, s.Occasion, userID); err != nil {
+		INSERT INTO wishlists (id, kind, title, description, for_name, occasion_date, visibility, admins_see, occasion, for_user, created_by)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, s.Kind, s.Title, s.Description, s.ForName, nullable(s.Date), s.Visibility, s.AdminsSee, s.Occasion, nullable(s.ForUserID), userID); err != nil {
 		return "", err
 	}
 	for _, admin := range append([]string{userID}, admins...) {
@@ -446,14 +460,36 @@ type access struct {
 	settings  Settings
 	createdBy string
 	admin     bool
+	// maker: they made the list
+	maker bool
+}
+
+// sees is how much of the claims this person sees. Givers see everything. So does whoever
+// made a list for someone: they're the one shopping, and AdminsSee is what the friends they
+// run it with see. Every other admin sees what AdminsSee says.
+func (a access) sees() string {
+	if !a.admin || (a.maker && a.settings.Kind == KindSomeone) {
+		return SeeEverything
+	}
+	return a.settings.AdminsSee
 }
 
 // canClaim: givers can always claim; admins only when they see who's getting what anyway
 // (a parent buying for their kid), since otherwise they'd be claiming their own gifts
-func (a access) canClaim() bool { return !a.admin || a.settings.AdminsSee == SeeEverything }
+func (a access) canClaim() bool { return a.sees() == SeeEverything }
 
 // seesSuggestions: givers always do; admins only when nothing's a surprise
-func (a access) seesSuggestions() bool { return !a.admin || a.settings.AdminsSee == SeeEverything }
+func (a access) seesSuggestions() bool { return a.sees() == SeeEverything }
+
+// shown is how much of the claims and suggestions this person is shown: what sees says
+// until the list's day has passed, and then everything, so its people find out who got
+// them what. Only showing: what they may do (claim, change suggestions) still goes by sees.
+func (a access) shown() string {
+	if ended(a.settings.Date) {
+		return SeeEverything
+	}
+	return a.sees()
+}
 
 // canSee is whether userID may see list listID. It takes the list's id, then the user's,
 // four times over: see canSeeArgs.
@@ -472,17 +508,19 @@ func canSeeArgs(userID string) []any { return []any{userID, userID, userID, user
 // can't see it
 func load(ctx context.Context, q querier, listID, userID string) (access, error) {
 	var a access
-	var occasionDate sql.NullString
+	var occasionDate, forUser sql.NullString
 	err := q.QueryRowContext(ctx, `
-		SELECT w.kind, w.title, w.description, w.for_name, w.occasion_date, w.visibility, w.admins_see, w.occasion, w.created_by,
+		SELECT w.kind, w.title, w.description, w.for_name, w.occasion_date, w.visibility, w.admins_see, w.occasion, w.for_user, w.created_by,
 			EXISTS (SELECT 1 FROM wishlist_admins a WHERE a.wishlist_id = w.id AND a.user_id = ?)
 		FROM wishlists w WHERE w.id = ? AND `+canSee,
 		append([]any{userID, listID}, canSeeArgs(userID)...)...).Scan(
 		&a.settings.Kind, &a.settings.Title, &a.settings.Description, &a.settings.ForName, &occasionDate,
-		&a.settings.Visibility, &a.settings.AdminsSee, &a.settings.Occasion, &a.createdBy, &a.admin)
+		&a.settings.Visibility, &a.settings.AdminsSee, &a.settings.Occasion, &forUser, &a.createdBy, &a.admin)
 	if err == sql.ErrNoRows {
 		return access{}, ErrNotFound
 	}
+	a.maker = a.createdBy == userID
+	a.settings.ForUserID = forUser.String
 	a.settings.Date = occasionDate.String
 	return a, err
 }
@@ -494,7 +532,7 @@ func Get(ctx context.Context, db *sql.DB, listID, userID string) (List, error) {
 	if err != nil {
 		return List{}, err
 	}
-	list := List{ID: listID, Settings: a.settings, CreatedBy: a.createdBy, Role: RoleGiver, CanClaim: a.canClaim(), Viewers: []models.User{}, Items: []Item{}}
+	list := List{ID: listID, Settings: a.settings, CreatedBy: a.createdBy, Role: RoleGiver, CanClaim: a.canClaim(), YouSee: a.shown(), Viewers: []models.User{}, Items: []Item{}}
 	list.Ended = ended(a.settings.Date)
 	if a.admin {
 		list.Role = RoleAdmin
@@ -504,6 +542,9 @@ func Get(ctx context.Context, db *sql.DB, listID, userID string) (List, error) {
 		return List{}, err
 	}
 	if list.Admins, err = admins(ctx, db, listID); err != nil {
+		return List{}, err
+	}
+	if list.ForUser, err = userByID(ctx, db, a.settings.ForUserID); err != nil {
 		return List{}, err
 	}
 	if a.admin && a.settings.Visibility == VisibleChosen {
@@ -519,7 +560,7 @@ func Get(ctx context.Context, db *sql.DB, listID, userID string) (List, error) {
 	}
 
 	rows, err := db.QueryContext(ctx, `
-		SELECT i.id, i.name, i.url, i.image_url, i.price, i.note, i.starred, i.extra, i.bought_at IS NOT NULL,
+		SELECT i.id, i.name, i.url, i.image_url, i.price, i.note, i.starred, i.extra,
 			`+userColumns+`,
 			c.id, c.username, c.full_name, c.created_at, c.avatar_type, c.avatar_url, c.decoration, c.color_hue
 		FROM wishlist_items i
@@ -533,21 +574,20 @@ func Get(ctx context.Context, db *sql.DB, listID, userID string) (List, error) {
 	defer rows.Close()
 	for rows.Next() {
 		var item Item
-		var bought bool
 		var adder models.User
 		var claimer struct {
 			ID, Username, FullName, AvatarType, AvatarURL, Decoration sql.NullString
 			CreatedAt                                                 sql.NullTime
 			ColorHue                                                  sql.NullInt64
 		}
-		if err := rows.Scan(append(append([]any{&item.ID, &item.Name, &item.URL, &item.Image, &item.Price, &item.Note, &item.Starred, &item.Extra, &bought},
+		if err := rows.Scan(append(append([]any{&item.ID, &item.Name, &item.URL, &item.Image, &item.Price, &item.Note, &item.Starred, &item.Extra},
 			userFields(&adder)...),
 			&claimer.ID, &claimer.Username, &claimer.FullName, &claimer.CreatedAt, &claimer.AvatarType, &claimer.AvatarURL, &claimer.Decoration, &claimer.ColorHue)...); err != nil {
 			return List{}, err
 		}
 		suggestion := !isAdmin[adder.ID]
 		if suggestion {
-			if !a.seesSuggestions() {
+			if a.shown() != SeeEverything {
 				continue
 			}
 			item.SuggestedBy = &adder
@@ -562,15 +602,27 @@ func Get(ctx context.Context, db *sql.DB, listID, userID string) (List, error) {
 			}
 			switch {
 			// Your own claim is never a surprise to you, whatever the list hides
-			case !a.admin || a.settings.AdminsSee == SeeEverything || by.ID == userID:
-				item.Claim = &Claim{By: &by, Mine: by.ID == userID, Bought: bought}
-			case a.settings.AdminsSee == SeeTaken:
+			case a.shown() == SeeEverything || by.ID == userID:
+				item.Claim = &Claim{By: &by, Mine: by.ID == userID}
+			case a.shown() == SeeTaken:
 				item.Claim = &Claim{}
 			}
 		}
 		list.Items = append(list.Items, item)
 	}
 	return list, rows.Err()
+}
+
+// userByID is the user with id, or nil for "" or someone who's gone
+func userByID(ctx context.Context, q querier, id string) (*models.User, error) {
+	if id == "" {
+		return nil, nil
+	}
+	users, err := queryUsers(ctx, q, `SELECT `+userColumns+` FROM users u WHERE u.id = ?`, id)
+	if err != nil || len(users) == 0 {
+		return nil, err
+	}
+	return &users[0], nil
 }
 
 func admins(ctx context.Context, q querier, listID string) ([]models.User, error) {
@@ -607,7 +659,7 @@ func Shared(ctx context.Context, db *sql.DB, userID string) ([]Summary, error) {
 
 func summaries(ctx context.Context, db *sql.DB, role, where string, args ...any) ([]Summary, error) {
 	rows, err := db.QueryContext(ctx, `
-		SELECT w.id, w.kind, w.title, w.description, w.for_name, w.occasion_date, w.visibility, w.admins_see, w.occasion,
+		SELECT w.id, w.kind, w.title, w.description, w.for_name, w.occasion_date, w.visibility, w.admins_see, w.occasion, COALESCE(w.for_user, ''),
 			(SELECT COUNT(*) FROM wishlist_items i WHERE i.wishlist_id = w.id AND i.added_by IN (
 				SELECT user_id FROM wishlist_admins a WHERE a.wishlist_id = w.id))
 		FROM wishlists w WHERE `+where+`
@@ -619,7 +671,7 @@ func summaries(ctx context.Context, db *sql.DB, role, where string, args ...any)
 	for rows.Next() {
 		s := Summary{Role: role}
 		var occasionDate sql.NullString
-		if err := rows.Scan(&s.ID, &s.Kind, &s.Title, &s.Description, &s.ForName, &occasionDate, &s.Visibility, &s.AdminsSee, &s.Occasion, &s.ItemCount); err != nil {
+		if err := rows.Scan(&s.ID, &s.Kind, &s.Title, &s.Description, &s.ForName, &occasionDate, &s.Visibility, &s.AdminsSee, &s.Occasion, &s.ForUserID, &s.ItemCount); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -633,6 +685,9 @@ func summaries(ctx context.Context, db *sql.DB, role, where string, args ...any)
 	}
 	for i := range list {
 		if list[i].Admins, err = admins(ctx, db, list[i].ID); err != nil {
+			return nil, err
+		}
+		if list[i].ForUser, err = userByID(ctx, db, list[i].ForUserID); err != nil {
 			return nil, err
 		}
 	}
@@ -659,6 +714,11 @@ func Change(ctx context.Context, db *sql.DB, listID, userID string, in Update) e
 	if err := in.Settings.clean(); err != nil {
 		return err
 	}
+	// On a list for someone, what the other admins see is the maker's to pick: the others
+	// are the ones it's kept from
+	if !a.maker && (a.settings.Kind == KindSomeone || in.Kind == KindSomeone) {
+		in.AdminsSee = a.settings.AdminsSee
+	}
 	keep := func(table string) (map[string]bool, error) {
 		users, err := queryUsers(ctx, db, `SELECT `+userColumns+` FROM `+table+` t JOIN users u ON u.id = t.user_id WHERE t.wishlist_id = ?`, listID)
 		set := map[string]bool{}
@@ -674,6 +734,14 @@ func Change(ctx context.Context, db *sql.DB, listID, userID string, in Update) e
 	currentViewers, err := keep("wishlist_viewers")
 	if err != nil {
 		return err
+	}
+	// The friend it's for runs it too: a friend of whoever's changing it, or the one it
+	// was for already
+	if in.ForUserID != "" {
+		if in.ForUserID == a.settings.ForUserID {
+			currentAdmins[in.ForUserID] = true
+		}
+		in.Admins = append([]string{in.ForUserID}, in.Admins...)
 	}
 	// Friends of whoever's changing it, or people already on it
 	newAdmins, err := onlyFriends(ctx, db, userID, append([]string{userID}, in.Admins...), currentAdmins)
@@ -698,8 +766,8 @@ func Change(ctx context.Context, db *sql.DB, listID, userID string, in Update) e
 	defer tx.Rollback()
 	s := in.Settings
 	if _, err := tx.ExecContext(ctx, `
-		UPDATE wishlists SET kind = ?, title = ?, description = ?, for_name = ?, occasion_date = ?, visibility = ?, admins_see = ?, occasion = ?
-		WHERE id = ?`, s.Kind, s.Title, s.Description, s.ForName, nullable(s.Date), s.Visibility, s.AdminsSee, s.Occasion, listID); err != nil {
+		UPDATE wishlists SET kind = ?, title = ?, description = ?, for_name = ?, occasion_date = ?, visibility = ?, admins_see = ?, occasion = ?, for_user = ?
+		WHERE id = ?`, s.Kind, s.Title, s.Description, s.ForName, nullable(s.Date), s.Visibility, s.AdminsSee, s.Occasion, nullable(s.ForUserID), listID); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM wishlist_admins WHERE wishlist_id = ?`, listID); err != nil {
@@ -848,7 +916,7 @@ func RemoveItem(ctx context.Context, db *sql.DB, listID string, itemID int64, us
 // ErrTaken is a claim on something someone else is already getting
 var ErrTaken = errors.New("someone's already getting that")
 
-// ClaimItem marks userID as getting a thing
+// ClaimItem marks userID as having got a thing: claiming is buying, with nothing in between
 func ClaimItem(ctx context.Context, db *sql.DB, listID string, itemID int64, userID string) error {
 	it, err := loadItem(ctx, db, listID, itemID, userID)
 	if err != nil {
@@ -865,7 +933,7 @@ func ClaimItem(ctx context.Context, db *sql.DB, listID string, itemID int64, use
 	}
 	// Only if nobody beat them to it
 	res, err := db.ExecContext(ctx, `
-		UPDATE wishlist_items SET claimed_by = ?, claimed_at = CURRENT_TIMESTAMP, bought_at = NULL
+		UPDATE wishlist_items SET claimed_by = ?, claimed_at = CURRENT_TIMESTAMP, bought_at = CURRENT_TIMESTAMP
 		WHERE id = ? AND claimed_by IS NULL`, userID, itemID)
 	if err != nil {
 		return err
@@ -890,19 +958,5 @@ func Unclaim(ctx context.Context, db *sql.DB, listID string, itemID int64, userI
 	}
 	_, err = db.ExecContext(ctx, `
 		UPDATE wishlist_items SET claimed_by = NULL, claimed_at = NULL, bought_at = NULL WHERE id = ?`, itemID)
-	return err
-}
-
-// MarkBought says userID has (or hasn't yet) bought a thing they claimed
-func MarkBought(ctx context.Context, db *sql.DB, listID string, itemID int64, userID string, bought bool) error {
-	it, err := loadItem(ctx, db, listID, itemID, userID)
-	if err != nil {
-		return err
-	}
-	if it.claimedBy != userID {
-		return ErrForbidden
-	}
-	_, err = db.ExecContext(ctx, `
-		UPDATE wishlist_items SET bought_at = CASE WHEN ? THEN CURRENT_TIMESTAMP END WHERE id = ?`, bought, itemID)
 	return err
 }

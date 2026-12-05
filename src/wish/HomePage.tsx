@@ -2,24 +2,35 @@ import { Link } from '@tanstack/react-router';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faChevronRight, faPlus } from '@fortawesome/free-solid-svg-icons';
 import { useHome } from './api';
-import { ListFace, Loading, Message, SectionHead, names } from './ui';
+import {
+  ListFace,
+  Loading,
+  Message,
+  SectionHead,
+  listFaces,
+  names,
+} from './ui';
 import { KINDS, occasionDate } from './words';
 import type { ListSummary } from './types';
 import type { FC } from 'react';
+import useAuth from '@/auth/hooks/useAuth';
 
 /** A list on the home page: tap to open it */
 const ListCard: FC<{ list: ListSummary }> = ({ list }) => {
+  const myId = useAuth().user?.id;
   const kind = KINDS.find((k) => k.kind === list.kind)!;
   const when = occasionDate(list.date);
+  // A list for a friend: they're who it's for, not one of who it's from
+  const from = list.admins.filter((a) => a.id !== list.forUser?.id);
   const whose =
     list.role === 'admin'
       ? list.kind === 'someone'
-        ? `for ${list.forName}`
+        ? `for ${list.forUser?.id === myId ? 'you' : list.forName}`
         : list.admins.length > 1
           ? `with ${names(list.admins.slice(1))}`
           : 'yours'
       : list.kind === 'someone'
-        ? `for ${list.forName}, from ${names(list.admins)}`
+        ? `for ${list.forName}, from ${names(from)}`
         : `from ${names(list.admins)}`;
   return (
     <li>
@@ -28,9 +39,9 @@ const ListCard: FC<{ list: ListSummary }> = ({ list }) => {
         params={{ id: list.id }}
         className="flex items-center gap-3.5 p-4 rounded-3xl bg-(--w-card) transition-[background-color,scale] duration-150 hover:bg-(--w-banner) active:scale-[0.99]"
       >
-        {/* A list wears its owners' faces; one with none yet, what kind it is */}
-        {list.admins.length > 0 ? (
-          <ListFace users={list.admins} />
+        {/* A list wears the face of who it's for; one with none, what kind it is */}
+        {listFaces(list).length > 0 ? (
+          <ListFace users={listFaces(list)} />
         ) : (
           <span className="grid place-items-center shrink-0 size-11 rounded-full bg-(--w-card) text-(--w-deep)">
             <FontAwesomeIcon icon={kind.icon} />
@@ -78,17 +89,26 @@ const HomePage = () => {
   const current = home.data?.mine.filter((l) => !l.ended) ?? [];
   const past = home.data?.mine.filter((l) => l.ended) ?? [];
 
+  if (home.isPending) return <Loading />;
   return (
-    <div className="flex flex-col gap-7 w-full pt-2 pb-10">
+    <div className="flex flex-col gap-7 w-full pt-2 pb-28 sm:pb-10">
+      {/* On a phone it floats in the corner, in thumb's reach, over the lists */}
       <Link
         to="/wish/new"
-        className="flex items-center justify-center gap-2.5 px-6 sm:px-10 py-4 sm:self-start rounded-full bg-(--w-ink) text-(--w-cream) text-lg transition-[background-color,scale] duration-150 hover:bg-[#463d36] active:scale-[0.99]"
+        aria-label="make a new list"
+        className="sm:hidden fixed right-4 bottom-[max(1.25rem,env(safe-area-inset-bottom))] z-20 flex items-center gap-2 pl-5 pr-6 py-3.5 rounded-full bg-(--w-ink) text-(--w-cream) text-lg shadow-lg transition-[background-color,scale] duration-150 hover:bg-[#463d36] active:scale-95"
+      >
+        <FontAwesomeIcon icon={faPlus} className="text-sm" />
+        new
+      </Link>
+      <Link
+        to="/wish/new"
+        className="hidden sm:flex items-center justify-center gap-2.5 px-10 py-4 self-start rounded-full bg-(--w-ink) text-(--w-cream) text-lg transition-[background-color,scale] duration-150 hover:bg-[#463d36] active:scale-[0.99]"
       >
         <FontAwesomeIcon icon={faPlus} className="text-sm" />
         make a new list
       </Link>
 
-      {home.isPending && <Loading />}
       {home.isError && <Message error>{home.error.message}</Message>}
       {home.data && (
         <>

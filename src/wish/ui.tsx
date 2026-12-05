@@ -13,8 +13,10 @@ import { createPortal } from 'react-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
   faCheck,
+  faChevronRight,
   faSpinner,
   faTriangleExclamation,
+  faXmark,
 } from '@fortawesome/free-solid-svg-icons';
 import { MARK } from './brand';
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core';
@@ -113,6 +115,23 @@ export const Avatars: FC<{
 );
 
 /**
+ * Who a list's face shows: who it's for, not who made it. A list for a friend wears
+ * theirs; one for someone who isn't on here, a face made from the name it's for; any
+ * other list, its owners'.
+ */
+export const listFaces = (list: {
+  kind: string;
+  forName: string;
+  forUser: Person | null;
+  admins: Array<Person>;
+}): Array<Person> => {
+  if (list.kind !== 'someone') return list.admins;
+  if (list.forUser) return [list.forUser];
+  const name = list.forName.trim() || '?';
+  return [{ id: `for:${name.toLowerCase()}`, username: name, fullName: name }];
+};
+
+/**
  * A list's face: its owner, or two of its owners stacked corner to corner when it
  * has more, set far enough apart that both sets of initials show. Either way it
  * takes the same room, so the rows' titles line up.
@@ -147,19 +166,35 @@ export const HeaderActions: FC<{ children: ReactNode }> = ({ children }) => {
 
 // ---- bits of page ----
 
-export const Loading: FC = () => (
-  <div
-    role="status"
-    aria-label="loading"
-    className="flex flex-1 items-center justify-center w-full min-h-48"
-  >
-    <img
-      src={MARK}
-      alt=""
-      className="size-10 animate-spin [animation-duration:1.6s]"
-    />
-  </div>
-);
+/** One turn of the loading flower, in ms */
+const SPIN_MS = 1600;
+
+/**
+ * The one loader: the flower, alone in the middle of the screen over the whole page,
+ * until everything the page needs is in. It's set on the clock, so when one hands off to
+ * another (signing in, then a page's data) the flower keeps turning instead of jumping.
+ */
+export const Loading: FC = () => {
+  const [delay] = useState(() => -(performance.now() % SPIN_MS));
+  return createPortal(
+    <div
+      role="status"
+      aria-label="loading"
+      className="wish-theme fixed inset-0 z-50 grid place-items-center bg-(--w-page)"
+    >
+      <img
+        src={MARK}
+        alt=""
+        className="size-10 animate-spin"
+        style={{
+          animationDuration: `${SPIN_MS}ms`,
+          animationDelay: `${delay}ms`,
+        }}
+      />
+    </div>,
+    document.body,
+  );
+};
 
 export const Message: FC<{ children: ReactNode; error?: boolean }> = ({
   children,
@@ -313,6 +348,8 @@ export const Chip: FC<
  */
 export const ChoiceCard: FC<{
   icon: IconDefinition;
+  /** An answer about people wears their faces instead of its icon */
+  faces?: Array<Person>;
   title: ReactNode;
   description?: ReactNode;
   selected: boolean;
@@ -320,7 +357,7 @@ export const ChoiceCard: FC<{
   /** A little tag beside the title, like "suggested" */
   tag?: string;
   multi?: boolean;
-}> = ({ icon, title, description, selected, onSelect, tag, multi }) => (
+}> = ({ icon, faces, title, description, selected, onSelect, tag, multi }) => (
   <button
     type="button"
     role={multi ? 'checkbox' : 'radio'}
@@ -333,16 +370,20 @@ export const ChoiceCard: FC<{
         : 'bg-(--w-card) text-(--w-ink) hover:bg-(--w-banner)',
     )}
   >
-    <span
-      className={cn(
-        'grid place-items-center shrink-0 size-10 rounded-full text-sm',
-        selected
-          ? 'bg-(--w-cream)/15 text-(--w-cream)'
-          : 'bg-(--w-plate) text-(--w-deep)',
-      )}
-    >
-      <FontAwesomeIcon icon={icon} />
-    </span>
+    {faces && faces.length > 0 ? (
+      <ListFace users={faces} />
+    ) : (
+      <span
+        className={cn(
+          'grid place-items-center shrink-0 size-10 rounded-full text-sm',
+          selected
+            ? 'bg-(--w-cream)/15 text-(--w-cream)'
+            : 'bg-(--w-plate) text-(--w-deep)',
+        )}
+      >
+        <FontAwesomeIcon icon={icon} />
+      </span>
+    )}
     <span className="flex flex-col gap-1 flex-1 min-w-0 pt-0.5">
       <span className="flex items-center gap-2 text-xl leading-tight">
         {title}
@@ -384,6 +425,112 @@ export const ChoiceCard: FC<{
     </span>
   </button>
 );
+
+/**
+ * One setting on a made list, as a card: what it is, what it's set to now. Tap it to
+ * change it in a drawer.
+ */
+export const SettingCard: FC<{
+  icon: IconDefinition;
+  /** A setting about people wears their faces instead of its icon */
+  faces?: Array<Person>;
+  label: string;
+  value: ReactNode;
+  detail?: ReactNode;
+  onOpen: () => void;
+}> = ({ icon, faces, label, value, detail, onOpen }) => (
+  <button
+    type="button"
+    onClick={onOpen}
+    className="flex items-center gap-3.5 w-full p-4 text-left rounded-3xl bg-(--w-card) cursor-pointer transition-[background-color,scale] duration-150 hover:bg-(--w-banner) active:scale-[0.99]"
+  >
+    {faces && faces.length > 0 ? (
+      <ListFace users={faces} />
+    ) : (
+      <span className="grid place-items-center shrink-0 size-10 rounded-full bg-(--w-plate) text-sm text-(--w-deep)">
+        <FontAwesomeIcon icon={icon} />
+      </span>
+    )}
+    <span className="flex flex-col gap-0.5 flex-1 min-w-0">
+      <span className="text-sm text-(--w-soft)">{label}</span>
+      <span className="text-xl leading-tight text-(--w-deep) line-clamp-2 break-words">
+        {value}
+      </span>
+      {detail && (
+        <span className="text-sm leading-snug text-(--w-soft) line-clamp-2">
+          {detail}
+        </span>
+      )}
+    </span>
+    <FontAwesomeIcon
+      icon={faChevronRight}
+      className="shrink-0 text-sm text-(--w-soft)"
+    />
+  </button>
+);
+
+/**
+ * A drawer over the page for changing one thing: up from the bottom on a phone, in from
+ * the right on a wide screen. Its buttons stay put at the bottom while the middle scrolls.
+ */
+export const Drawer: FC<{
+  title: ReactNode;
+  sub?: ReactNode;
+  onClose: () => void;
+  children: ReactNode;
+  footer: ReactNode;
+}> = ({ title, sub, onClose, children, footer }) => {
+  useEffect(() => {
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = overflow;
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [onClose]);
+
+  return createPortal(
+    // wish-theme paints the page color; here the page should show through the backdrop
+    <div
+      className="wish-theme fixed inset-0 z-40 flex items-end sm:items-stretch sm:justify-end"
+      style={{ backgroundColor: 'transparent' }}
+    >
+      <div
+        className="wish-backdrop absolute inset-0"
+        style={{ backgroundColor: 'rgb(43 37 32 / 0.4)' }}
+        onClick={onClose}
+      />
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="wish-drawer-title"
+        className="wish-drawer relative flex flex-col w-full sm:max-w-md max-h-[92svh] sm:max-h-none rounded-t-3xl sm:rounded-none sm:rounded-l-3xl bg-(--w-page) text-(--w-ink) shadow-2xl"
+      >
+        <div className="flex items-start gap-2 pl-5 pr-3 pt-5 sm:pt-[max(1.25rem,env(safe-area-inset-top))]">
+          <div className="flex flex-col gap-1 flex-1 pt-1">
+            <h2
+              id="wish-drawer-title"
+              className="text-[1.7rem] leading-[1.1] text-(--w-deep)"
+            >
+              {title}
+            </h2>
+            {sub && <p className="leading-snug text-(--w-soft)">{sub}</p>}
+          </div>
+          <IconButton icon={faXmark} label="close" onClick={onClose} />
+        </div>
+        <div className="flex-1 min-h-0 overflow-y-auto px-5 pt-4 pb-4">
+          {children}
+        </div>
+        <div className="flex gap-2 px-5 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+          {footer}
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+};
 
 /** A field's label: what to type, and maybe a quiet hint */
 export const FieldLabel: FC<{ children: ReactNode; hint?: string }> = ({

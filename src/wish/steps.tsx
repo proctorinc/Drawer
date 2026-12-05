@@ -1,20 +1,17 @@
-// The walkthrough's questions, one per step. The settings page asks them again, all on
-// one page, so each is just its answers and how to change them.
+// The walkthrough's questions, one per step. The settings page asks them again, each in
+// its own drawer, so each is just its answers and how to change them.
 import { useState } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
   faCalendarDay,
   faCheck,
   faInfinity,
-  faPen,
 } from '@fortawesome/free-solid-svg-icons';
 import { useFriends } from './api';
 import {
   ADMINS_SEE,
-  CUSTOM,
   KINDS,
   KIND_DEFAULTS,
-  OCCASIONS,
   VISIBILITY,
   capitalize,
   whose,
@@ -29,20 +26,21 @@ import {
   Message,
   TextField,
   displayName,
+  firstName,
+  names,
 } from './ui';
 import type { AdminsSee, ListSettings, Visibility } from './types';
 import type { FC, ReactNode } from 'react';
 import type { User } from '@/api/Api';
+import useAuth from '@/auth/hooks/useAuth';
 
 /** Everything the walkthrough has been told so far */
 export type Draft = ListSettings & {
-  /** The occasion chip picked, which names the list until you name it yourself */
+  /** Kept as the list has it; new lists don't pick one */
   occasion: string;
-  /** You've typed the name yourself, so picking an occasion leaves it be */
-  titleEdited: boolean;
-  /** It ends after a day (date), rather than running until it's deleted */
-  endsOn: boolean;
-  /** Who runs it with you */
+  /** The friend a list for someone is for, if they're on here: they run it too */
+  forUser: User | null;
+  /** Who else runs it with you */
   admins: Array<User>;
   /** Who can see it, when visibility is 'chosen' */
   viewers: Array<User>;
@@ -57,11 +55,16 @@ export const emptyDraft = (): Draft => ({
   visibility: 'friends',
   adminsSee: 'nothing',
   occasion: '',
-  titleEdited: false,
-  endsOn: false,
+  forUser: null,
   admins: [],
   viewers: [],
 });
+
+/** Everyone running it with you: the friend it's for, then the rest */
+export const runningWithYou = (draft: Draft) =>
+  draft.kind === 'someone' && draft.forUser
+    ? [draft.forUser, ...draft.admins]
+    : draft.admins;
 
 type StepProps = {
   draft: Draft;
@@ -80,12 +83,6 @@ export const Question: FC<{ children: ReactNode; sub?: ReactNode }> = ({
     {sub && <p className="text-lg leading-snug text-(--w-soft)">{sub}</p>}
   </div>
 );
-
-/** The name the occasion gives a list */
-const titleFor = (draft: Draft, occasionId: string) => {
-  const occasion = OCCASIONS.find((o) => o.id === occasionId);
-  return occasion ? occasion.title(whose(draft.kind, draft.forName)) : '';
-};
 
 // ---- 1. who it's for ----
 
@@ -110,13 +107,10 @@ export const KindStep: FC<
         selected={draft.kind === kind}
         onSelect={() => {
           // Each kind brings its own sensible answers to the later questions
-          const next = { ...draft, kind };
           change({
             kind,
             ...(keepAnswers ? {} : KIND_DEFAULTS[kind]),
-            title: draft.titleEdited
-              ? draft.title
-              : titleFor(next, draft.occasion),
+            ...(kind === 'someone' ? {} : { forUser: null }),
           });
           onPicked?.();
         }}
@@ -125,104 +119,64 @@ export const KindStep: FC<
   </div>
 );
 
-// ---- 2. the occasion ----
+// ---- 2. the details ----
 
-export const OccasionStep: FC<StepProps & { autoFocus?: boolean }> = ({
+/** On a list for someone: the friend on here it's for, or else just their name */
+export const ForWhomFields: FC<StepProps & { autoFocus?: boolean }> = ({
   draft,
   change,
   autoFocus = true,
 }) => (
-  <div className="flex flex-col gap-5">
-    {draft.kind === 'someone' && (
+  <div className="flex flex-col gap-2.5">
+    <FieldLabel hint="they'll run it with you">a friend on here?</FieldLabel>
+    {/* A friend on here runs it with you; anyone else is just their name */}
+    <FriendPicker
+      label="a friend it's for"
+      picked={draft.forUser ? [draft.forUser] : []}
+      empty={null}
+      onChange={(picked) => {
+        const friend =
+          picked.filter((p) => p.id !== draft.forUser?.id).at(-1) ?? null;
+        change({
+          forUser: friend,
+          forName: friend ? firstName(friend) : '',
+          // They run it as who it's for, not as well
+          admins: draft.admins.filter((a) => a.id !== friend?.id),
+        });
+      }}
+    />
+    {!draft.forUser && (
       <TextField
         id="wish-for-name"
-        label="what's their name?"
+        label="their name"
         placeholder="their first name"
         autoFocus={autoFocus}
         value={draft.forName}
         maxLength={40}
-        onChange={(e) => {
-          const forName = e.target.value;
-          const next = { ...draft, forName };
-          change({
-            forName,
-            title: draft.titleEdited
-              ? draft.title
-              : titleFor(next, draft.occasion),
-          });
-        }}
+        onChange={(e) => change({ forName: e.target.value })}
       />
     )}
-    <div className="flex flex-col gap-2.5">
-      <FieldLabel>what's the occasion?</FieldLabel>
-      <div
-        role="radiogroup"
-        aria-label="occasion"
-        className="flex flex-wrap gap-2"
-      >
-        {OCCASIONS.map((occasion) => {
-          const selected = draft.occasion === occasion.id;
-          return (
-            <Chip
-              key={occasion.id}
-              role="radio"
-              aria-checked={selected}
-              on={selected}
-              icon={occasion.icon}
-              onClick={() =>
-                change({
-                  occasion: occasion.id,
-                  title: draft.titleEdited
-                    ? draft.title
-                    : titleFor(draft, occasion.id),
-                  date: draft.date || occasion.date?.() || '',
-                  endsOn: draft.endsOn || !!occasion.date,
-                })
-              }
-            >
-              {occasion.label}
-            </Chip>
-          );
-        })}
-        {/* None of those: name it yourself */}
-        <Chip
-          role="radio"
-          aria-checked={draft.occasion === CUSTOM}
-          on={draft.occasion === CUSTOM}
-          dashed
-          icon={faPen}
-          onClick={() => {
-            change({
-              occasion: CUSTOM,
-              title: draft.titleEdited ? draft.title : '',
-              titleEdited: draft.titleEdited && draft.title !== '',
-            });
-            // Straight to the name, since that's the whole answer now
-            window.setTimeout(
-              () => document.getElementById('wish-title')?.focus(),
-              0,
-            );
-          }}
-        >
-          something else
-        </Chip>
-      </div>
-    </div>
+  </div>
+);
+
+/** The list's title and what givers should know */
+export const TitleFields: FC<StepProps & { autoFocus?: boolean }> = ({
+  draft,
+  change,
+  autoFocus = true,
+}) => (
+  <>
     <TextField
       id="wish-title"
-      label={draft.occasion === CUSTOM ? 'name it' : 'call it'}
-      placeholder={
-        draft.occasion === CUSTOM
-          ? `${capitalize(whose(draft.kind, draft.forName))} first apartment`
-          : titleFor(draft, 'anything') || 'My wishlist'
-      }
+      label="title"
+      placeholder={`${capitalize(whose(draft.kind, draft.forName))} wishlist`}
+      autoFocus={autoFocus}
       value={draft.title}
       maxLength={80}
-      onChange={(e) => change({ title: e.target.value, titleEdited: true })}
+      onChange={(e) => change({ title: e.target.value })}
     />
-    <EndsField draft={draft} change={change} />
     <label htmlFor="wish-description" className="flex flex-col gap-2">
-      <FieldLabel hint="optional">anything givers should know?</FieldLabel>
+      <FieldLabel hint="optional">description</FieldLabel>
       <textarea
         id="wish-description"
         rows={3}
@@ -233,6 +187,101 @@ export const OccasionStep: FC<StepProps & { autoFocus?: boolean }> = ({
         className="wish-field leading-snug resize-y"
       />
     </label>
+  </>
+);
+
+/** The day the list ends, if it does */
+/**
+ * What changes once a list with an end date is over: whoever didn't get to see who's
+ * getting what finds out. Null when nobody's kept from it anyway.
+ */
+export const revealNote = (draft: Draft) => {
+  if (draft.adminsSee === 'everything') return null;
+  if (draft.kind === 'someone') {
+    const kept = runningWithYou(draft);
+    if (kept.length === 0) return null;
+    // "who got them what" only when the friend it's for is the one finding out
+    const them =
+      kept.length === 1 && kept[0].id === draft.forUser?.id
+        ? 'them'
+        : draft.forName.trim() || 'them';
+    return `after it, ${names(kept)} can see who got ${them} what.`;
+  }
+  return `after it, ${youAll(draft.admins.length + 1)} can see who got what.`;
+};
+
+/** When the list ends: never, or after a day you pick */
+export const DateField: FC<
+  StepProps & {
+    /** Off where a heading over it already asks */
+    labelled?: boolean;
+  }
+> = ({ draft, change, labelled = true }) => {
+  // Picking "after a day" shows the date before there is one
+  const [ends, setEnds] = useState(draft.date !== '');
+  return (
+    <div className="flex flex-col gap-2.5">
+      {labelled && <FieldLabel>does it end?</FieldLabel>}
+      <div
+        role="radiogroup"
+        aria-label="does it end"
+        className="flex flex-wrap gap-2"
+      >
+        {[
+          { on: false, label: 'never ends', icon: faInfinity },
+          { on: true, label: 'after a day', icon: faCalendarDay },
+        ].map(({ on, label, icon }) => (
+          <Chip
+            key={label}
+            role="radio"
+            aria-checked={ends === on}
+            on={ends === on}
+            icon={icon}
+            onClick={() => {
+              setEnds(on);
+              if (!on) change({ date: '' });
+            }}
+          >
+            {label}
+          </Chip>
+        ))}
+      </div>
+      {ends && (
+        <input
+          id="wish-date"
+          type="date"
+          aria-label="the last day"
+          value={draft.date}
+          onChange={(e) => change({ date: e.target.value })}
+          className="wish-field"
+        />
+      )}
+      <span className="text-sm leading-snug text-(--w-soft)">
+        {!ends
+          ? 'it stays up until you delete it.'
+          : draft.date
+            ? `the list ends after this day. ${revealNote(draft) ?? ''}`
+            : 'pick its last day.'}
+      </span>
+    </div>
+  );
+};
+
+export const DetailsStep: FC<StepProps & { autoFocus?: boolean }> = ({
+  draft,
+  change,
+  autoFocus = true,
+}) => (
+  <div className="flex flex-col gap-5">
+    {draft.kind === 'someone' && (
+      <ForWhomFields draft={draft} change={change} autoFocus={autoFocus} />
+    )}
+    <TitleFields
+      draft={draft}
+      change={change}
+      autoFocus={autoFocus && draft.kind !== 'someone'}
+    />
+    <DateField draft={draft} change={change} />
   </div>
 );
 
@@ -244,55 +293,7 @@ const descriptionHint = (draft: Draft) =>
       ? "what you're setting up, sizes, where to send things…"
       : "what you're into lately, sizes, what you don't need…";
 
-/** When the list ends: after a day, or never */
-const EndsField: FC<StepProps> = ({ draft, change }) => (
-  <div className="flex flex-col gap-2.5">
-    <FieldLabel>does it end?</FieldLabel>
-    <div
-      role="radiogroup"
-      aria-label="does it end"
-      className="flex flex-wrap gap-2"
-    >
-      {[
-        { on: true, label: 'after a day', icon: faCalendarDay },
-        { on: false, label: 'keeps going', icon: faInfinity },
-      ].map(({ on, label, icon }) => (
-        <Chip
-          key={label}
-          role="radio"
-          aria-checked={draft.endsOn === on}
-          on={draft.endsOn === on}
-          icon={icon}
-          onClick={() => change({ endsOn: on })}
-        >
-          {label}
-        </Chip>
-      ))}
-    </div>
-    {draft.endsOn ? (
-      <>
-        <input
-          id="wish-date"
-          type="date"
-          aria-label="the day of the occasion"
-          value={draft.date}
-          onChange={(e) => change({ date: e.target.value })}
-          className="wish-field"
-        />
-        <p className="text-sm leading-snug text-(--w-soft)">
-          the list ends after this day.
-        </p>
-      </>
-    ) : (
-      <p className="text-sm leading-snug text-(--w-soft)">
-        it stays up until you delete it.
-      </p>
-    )}
-  </div>
-);
-
-export const occasionDone = (draft: Draft) =>
-  (!draft.endsOn || draft.date !== '') &&
+export const detailsDone = (draft: Draft) =>
   draft.title.trim() !== '' &&
   (draft.kind !== 'someone' || draft.forName.trim() !== '');
 
@@ -303,18 +304,28 @@ const FriendPicker: FC<{
   picked: Array<User>;
   onChange: (picked: Array<User>) => void;
   label: string;
-}> = ({ picked, onChange, label }) => {
+  /** What to say with no friends to pick */
+  empty?: ReactNode;
+  /** Friends not to offer */
+  exclude?: Array<string>;
+}> = ({
+  picked,
+  onChange,
+  label,
+  empty = <Message>no friends yet. add some on the daily doodle.</Message>,
+  exclude = [],
+}) => {
   const friends = useFriends();
   const [filter, setFilter] = useState('');
 
   if (friends.isPending) return <Loading />;
   if (friends.isError) return <Message error>{friends.error.message}</Message>;
-  if (friends.data.length === 0)
-    return <Message>no friends yet. add some on the daily doodle.</Message>;
+  const offered = friends.data.filter((f) => !exclude.includes(f.id));
+  if (offered.length === 0) return <>{empty}</>;
 
   const isPicked = (user: User) => picked.some((p) => p.id === user.id);
   const query = filter.trim().toLowerCase();
-  const shown = friends.data.filter(
+  const shown = offered.filter(
     (f) =>
       f.username.toLowerCase().includes(query) ||
       (f.fullName ?? '').toLowerCase().includes(query),
@@ -365,32 +376,75 @@ export const teamQuestion = (draft: Draft) =>
         question: "who's the other half of “us”?",
         sub: "they'll run it with you.",
       }
-    : draft.kind === 'someone'
+    : draft.kind === 'someone' && draft.forUser
       ? {
-          question: 'anyone running it with you?',
-          sub: `like ${draft.forName.trim() || 'their'}${draft.forName.trim() ? "'s" : ''} other parent.`,
+          question: 'anyone else running it with you?',
+          sub: `${firstName(draft.forUser)}'s on it already, since it's for them.`,
         }
-      : {
-          question: 'anyone helping you run it?',
-          sub: 'they can add things too.',
-        };
+      : draft.kind === 'someone'
+        ? {
+            question: 'anyone running it with you?',
+            sub: `like ${draft.forName.trim() || 'their'}${draft.forName.trim() ? "'s" : ''} other parent.`,
+          }
+        : {
+            question: 'anyone helping you run it?',
+            sub: 'they can add things too.',
+          };
 
-export const TeamStep: FC<StepProps> = ({ draft, change }) => (
-  <div className="flex flex-col gap-3">
-    <ChoiceCard
-      icon={faCheck}
-      title="just me"
-      selected={draft.admins.length === 0}
-      onSelect={() => change({ admins: [] })}
-    />
-    <span className="pt-1 italic text-(--w-soft)">or pick friends:</span>
-    <FriendPicker
-      label="who runs it with you"
-      picked={draft.admins}
-      onChange={(admins) => change({ admins })}
-    />
-  </div>
-);
+export const TeamStep: FC<
+  StepProps & {
+    /** Who made the list, when it's made: they stay on it. New lists are yours. */
+    maker?: User;
+  }
+> = ({ draft, change, maker }) => {
+  const me = useAuth().user;
+  // Who runs it whatever you pick, and why: you, whoever made it, and the friend it's for
+  const fixed: Array<{ user: User; why: string }> = [];
+  if (me) fixed.push({ user: me, why: 'you' });
+  if (maker && maker.id !== me?.id) fixed.push({ user: maker, why: 'made it' });
+  if (
+    draft.kind === 'someone' &&
+    draft.forUser &&
+    !fixed.some((f) => f.user.id === draft.forUser?.id)
+  )
+    fixed.push({ user: draft.forUser, why: "it's for them" });
+  const fixedIds = fixed.map((f) => f.user.id);
+  return (
+    <div className="flex flex-col gap-3">
+      <ul aria-label="runs it no matter what" className="flex flex-wrap gap-2">
+        {fixed.map(({ user, why }) => (
+          <li
+            key={user.id}
+            className="flex items-center gap-2 py-1 pl-1 pr-3.5 rounded-full border-[1.5px] border-dashed border-(--w-line) leading-none"
+          >
+            <Avatar user={user} size="md" />
+            {displayName(user)}
+            <span className="text-sm italic text-(--w-soft)">{why}</span>
+          </li>
+        ))}
+      </ul>
+      {fixed.length > 1 && (
+        <span className="text-sm leading-snug text-(--w-soft)">
+          the dashed ones always run it, so they can't be taken off.
+        </span>
+      )}
+      <span className="pt-2 italic text-(--w-soft)">and friends you pick:</span>
+      <FriendPicker
+        label="who runs it with you"
+        picked={draft.admins.filter((a) => !fixedIds.includes(a.id))}
+        exclude={fixedIds}
+        onChange={(admins) =>
+          change({
+            admins: [
+              ...draft.admins.filter((a) => fixedIds.includes(a.id)),
+              ...admins,
+            ],
+          })
+        }
+      />
+    </div>
+  );
+};
 
 // ---- 4. who can see it ----
 
@@ -408,7 +462,7 @@ export const VisibilityStep: FC<StepProps> = ({ draft, change }) => (
             key={visibility}
             icon={icon}
             title={title}
-            description={description(draft.admins.length > 0)}
+            description={description(runningWithYou(draft).length > 0)}
             selected={draft.visibility === visibility}
             onSelect={() => change({ visibility })}
           />
@@ -433,20 +487,31 @@ export const visibilityDone = (draft: Draft) =>
 
 // ---- 5. the surprise ----
 
-export const surpriseQuestion = (draft: Draft) => ({
-  question:
-    draft.admins.length > 0
-      ? "should you two see what's been bought?"
-      : "should you see what's been bought?",
-  sub:
-    draft.kind === 'someone'
-      ? `you're shopping for ${draft.forName.trim() || 'them'}, so probably yes.`
-      : "it's your list, so probably not.",
-});
+/**
+ * Whether there's a surprise to ask about. A list for someone's maker always sees who's
+ * getting what, so the question is only what the friends running it with them see.
+ */
+export const asksSurprise = (draft: Draft) =>
+  draft.kind !== 'someone' || runningWithYou(draft).length > 0;
+
+export const surpriseQuestion = (draft: Draft) =>
+  draft.kind === 'someone'
+    ? {
+        question: `should ${names(runningWithYou(draft))} see what's been bought?`,
+        sub: `you'll always see who's getting what for ${draft.forName.trim() || 'them'}.`,
+      }
+    : {
+        question:
+          draft.admins.length > 0
+            ? "should you two see what's been bought?"
+            : "should you see what's been bought?",
+        sub: "it's your list, so probably not.",
+      };
 
 export const SurpriseStep: FC<StepProps> = ({ draft, change }) => {
   const suggested = KIND_DEFAULTS[draft.kind].adminsSee;
-  const you = youAll(draft.admins.length + 1);
+  const you =
+    draft.kind === 'someone' ? 'they' : youAll(draft.admins.length + 1);
   return (
     <div
       role="radiogroup"

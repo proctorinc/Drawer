@@ -1,5 +1,4 @@
 import { Children, useEffect, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { Link, getRouteApi } from '@tanstack/react-router';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
@@ -36,6 +35,7 @@ import {
   Avatar,
   Avatars,
   Button,
+  Drawer,
   HeaderActions,
   IconButton,
   ItemImage,
@@ -44,6 +44,7 @@ import {
   Message,
   SectionHead,
   firstName,
+  listFaces,
   names,
   useConfirm,
 } from './ui';
@@ -65,6 +66,19 @@ const recipient = (list: WishList) =>
       : list.admins[0]
         ? firstName(list.admins[0])
         : 'them';
+
+/**
+ * Who a list's claims are kept from, as far as its adminsSee says. On a list for someone
+ * that's the friends its maker runs it with: the maker always sees everything.
+ */
+const keptFrom = (list: WishList) =>
+  list.kind === 'someone'
+    ? list.admins.filter((a) => a.id !== list.createdBy)
+    : list.admins;
+
+/** Whether everyone running the list sees who's getting what */
+const allSee = (list: WishList) =>
+  list.adminsSee === 'everything' || keptFrom(list).length === 0;
 
 /** The site's address for the list, to send to people */
 const shareURL = (id: string) => `${window.location.origin}/wish/${id}`;
@@ -130,8 +144,9 @@ const ListTools: FC<{ list: WishList }> = ({ list }) => {
  * people won't see
  */
 const listFacts = (list: WishList) => {
+  const others = keptFrom(list);
   if (list.role === 'admin') {
-    const you = youAll(list.admins.length);
+    const you = list.kind === 'someone' ? 'you' : youAll(list.admins.length);
     const seenBy =
       list.visibility === 'chosen'
         ? `just ${names(list.viewers)} can see it`
@@ -139,15 +154,29 @@ const listFacts = (list: WishList) => {
           ? 'your friends can see it'
           : 'anyone with the link can see it';
     const claims =
-      list.adminsSee === 'nothing'
+      list.youSee === 'nothing'
         ? "it's a surprise"
-        : list.adminsSee === 'taken'
+        : list.youSee === 'taken'
           ? `${you}'ll see what's taken, not by whom`
           : `${you} see who's getting what`;
-    return `${seenBy} · ${claims}`;
+    // The maker of a list for someone, told what the friends running it see
+    const theirs =
+      list.kind === 'someone' && list.youSee === 'everything' && !allSee(list)
+        ? list.adminsSee === 'nothing'
+          ? ` · ${names(others)} won't`
+          : ` · ${names(others)} just see what's taken`
+        : '';
+    return `${seenBy} · ${claims}${theirs}`;
   }
   if (list.ended) return '';
-  const them = list.kind === 'someone' ? names(list.admins) : recipient(list);
+  if (list.kind === 'someone') {
+    const sees = `${names(list.admins.filter((a) => !others.includes(a)))} can see who's getting what`;
+    if (allSee(list)) return `${names(list.admins)} can see who's getting what`;
+    return list.adminsSee === 'nothing'
+      ? `${sees}, not ${names(others)}`
+      : `${sees}; ${names(others)} just what's taken`;
+  }
+  const them = recipient(list);
   return list.adminsSee === 'nothing'
     ? `${them} won't see who's getting what`
     : list.adminsSee === 'taken'
@@ -179,11 +208,8 @@ const ClaimArea: FC<{ list: WishList; item: Item }> = ({ list, item }) => {
     body = (
       <span className="flex items-center gap-1.5 text-sm text-(--w-soft)">
         <Avatar user={item.claim.by} size="xs" />
-        {firstName(item.claim.by)}
-        {item.claim.bought ? ' got it' : "'s getting it"}
-        {item.claim.bought && (
-          <FontAwesomeIcon icon={faCheck} className="text-xs" />
-        )}
+        {firstName(item.claim.by)} got it
+        <FontAwesomeIcon icon={faCheck} className="text-xs" />
       </span>
     );
   } else if (item.claim) {
@@ -197,7 +223,8 @@ const ClaimArea: FC<{ list: WishList; item: Item }> = ({ list, item }) => {
   // Yours, or open to get: one button that flips between "I'll get it" and "bought"
   const yours = !!item.claim?.mine && !item.extra;
   const open = !item.claim && list.canClaim && !list.ended;
-  if (yours || open) {
+  const pressable = yours || open;
+  if (pressable) {
     const got = yours;
     body = (
       <Button
@@ -218,7 +245,14 @@ const ClaimArea: FC<{ list: WishList; item: Item }> = ({ list, item }) => {
   }
   if (!body && !error) return null;
   return (
-    <div className="flex flex-col gap-1.5 pt-2">
+    // The button sits above the card's own tap, so claiming doesn't open the link or
+    // the drawer
+    <div
+      className={cn(
+        'flex flex-col gap-1.5 pt-2',
+        pressable && 'relative z-[2]',
+      )}
+    >
       {body}
       {error && <Message error>{error.message}</Message>}
     </div>
@@ -234,13 +268,18 @@ const hostOf = (url: string) => {
   }
 };
 
-/** Changing a thing, in a sheet over the list: the cards are too narrow to edit in */
-const EditSheet: FC<{
+/**
+ * A thing opened up, in a drawer over the list: its fields to change, with saving and
+ * taking it off at the bottom. The cards are too narrow to edit in.
+ */
+const ItemDrawer: FC<{
   list: WishList;
   item: Item;
   onClose: () => void;
 }> = ({ list, item, onClose }) => {
   const edit = useEditItem(list.id);
+  const remove = useRemoveItem(list.id);
+  const confirm = useConfirm();
   const [draft, setDraft] = useState<ItemInput>({
     name: item.name,
     url: item.url,
@@ -249,47 +288,64 @@ const EditSheet: FC<{
     note: item.note,
     starred: item.starred,
   });
-  return createPortal(
-    <div
-      className="wish-theme fixed inset-0 z-40 flex items-end sm:items-center justify-center p-3 animate-rise"
-      style={{ backgroundColor: 'rgb(43 37 32 / 0.4)' }}
-      onClick={onClose}
-    >
-      <form
-        onClick={(e) => e.stopPropagation()}
-        onSubmit={(e) => {
-          e.preventDefault();
-          edit.mutate({ itemId: item.id, item: draft }, { onSuccess: onClose });
-        }}
-        className="flex flex-col gap-3 w-full max-w-md max-h-[90svh] overflow-y-auto p-4 rounded-3xl bg-(--w-page)"
-      >
-        <p className="px-1 text-2xl">change it</p>
-        <ItemFields item={draft} onChange={setDraft} autoFocus open />
-        {edit.isError && <Message error>{edit.error.message}</Message>}
-        <div className="flex gap-2">
-          <Button variant="soft" className="flex-1" onClick={onClose}>
-            cancel
+  const valid = !!draft.name.trim();
+  const save = () =>
+    edit.mutate({ itemId: item.id, item: draft }, { onSuccess: onClose });
+  const takeOff = async () => {
+    const ok = await confirm({
+      title: `take “${item.name}” off?`,
+      confirmLabel: 'take it off',
+      cancelLabel: 'keep it',
+    });
+    if (ok) remove.mutate(item.id, { onSuccess: onClose });
+  };
+  const busy = edit.isPending || remove.isPending;
+
+  return (
+    <Drawer
+      title="change it"
+      onClose={onClose}
+      footer={
+        <>
+          <Button
+            variant="soft"
+            icon={faTrash}
+            className="flex-1"
+            disabled={busy}
+            busy={remove.isPending}
+            onClick={() => void takeOff()}
+          >
+            take it off
           </Button>
           <Button
-            type="submit"
             className="flex-1"
-            disabled={!draft.name.trim() || edit.isPending}
+            disabled={!valid || busy}
             busy={edit.isPending}
+            onClick={save}
           >
-            save
+            {edit.isPending ? 'saving…' : 'save'}
           </Button>
-        </div>
+        </>
+      }
+    >
+      <form
+        className="flex flex-col gap-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (valid && !busy) save();
+        }}
+      >
+        <ItemFields item={draft} onChange={setDraft} open />
+        {edit.isError && <Message error>{edit.error.message}</Message>}
+        {remove.isError && <Message error>{remove.error.message}</Message>}
       </form>
-    </div>,
-    document.body,
+    </Drawer>
   );
 };
 
 const ItemCard: FC<{ list: WishList; item: Item }> = ({ list, item }) => {
   const [editing, setEditing] = useState(false);
   const [noPicture, setNoPicture] = useState(false);
-  const remove = useRemoveItem(list.id);
-  const confirm = useConfirm();
   // Someone else has it: it fades back so the open ones stand out
   const othersHaveIt =
     !!item.claim && !item.claim.mine && list.role === 'giver';
@@ -343,48 +399,45 @@ const ItemCard: FC<{ list: WishList; item: Item }> = ({ list, item }) => {
           must have
         </span>
       )}
-      {/* The list's runners get their pencil and bin floating on the card's corner */}
+      {/* A pencil on the corner says the card opens up to change; it's the whole card
+          that takes the tap */}
       {item.canEdit && (
-        <div className="absolute -top-2 -right-1.5 z-10 flex gap-1">
-          <IconButton
-            icon={faPen}
-            label="change it"
-            className="size-7 text-[0.65rem] bg-(--w-banner) shadow-[0_0_0_2px_var(--w-page)]"
-            onClick={() => setEditing(true)}
-          />
-          <IconButton
-            icon={faTrash}
-            label="take it off"
-            className="size-7 text-[0.65rem] bg-(--w-banner) shadow-[0_0_0_2px_var(--w-page)]"
-            onClick={() =>
-              void confirm({
-                title: `take “${item.name}” off?`,
-                confirmLabel: 'take it off',
-                cancelLabel: 'keep it',
-              }).then((ok) => ok && remove.mutate(item.id))
-            }
-          />
-        </div>
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-2 -right-1.5 z-10 grid place-items-center size-7 rounded-full bg-(--w-banner) text-[0.65rem] shadow-[0_0_0_2px_var(--w-page)]"
+        >
+          <FontAwesomeIcon icon={faPen} />
+        </span>
       )}
       <div
         className={cn(
-          'flex flex-col p-[7px] rounded-[1.4rem] bg-(--w-card) transition-opacity',
+          'relative flex flex-col p-[7px] rounded-[1.4rem] bg-(--w-card) transition-[opacity,background-color]',
           othersHaveIt && !struck && 'opacity-60',
+          (item.canEdit || item.url) && 'hover:bg-(--w-banner)',
         )}
       >
-        {item.url ? (
-          <a
-            href={item.url}
-            target="_blank"
-            rel="noreferrer noopener"
-            aria-hidden="true"
-            tabIndex={-1}
-          >
-            {plate}
-          </a>
+        {/* The whole card is one pressable, laid over it: for the list's runners it opens
+            the thing to change, for everyone else it goes to its link. Only the claim
+            button sits above it. */}
+        {item.canEdit ? (
+          <button
+            type="button"
+            aria-label={`change “${item.name}”`}
+            className="absolute inset-0 z-[1] rounded-[1.4rem] cursor-pointer"
+            onClick={() => setEditing(true)}
+          />
         ) : (
-          plate
+          item.url && (
+            <a
+              href={item.url}
+              target="_blank"
+              rel="noreferrer noopener"
+              aria-label={`${item.name} on ${hostOf(item.url)}`}
+              className="absolute inset-0 z-[1] rounded-[1.4rem]"
+            />
+          )
         )}
+        {plate}
         <div className="flex flex-col gap-1 px-1.5 pt-2.5 pb-1">
           <p
             title={item.name}
@@ -399,18 +452,13 @@ const ItemCard: FC<{ list: WishList; item: Item }> = ({ list, item }) => {
             <p className="flex items-center gap-2 min-w-0 text-sm">
               {item.price && <span className="shrink-0">{item.price}</span>}
               {item.url && (
-                <a
-                  href={item.url}
-                  target="_blank"
-                  rel="noreferrer noopener"
-                  className="flex items-center gap-1 min-w-0 text-(--w-soft) underline decoration-dotted hover:text-(--w-ink)"
-                >
+                <span className="flex items-center gap-1 min-w-0 text-(--w-soft) underline decoration-dotted">
                   <span className="truncate">{hostOf(item.url)}</span>
                   <FontAwesomeIcon
                     icon={faArrowUpRightFromSquare}
                     className="shrink-0 text-[0.6rem]"
                   />
-                </a>
+                </span>
               )}
             </p>
           )}
@@ -429,7 +477,7 @@ const ItemCard: FC<{ list: WishList; item: Item }> = ({ list, item }) => {
         </div>
       </div>
       {editing && (
-        <EditSheet list={list} item={item} onClose={() => setEditing(false)} />
+        <ItemDrawer list={list} item={item} onClose={() => setEditing(false)} />
       )}
     </div>
   );
@@ -549,8 +597,11 @@ const priceOf = (price: string) => {
   return match ? Number(match[0]) : null;
 };
 
-/** Someone's bought it (a giver's own extra being "bought" is just them bringing it) */
-const isBought = (item: Item) => !!item.claim?.bought && !item.extra;
+/**
+ * Someone's got it: a claim is always bought, even one only seen as "taken" (a giver's
+ * own extra being "bought" is just them bringing it)
+ */
+const isBought = (item: Item) => !!item.claim && !item.extra;
 
 /**
  * Items in the order picked, with what's been bought always sunk to the bottom; ones
@@ -636,9 +687,15 @@ const ListView: FC<{ list: WishList; justMade: boolean }> = ({
   const mine = list.items.filter((i) => i.claim?.mine);
   const when = occasionDate(list.date);
   const them = recipient(list);
-  const owner = list.kind === 'someone' ? names(list.admins) : them;
+  // Who givers' ideas and extras are kept from, unless everyone running it sees them
+  const owner = list.kind === 'someone' ? names(keptFrom(list)) : them;
+  const shownToAll = allSee(list);
   const myId = useAuth().user?.id;
   const facts = listFacts(list);
+  // On a list for someone, who runs it besides you and who it's for
+  const withYou = list.admins.filter(
+    (a) => a.id !== myId && a.id !== list.forUser?.id,
+  );
 
   return (
     <div className="flex flex-col gap-5 w-full pb-12">
@@ -653,14 +710,17 @@ const ListView: FC<{ list: WishList; justMade: boolean }> = ({
           <Title title={list.title} />
         </h1>
         <p className="flex items-center gap-2 text-(--w-deep)">
-          <Avatars users={list.admins} />
-          {isAdmin
-            ? list.admins.length > 1
-              ? `run by you & ${names(list.admins.filter((a) => a.id !== myId))}`
-              : 'your list'
-            : list.kind === 'someone'
-              ? `for ${list.forName}, from ${names(list.admins)}`
-              : `${them}'s list`}
+          {/* Who it's for, not who made it */}
+          <Avatars users={listFaces(list)} />
+          {isAdmin && list.kind === 'someone'
+            ? `for ${list.forUser?.id === myId ? 'you' : list.forName}${withYou.length > 0 ? `, with ${names(withYou)}` : ''}`
+            : isAdmin
+              ? list.admins.length > 1
+                ? `run by you & ${names(list.admins.filter((a) => a.id !== myId))}`
+                : 'your list'
+              : list.kind === 'someone'
+                ? `for ${list.forName}, from ${names(list.admins.filter((a) => a.id !== list.forUser?.id))}`
+                : `${them}'s list`}
         </p>
         {facts && (
           <p className="text-sm italic leading-snug text-(--w-soft)">{facts}</p>
@@ -693,9 +753,7 @@ const ListView: FC<{ list: WishList; justMade: boolean }> = ({
           <span className="grid place-items-center shrink-0 size-6 rounded-full bg-(--w-ink) text-(--w-cream) text-[0.65rem]">
             <FontAwesomeIcon icon={faCheck} />
           </span>
-          you're getting {mine.length} {mine.length === 1 ? 'thing' : 'things'}
-          {mine.some((i) => i.claim?.bought) &&
-            ` (${mine.filter((i) => i.claim?.bought).length} bought)`}
+          you got {mine.length} {mine.length === 1 ? 'thing' : 'things'}
         </p>
       )}
 
@@ -744,7 +802,7 @@ const ListView: FC<{ list: WishList; justMade: boolean }> = ({
           <Message>
             {isAdmin
               ? 'friends can claim these too.'
-              : list.adminsSee === 'everything'
+              : shownToAll
                 ? 'add an idea for everyone.'
                 : `only friends see these, not ${owner}.`}
           </Message>
@@ -766,7 +824,7 @@ const ListView: FC<{ list: WishList; justMade: boolean }> = ({
           <Message>
             {isAdmin
               ? 'friends got these.'
-              : list.adminsSee === 'everything'
+              : shownToAll
                 ? 'got something else? post it so nobody doubles up.'
                 : `got something else? post it so nobody doubles up. ${owner} won't see it.`}
           </Message>

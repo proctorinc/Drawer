@@ -108,7 +108,9 @@ func TestOnlyFriendsCanBeAdded(t *testing.T) {
 	}
 }
 
-// What the list's admins see of claims and suggestions, for each AdminsSee
+// What the list's admins see of claims and suggestions, for each AdminsSee. It's a list for
+// someone, so AdminsSee is what dee, running it with ann, sees: ann made it, and always sees
+// everything.
 func TestSurprise(t *testing.T) {
 	ctx := context.Background()
 	for _, tc := range []struct {
@@ -143,15 +145,19 @@ func TestSurprise(t *testing.T) {
 			if err := ClaimItem(ctx, db, id, bike, "bo"); err != nil {
 				t.Fatal(err)
 			}
-			if err := MarkBought(ctx, db, id, bike, "bo", true); err != nil {
-				t.Fatal(err)
-			}
-			if got := mustGet(t, db, id, "bo").Items[0].Claim; got == nil || !got.Mine || !got.Bought {
+			if got := mustGet(t, db, id, "bo").Items[0].Claim; got == nil || !got.Mine {
 				t.Errorf("bo's claim: %+v", got)
 			}
 
 			for _, admin := range []string{"ann", "dee"} {
 				list := mustGet(t, db, id, admin)
+				tc := tc
+				if admin == "ann" {
+					tc.seesClaim, tc.seesWho, tc.seesSuggestions, tc.canClaim = true, true, true, true
+				}
+				if want := map[bool]string{true: SeeEverything, false: tc.adminsSee}[admin == "ann"]; list.YouSee != want {
+					t.Errorf("%s: youSee %s, want %s", admin, list.YouSee, want)
+				}
 				if list.Role != RoleAdmin || list.CanClaim != tc.canClaim {
 					t.Errorf("%s: role %s, canClaim %v", admin, list.Role, list.CanClaim)
 				}
@@ -165,24 +171,32 @@ func TestSurprise(t *testing.T) {
 				if claim != nil && (claim.By != nil) != tc.seesWho {
 					t.Errorf("%s sees who: %+v", admin, claim.By)
 				}
-				if claim != nil && !tc.seesWho && claim.Bought {
-					t.Errorf("%s sees it's bought without seeing who", admin)
-				}
 			}
 
-			// The admins can't claim their own gifts unless they see everything anyway
-			err := ClaimItem(ctx, db, id, bike, "ann")
-			if tc.canClaim && !errors.Is(err, ErrTaken) {
+			// The other admins can't claim unless they see everything anyway; ann always can
+			if err := ClaimItem(ctx, db, id, bike, "ann"); !errors.Is(err, ErrTaken) {
 				t.Errorf("ann claiming a taken bike: %v", err)
 			}
+			err := ClaimItem(ctx, db, id, bike, "dee")
+			if tc.canClaim && !errors.Is(err, ErrTaken) {
+				t.Errorf("dee claiming a taken bike: %v", err)
+			}
 			if !tc.canClaim && !errors.Is(err, ErrForbidden) {
-				t.Errorf("ann claiming in a surprise list: %v", err)
+				t.Errorf("dee claiming in a surprise list: %v", err)
 			}
 			// Nor touch a suggestion kept from them
 			helmet := mustGet(t, db, id, "bo").Items[1].ID
-			err = RemoveItem(ctx, db, id, helmet, "ann")
+			err = RemoveItem(ctx, db, id, helmet, "dee")
 			if !tc.seesSuggestions && !errors.Is(err, ErrNotFound) {
-				t.Errorf("ann removing a hidden suggestion: %v", err)
+				t.Errorf("dee removing a hidden suggestion: %v", err)
+			}
+
+			// What dee sees is ann's to pick, not dee's
+			if err := Change(ctx, db, id, "dee", Update{Settings: settings(KindSomeone, VisibleFriends, SeeEverything), Admins: []string{}}); err != nil {
+				t.Fatal(err)
+			}
+			if got := mustGet(t, db, id, "dee").AdminsSee; got != tc.adminsSee {
+				t.Errorf("dee changed what dee sees to %s", got)
 			}
 		})
 	}
@@ -202,9 +216,6 @@ func TestClaims(t *testing.T) {
 	}
 	if err := Unclaim(ctx, db, id, book, "cy"); !errors.Is(err, ErrForbidden) {
 		t.Errorf("cy letting go of bo's book: %v", err)
-	}
-	if err := MarkBought(ctx, db, id, book, "cy", true); !errors.Is(err, ErrForbidden) {
-		t.Errorf("cy marking bo's book bought: %v", err)
 	}
 	if got := mustGet(t, db, id, "cy").Items[0].Claim; got == nil || got.Mine || got.By.ID != "bo" {
 		t.Errorf("cy sees bo's claim as %+v", got)
@@ -285,7 +296,7 @@ func TestExtras(t *testing.T) {
 		t.Fatal(err)
 	}
 	scarf := mustGet(t, db, id, "cy").Items[0]
-	if !scarf.Extra || scarf.Claim == nil || scarf.Claim.By.ID != "bo" || !scarf.Claim.Bought {
+	if !scarf.Extra || scarf.Claim == nil || scarf.Claim.By.ID != "bo" {
 		t.Errorf("cy sees bo's scarf as %+v (claim %+v)", scarf, scarf.Claim)
 	}
 	if err := ClaimItem(ctx, db, id, scarf.ID, "cy"); !errors.Is(err, ErrTaken) {
@@ -317,10 +328,16 @@ func TestEnded(t *testing.T) {
 	s.Date = "2026-12-25"
 	id := mustCreate(t, db, NewList{Settings: s, Items: []ItemInput{{Name: "book"}}})
 	forever := mustCreate(t, db, NewList{Settings: settings(KindMe, VisibleFriends, SeeNothing)})
+	if err := ClaimItem(ctx, db, id, mustGet(t, db, id, "bo").Items[0].ID, "bo"); err != nil {
+		t.Fatal(err)
+	}
 
 	today = func() string { return "2026-12-25" }
 	if mustGet(t, db, id, "bo").Ended {
 		t.Error("the list ended on its own day")
+	}
+	if claim := mustGet(t, db, id, "ann").Items[0].Claim; claim != nil {
+		t.Errorf("ann sees bo's claim before her list is over: %+v", claim)
 	}
 
 	today = func() string { return "2026-12-26" }
@@ -328,7 +345,15 @@ func TestEnded(t *testing.T) {
 	if !list.Ended || mustGet(t, db, forever, "bo").Ended {
 		t.Errorf("ended: %v, the one with no day: %v", list.Ended, mustGet(t, db, forever, "bo").Ended)
 	}
-	if err := ClaimItem(ctx, db, id, list.Items[0].ID, "bo"); !errors.Is(err, errEnded) {
+	// Once it's over, ann finds out who got her what; she still can't claim her own gifts
+	ann := mustGet(t, db, id, "ann")
+	if claim := ann.Items[0].Claim; claim == nil || claim.By == nil || claim.By.ID != "bo" || ann.YouSee != SeeEverything {
+		t.Errorf("ann after her list ended: claim %+v, youSee %s", claim, ann.YouSee)
+	}
+	if ann.CanClaim {
+		t.Error("ann can claim on her own ended surprise list")
+	}
+	if err := ClaimItem(ctx, db, id, list.Items[0].ID, "dee"); !errors.Is(err, errEnded) {
 		t.Errorf("claiming on an ended list: %v", err)
 	}
 	if err := AddItem(ctx, db, id, "bo", ItemInput{Name: "idea"}); !errors.Is(err, errEnded) {
@@ -345,5 +370,96 @@ func TestEnded(t *testing.T) {
 	mine, _ := Mine(ctx, db, "ann")
 	if len(mine) != 2 || !mine[0].Ended {
 		t.Errorf("ann's lists: %+v", mine)
+	}
+}
+
+// A list for a friend: they run it with its maker, it wears their face, and what they see of
+// the claims is what the maker picked
+func TestForAFriend(t *testing.T) {
+	ctx := context.Background()
+	db := newDB(t)
+	s := settings(KindSomeone, VisibleFriends, SeeNothing)
+	s.ForName, s.ForUserID = "Dee", "dee"
+	id := mustCreate(t, db, NewList{Settings: s, Items: []ItemInput{{Name: "scarf"}}})
+
+	dee := mustGet(t, db, id, "dee")
+	if dee.Role != RoleAdmin || dee.ForUser == nil || dee.ForUser.ID != "dee" || dee.YouSee != SeeNothing {
+		t.Fatalf("dee's view of her list: role %s, forUser %+v, youSee %s", dee.Role, dee.ForUser, dee.YouSee)
+	}
+	if mine, _ := Mine(ctx, db, "dee"); len(mine) != 1 || mine[0].ForUser == nil || mine[0].ForUser.ID != "dee" {
+		t.Errorf("dee's lists: %+v", mine)
+	}
+	scarf := dee.Items[0].ID
+	if err := ClaimItem(ctx, db, id, scarf, "bo"); err != nil {
+		t.Fatal(err)
+	}
+	if claim := mustGet(t, db, id, "dee").Items[0].Claim; claim != nil {
+		t.Errorf("dee sees bo's claim: %+v", claim)
+	}
+	if claim := mustGet(t, db, id, "ann").Items[0].Claim; claim == nil || claim.By == nil || claim.By.ID != "bo" {
+		t.Errorf("ann should see bo's claim: %+v", claim)
+	}
+
+	// Not for a friend any more: the name stays, the face and dee go
+	s.ForUserID = ""
+	if err := Change(ctx, db, id, "ann", Update{Settings: s, Admins: []string{}}); err != nil {
+		t.Fatal(err)
+	}
+	ann := mustGet(t, db, id, "ann")
+	if ann.ForUser != nil || len(ann.Admins) != 1 || ann.ForName != "Dee" {
+		t.Errorf("after unpicking dee: forUser %+v, admins %+v", ann.ForUser, ann.Admins)
+	}
+	// Only friends can be who it's for
+	s.ForUserID = "cy"
+	if err := Change(ctx, db, id, "ann", Update{Settings: s}); err == nil {
+		t.Error("ann made it for cy, who isn't her friend")
+	}
+	// Other kinds aren't for anyone
+	s = settings(KindMe, VisibleFriends, SeeNothing)
+	s.ForUserID = "dee"
+	if mine := mustGet(t, db, mustCreate(t, db, NewList{Settings: s}), "ann"); mine.ForUser != nil || len(mine.Admins) != 1 {
+		t.Errorf("a list of her own for dee: %+v", mine)
+	}
+}
+
+// Claiming a thing is buying it: there's no claimed-but-not-bought, in the app or the database
+func TestClaimIsBought(t *testing.T) {
+	ctx := context.Background()
+	db := newDB(t)
+	id := mustCreate(t, db, NewList{Settings: settings(KindMe, VisibleLink, SeeNothing)})
+	for _, name := range []string{"a book", "a lamp"} {
+		if err := AddItem(ctx, db, id, "ann", ItemInput{Name: name}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	items := mustGet(t, db, id, "bo").Items
+	book, lamp := items[0].ID, items[1].ID
+	if err := ClaimItem(ctx, db, id, book, "bo"); err != nil {
+		t.Fatal(err)
+	}
+	// Even a write that tries to leave it claimed but not bought comes out bought
+	if _, err := db.ExecContext(ctx, `UPDATE wishlist_items SET claimed_by = 'cy', claimed_at = CURRENT_TIMESTAMP WHERE id = ?`, lamp); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE wishlist_items SET bought_at = NULL WHERE id = ?`, book); err != nil {
+		t.Fatal(err)
+	}
+	var limbo int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM wishlist_items WHERE claimed_by IS NOT NULL AND bought_at IS NULL`).Scan(&limbo); err != nil {
+		t.Fatal(err)
+	}
+	if limbo != 0 {
+		t.Errorf("%d things claimed but not bought", limbo)
+	}
+	// Letting go clears both
+	if err := Unclaim(ctx, db, id, book, "bo"); err != nil {
+		t.Fatal(err)
+	}
+	var bought sql.NullTime
+	if err := db.QueryRowContext(ctx, `SELECT bought_at FROM wishlist_items WHERE id = ?`, book).Scan(&bought); err != nil {
+		t.Fatal(err)
+	}
+	if bought.Valid {
+		t.Errorf("the book's still bought after bo let go")
 	}
 }
