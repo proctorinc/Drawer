@@ -540,8 +540,14 @@ export const AddThings: FC<{
   onAdd: (items: Array<ItemInput>, bought: boolean) => Promise<unknown> | void;
   /** Ink for the page's main thing to do; soft for a side one */
   variant?: 'primary' | 'soft';
+  /**
+   * On a phone, a pill floating in the corner in thumb's reach (with this short label),
+   * like the home page's "new"; on a wide screen, the usual button
+   */
+  floating?: string;
   className?: string;
 }> = ({
+  floating,
   label,
   heading = 'add things',
   placeholder = 'cozy socks\na good cookbook $30\nhttps://…',
@@ -555,17 +561,33 @@ export const AddThings: FC<{
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const start = () => {
+    setError(undefined);
+    setOpen(true);
+  };
   return (
     <>
+      {floating && (
+        <button
+          type="button"
+          aria-label={label}
+          onClick={start}
+          className="sm:hidden fixed right-4 bottom-[max(1.25rem,env(safe-area-inset-bottom))] z-20 flex items-center gap-2 pl-5 pr-6 py-3.5 rounded-full bg-(--w-ink) text-(--w-cream) text-lg shadow-lg transition-[background-color,scale] duration-150 hover:bg-[#463d36] active:scale-95"
+        >
+          <FontAwesomeIcon icon={icon} className="text-sm" />
+          {floating}
+        </button>
+      )}
       <Button
         variant={variant}
         icon={icon}
-        onClick={() => {
-          setError(undefined);
-          setOpen(true);
-        }}
+        onClick={start}
         // Across a phone; on a wide screen, just as big as it needs
-        className={cn('w-full sm:w-auto sm:self-start sm:px-10', className)}
+        className={cn(
+          'w-full sm:w-auto sm:self-start sm:px-10',
+          floating && 'hidden sm:inline-flex',
+          className,
+        )}
       >
         {label}
       </Button>

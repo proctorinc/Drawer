@@ -10,7 +10,7 @@ import {
   listFaces,
   names,
 } from './ui';
-import { KINDS, occasionDate } from './words';
+import { KINDS, countdown, occasionDay } from './words';
 import type { ListSummary } from './types';
 import type { FC } from 'react';
 import useAuth from '@/auth/hooks/useAuth';
@@ -19,7 +19,7 @@ import useAuth from '@/auth/hooks/useAuth';
 const ListCard: FC<{ list: ListSummary }> = ({ list }) => {
   const myId = useAuth().user?.id;
   const kind = KINDS.find((k) => k.kind === list.kind)!;
-  const when = occasionDate(list.date);
+  const when = countdown(list.date);
   // A list for a friend: they're who it's for, not one of who it's from
   const from = list.admins.filter((a) => a.id !== list.forUser?.id);
   const whose =
@@ -57,7 +57,12 @@ const ListCard: FC<{ list: ListSummary }> = ({ list }) => {
               ` · ${list.itemCount} ${list.itemCount === 1 ? 'thing' : 'things'}`}
           </span>
           {when && (
-            <span className="text-sm italic text-(--w-soft)">{when}</span>
+            <span
+              title={occasionDay(list.date)}
+              className="text-sm italic text-(--w-soft)"
+            >
+              {when}
+            </span>
           )}
         </span>
         <FontAwesomeIcon

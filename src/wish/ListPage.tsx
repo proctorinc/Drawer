@@ -7,6 +7,7 @@ import {
   faCheck,
   faGear,
   faLightbulb,
+  faLinkSlash,
   faPen,
   faPlus,
   faShareNodes,
@@ -34,6 +35,7 @@ import {
   Avatar,
   Avatars,
   Button,
+  Chip,
   Drawer,
   HeaderActions,
   IconButton,
@@ -47,7 +49,9 @@ import {
   names,
   useConfirm,
 } from './ui';
-import { occasionDate, youAll } from './words';
+import { byStore, storeIcon, storeOf } from './stores';
+import { countdown, occasionDay, youAll } from './words';
+import type { Store } from './stores';
 import type { Item, ItemInput, WishList } from './types';
 import type { FC, ReactNode } from 'react';
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core';
@@ -258,13 +262,37 @@ const ClaimArea: FC<{ list: WishList; item: Item }> = ({ list, item }) => {
   );
 };
 
-/** "amazon.com", for a link's text */
-const hostOf = (url: string) => {
-  try {
-    return new URL(url).hostname.replace(/^www\./, '');
-  } catch {
-    return 'link';
-  }
+/** A shop's own icon in a small round plate; its first letter when it has none */
+const StoreLogo: FC<{ store: Store; size?: 'sm' | 'md' }> = ({
+  store,
+  size = 'sm',
+}) => {
+  const [missing, setMissing] = useState(false);
+  const icon = storeIcon(store);
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        'grid place-items-center shrink-0 overflow-hidden rounded-full bg-(--w-cream) text-(--w-soft) not-italic leading-none',
+        size === 'sm' ? 'size-4 text-[0.55rem]' : 'size-6 text-xs',
+      )}
+    >
+      {icon && !missing ? (
+        <img
+          src={icon}
+          alt=""
+          loading="lazy"
+          referrerPolicy="no-referrer"
+          onError={() => setMissing(true)}
+          className={size === 'sm' ? 'size-3' : 'size-4'}
+        />
+      ) : store.key ? (
+        store.name[0].toUpperCase()
+      ) : (
+        <FontAwesomeIcon icon={faLinkSlash} />
+      )}
+    </span>
+  );
 };
 
 /**
@@ -378,10 +406,12 @@ const ItemCard: FC<{ list: WishList; item: Item }> = ({ list, item }) => {
               SEARCH_PICTURE,
             )}
           />
-          {/* Says outright it's a stand-in, not the very thing */}
-          <span className="absolute left-2 bottom-2 px-2 py-0.5 rounded-full bg-(--w-card) text-xs italic text-(--w-soft)">
-            something like this
-          </span>
+          {/* The app's flower laid faintly over it: a stand-in, not the very thing */}
+          <img
+            src={MARK}
+            alt="a picture of something like it"
+            className="relative size-1/2 opacity-45"
+          />
         </>
       ) : (
         <img src={MARK} alt="" className="size-10 opacity-30" />
@@ -431,7 +461,7 @@ const ItemCard: FC<{ list: WishList; item: Item }> = ({ list, item }) => {
               href={item.url}
               target="_blank"
               rel="noreferrer noopener"
-              aria-label={`${item.name} on ${hostOf(item.url)}`}
+              aria-label={`${item.name} at ${storeOf(item.url).name}`}
               className="absolute inset-0 z-[1] rounded-[1.4rem]"
             />
           )
@@ -452,7 +482,8 @@ const ItemCard: FC<{ list: WishList; item: Item }> = ({ list, item }) => {
               {item.price && <span className="shrink-0">{item.price}</span>}
               {item.url && (
                 <span className="flex items-center gap-1 min-w-0 text-(--w-soft) underline decoration-dotted">
-                  <span className="truncate">{hostOf(item.url)}</span>
+                  <StoreLogo store={storeOf(item.url)} />
+                  <span className="truncate">{storeOf(item.url).name}</span>
                   <FontAwesomeIcon
                     icon={faArrowUpRightFromSquare}
                     className="shrink-0 text-[0.6rem]"
@@ -566,11 +597,16 @@ const ADD_MODES: Record<
  * Things to put on the list (an admin's), or a giver's ideas for it: ones they've already
  * bought post as gifts got off the list, so nobody else gets them too. Opens a sheet you can paste a whole list into.
  */
-const AddItem: FC<{ list: WishList; mode: AddMode }> = ({ list, mode }) => {
+const AddItem: FC<{ list: WishList; mode: AddMode; floating?: string }> = ({
+  list,
+  mode,
+  floating,
+}) => {
   const add = useAddItems(list.id);
   const { icon, open, heading, placeholder, submit, bought } = ADD_MODES[mode];
   return (
     <AddThings
+      floating={floating}
       icon={icon}
       label={open}
       heading={heading}
@@ -585,10 +621,11 @@ const AddItem: FC<{ list: WishList; mode: AddMode }> = ({ list, mode }) => {
   );
 };
 
-type Sort = 'added' | 'low' | 'high' | 'open';
+type Sort = 'added' | 'store' | 'low' | 'high' | 'open';
 
 const SORTS: Record<Sort, string> = {
   added: 'as added',
+  store: 'by store',
   low: 'price: low to high',
   high: 'price: high to low',
   open: 'not claimed first',
@@ -642,6 +679,52 @@ const mustHavesFirst = (items: Array<Item>, sort: Sort) => [
   ),
 ];
 
+/** How long until the list's day; tap it to see the day itself */
+const Countdown: FC<{ date: string }> = ({ date }) => {
+  const [showDay, setShowDay] = useState(false);
+  const left = countdown(date);
+  if (!left) return null;
+  return (
+    <button
+      type="button"
+      onClick={() => setShowDay((s) => !s)}
+      aria-label={`${left}, ${occasionDay(date)}`}
+      className="self-start text-sm italic text-(--w-soft) underline decoration-dotted underline-offset-4 cursor-pointer"
+    >
+      {showDay ? occasionDay(date) : left}
+    </button>
+  );
+};
+
+/** How much of the list has been bought, as a bar */
+const BoughtBar: FC<{ items: Array<Item> }> = ({ items }) => {
+  const things = items.filter((i) => !i.extra);
+  if (things.length === 0) return null;
+  const bought = things.filter(isBought).length;
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div
+        role="progressbar"
+        aria-label="bought"
+        aria-valuemin={0}
+        aria-valuemax={things.length}
+        aria-valuenow={bought}
+        className="h-2.5 rounded-full bg-(--w-card) overflow-hidden"
+      >
+        <div
+          className="h-full rounded-full bg-(--w-ink) transition-[width] duration-500"
+          style={{ width: `${(bought / things.length) * 100}%` }}
+        />
+      </div>
+      <p className="text-sm text-(--w-soft)">
+        {bought === things.length
+          ? 'everything’s bought'
+          : `${bought} of ${things.length} bought`}
+      </p>
+    </div>
+  );
+};
+
 /** A small menu for the order things show in */
 const SortMenu: FC<{
   sort: Sort;
@@ -668,27 +751,71 @@ const SortMenu: FC<{
   </label>
 );
 
+/**
+ * The shops things are from, as pills to see just one shop's things: shown once a list
+ * has things from more than one
+ */
+const StoreFilter: FC<{
+  items: Array<Item>;
+  store: string | null;
+  onChange: (store: string | null) => void;
+}> = ({ items, store, onChange }) => {
+  const groups = byStore(items);
+  if (groups.length < 2) return null;
+  return (
+    <div role="group" aria-label="stores" className="flex flex-wrap gap-2">
+      <Chip on={store === null} onClick={() => onChange(null)}>
+        all stores
+      </Chip>
+      {groups.map(({ store: s, items: things }) => (
+        <Chip
+          key={s.key}
+          on={store === s.key}
+          aria-pressed={store === s.key}
+          onClick={() => onChange(store === s.key ? null : s.key)}
+        >
+          <StoreLogo store={s} />
+          {s.name}
+          <span className="text-sm opacity-70">{things.length}</span>
+        </Chip>
+      ))}
+    </div>
+  );
+};
+
 const ListView: FC<{ list: WishList; justMade: boolean }> = ({
   list,
   justMade,
 }) => {
   const isAdmin = list.role === 'admin';
   const [sort, setSort] = useState<Sort>('added');
-  const own = list.items.filter((i) => !i.suggestedBy);
+  const [picked, setStore] = useState<string | null>(null);
+  // A shop whose things have all gone stops being picked
+  const store =
+    picked !== null && list.items.some((i) => storeOf(i.url).key === picked)
+      ? picked
+      : null;
+  const shown = list.items.filter(
+    (i) => store === null || storeOf(i.url).key === store,
+  );
+  const own = shown.filter((i) => !i.suggestedBy);
+  // By store, with every shop showing: a heading and its things for each
+  const grouped = sort === 'store' && store === null;
   const musts = sorted(own.filter(stillMust), sort);
   const rest = sorted(
     own.filter((i) => !stillMust(i)),
     sort,
   );
   const ideas = mustHavesFirst(
-    list.items.filter((i) => i.suggestedBy && !i.extra),
+    shown.filter((i) => i.suggestedBy && !i.extra),
     sort,
   );
-  const extras = list.items.filter((i) => i.extra);
+  const extras = shown.filter((i) => i.extra);
   // Givers can't add or claim once it's over; its runners still can
   const open = isAdmin || !list.ended;
   const mine = list.items.filter((i) => i.claim?.mine);
-  const when = occasionDate(list.date);
+  // Only for whoever sees what's taken: a surprise stays one
+  const seesBought = !isAdmin || list.youSee !== 'nothing';
   const them = recipient(list);
   // Who givers' ideas and extras are kept from, unless everyone running it sees them
   const owner = list.kind === 'someone' ? names(keptFrom(list)) : them;
@@ -701,14 +828,19 @@ const ListView: FC<{ list: WishList; justMade: boolean }> = ({
   );
 
   return (
-    <div className="flex flex-col gap-5 w-full pb-12">
+    <div
+      className={cn(
+        'flex flex-col gap-5 w-full pb-12',
+        isAdmin && 'pb-28 sm:pb-12',
+      )}
+    >
       {isAdmin && (
         <HeaderActions>
           <ListTools list={list} />
         </HeaderActions>
       )}
       <header className="flex flex-col gap-2.5 pt-2">
-        {when && <Kicker>{when}</Kicker>}
+        <Countdown date={list.date} />
         <h1 className="text-[2.6rem] leading-[1.02] tracking-[-0.01em] text-(--w-deep) break-words">
           <Title title={list.title} />
         </h1>
@@ -735,8 +867,11 @@ const ListView: FC<{ list: WishList; justMade: boolean }> = ({
         )}
       </header>
 
-      {/* Adding things is what its runners come back for, so it's first */}
-      {isAdmin && <AddItem list={list} mode="item" />}
+      {seesBought && <BoughtBar items={list.items} />}
+
+      {/* Adding things is what its runners come back for: on a phone it floats in the
+          corner, in thumb's reach */}
+      {isAdmin && <AddItem list={list} mode="item" floating="add" />}
 
       {list.ended && (
         <p className="px-4 py-3 rounded-2xl bg-(--w-banner) leading-snug">
@@ -764,7 +899,7 @@ const ListView: FC<{ list: WishList; justMade: boolean }> = ({
         <SectionHead
           count={own.length}
           aside={
-            own.length > 2 && (
+            list.items.filter((i) => !i.suggestedBy).length > 2 && (
               <SortMenu
                 sort={sort}
                 onChange={setSort}
@@ -775,21 +910,44 @@ const ListView: FC<{ list: WishList; justMade: boolean }> = ({
         >
           {isAdmin ? 'on the list' : `${them} would love`}
         </SectionHead>
+        <StoreFilter items={list.items} store={store} onChange={setStore} />
         {own.length === 0 && (
-          <Message>{isAdmin ? 'nothing yet.' : 'nothing on it yet.'}</Message>
+          <Message>
+            {store !== null
+              ? 'none of those on the list itself.'
+              : isAdmin
+                ? 'nothing yet.'
+                : 'nothing on it yet.'}
+          </Message>
         )}
+        {/* By store: each shop's things together, must haves first in each */}
+        {grouped &&
+          byStore(own).map(({ store: s, items }) => (
+            <div key={s.key} className="flex flex-col gap-1 pt-2">
+              <h3 className="flex items-center gap-2 text-lg">
+                <StoreLogo store={s} size="md" />
+                {s.name}
+                <span className="text-sm text-(--w-soft)">{items.length}</span>
+              </h3>
+              <Masonry label={s.name}>
+                {mustHavesFirst(items, 'added').map((item) => (
+                  <ItemCard key={item.id} list={list} item={item} />
+                ))}
+              </Masonry>
+            </div>
+          ))}
         {/* Must haves on top, then everything else, each in the order picked */}
-        {musts.length > 0 && (
+        {!grouped && musts.length > 0 && (
           <Masonry label="must haves">
             {musts.map((item) => (
               <ItemCard key={item.id} list={list} item={item} />
             ))}
           </Masonry>
         )}
-        {musts.length > 0 && rest.length > 0 && (
+        {!grouped && musts.length > 0 && rest.length > 0 && (
           <Kicker className="pt-2">everything else</Kicker>
         )}
-        {rest.length > 0 && (
+        {!grouped && rest.length > 0 && (
           <Masonry>
             {rest.map((item) => (
               <ItemCard key={item.id} list={list} item={item} />

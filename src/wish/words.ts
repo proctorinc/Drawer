@@ -118,6 +118,23 @@ export const ADMINS_SEE: Record<
   },
 };
 
+/** "sat, dec 25", or "" with no date */
+export const occasionDay = (date: string) =>
+  date ? format(parseISO(date), 'EEE, MMM d').toLowerCase() : '';
+
+/** "21 days to go", "tomorrow!", "today!" or "ended"; "" with no date */
+export const countdown = (date: string) => {
+  if (!date) return '';
+  const days = differenceInCalendarDays(parseISO(date), new Date());
+  return days === 0
+    ? 'today!'
+    : days === 1
+      ? 'tomorrow!'
+      : days > 1
+        ? `${days} days to go`
+        : 'ended';
+};
+
 /** "sat, dec 25 · in 21 days", or "" with no date */
 export const occasionDate = (date: string) => {
   if (!date) return '';
