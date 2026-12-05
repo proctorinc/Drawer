@@ -205,3 +205,47 @@ func TestPreviewFetches(t *testing.T) {
 		t.Errorf("a javascript: link: %v", err)
 	}
 }
+
+// Amazon's app shares a sentence and a title around its link
+func TestCleanLinkFromShareText(t *testing.T) {
+	for in, want := range map[string]string{
+		"Check out this item on Amazon\n\nSony WH-1000XM5 Headphones\nhttps://a.co/d/0aBcDeF": "https://a.co/d/0aBcDeF",
+		"Sony WH-1000XM5 Headphones https://a.co/d/0aBcDeF.":                                 "https://a.co/d/0aBcDeF",
+		"amazon.com/dp/B000000001":                                                           "https://amazon.com/dp/B000000001",
+	} {
+		u, err := cleanLink(in)
+		if err != nil || u.String() != want {
+			t.Errorf("%q: %v %v, want %s", in, u, err, want)
+		}
+	}
+	if _, err := cleanLink("just some words"); err == nil {
+		t.Error("words with no link were taken as a link")
+	}
+}
+
+// A short link whose Amazon product page turns us away keeps the product's link
+func TestPreviewKeepsAmazonProductFromShortLink(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.Host, "www.amazon.com") {
+			http.Error(w, "robot check", http.StatusServiceUnavailable)
+			return
+		}
+		http.Redirect(w, r, "http://www.amazon.com/Kite/dp/B000000001?ref_=cm_sw_r", http.StatusMovedPermanently)
+	}))
+	defer srv.Close()
+
+	p := newPreviewer(true)
+	// Every address goes to the test server, Amazon's included
+	addr := srv.Listener.Addr().String()
+	p.client.Transport = &http.Transport{DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, network, addr)
+	}}
+
+	got, err := p.Preview(context.Background(), "Check out this item on Amazon\nKite "+srv.URL+"/d/0aBcDeF")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.URL != "https://www.amazon.com/dp/B000000001" {
+		t.Errorf("short link's preview: %+v", got)
+	}
+}

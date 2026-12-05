@@ -105,6 +105,11 @@ func newPreviewer(allowPrivate bool) *previewer {
 			if req.URL.Scheme != "http" && req.URL.Scheme != "https" {
 				return errBlocked
 			}
+			// Amazon's short links (a.co/d/…) go to its product page, which often turns
+			// us away: where they were headed is still the product
+			if seen, ok := req.Context().Value(amazonLandingKey{}).(*url.URL); ok && isAmazon(req.URL) && asinPath.MatchString(req.URL.Path) {
+				*seen = *req.URL
+			}
 			return nil
 		},
 	}
@@ -122,10 +127,26 @@ func privateIP(ip net.IP) bool {
 		(ip.To4() != nil && ip.To4()[0] == 0)
 }
 
-// cleanLink is a pasted link as a URL to fetch: "amazon.com/…" gets its https, and
-// anything that isn't a web address is refused
+// amazonLandingKey carries a fetch's *url.URL for the Amazon product page its redirects
+// headed to, if any
+type amazonLandingKey struct{}
+
+// linkInText is the first web address in a run of text: apps' share buttons send a
+// sentence and a title around the link ("Check out this item on Amazon … https://a.co/d/…")
+var linkInText = regexp.MustCompile(`https?://[^\s<>"'` + "`" + `]+`)
+
+// cleanLink is a pasted link as a URL to fetch: "amazon.com/…" gets its https, a link
+// shared with words around it is just the link, and anything that isn't a web address
+// is refused
 func cleanLink(raw string) (*url.URL, error) {
 	raw = strings.TrimSpace(raw)
+	if strings.ContainsAny(raw, " \t\r\n") {
+		found := linkInText.FindString(raw)
+		if found == "" {
+			return nil, invalid("That link doesn't look right")
+		}
+		raw = strings.TrimRight(found, ".,;:!?)'\"")
+	}
 	if !strings.Contains(raw, "://") {
 		raw = "https://" + raw
 	}
@@ -152,11 +173,16 @@ func (p *previewer) Preview(ctx context.Context, raw string) (Preview, error) {
 	}
 	p.mu.Unlock()
 
-	preview, err := p.fetch(ctx, u)
+	landing := &url.URL{}
+	preview, err := p.fetch(context.WithValue(ctx, amazonLandingKey{}, landing), u)
 	if err != nil {
-		// A shop that turned us away (Amazon often does) still leaves a usable link
+		// A shop that turned us away (Amazon often does) still leaves a usable link, and
+		// a short link that got as far as an Amazon product keeps that product's
 		log.Printf("wishlist preview %s: %v", u.Host, err)
 		preview = Preview{URL: tidyURL(u).String()}
+		if landing.Host != "" {
+			preview.URL = linkFor(u, landing)
+		}
 	}
 
 	p.mu.Lock()

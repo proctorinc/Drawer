@@ -10,6 +10,7 @@ import {
 } from '@fortawesome/free-solid-svg-icons';
 import { faStar as faStarOutline } from '@fortawesome/free-regular-svg-icons';
 import { fetchPreview } from './api';
+import { parseItems } from './parseItems';
 import { IconButton } from './ui';
 import type { ItemInput } from './types';
 import type { FC } from 'react';
@@ -137,9 +138,23 @@ export const ItemFields: FC<{
           // looked up, once it's all in
           onPaste={(e) => {
             const pasted = e.clipboardData.getData('text');
-            if (item.name.trim() === '' && looksLikeLink(pasted)) {
+            if (item.name.trim() !== '') return;
+            if (looksLikeLink(pasted)) {
               e.preventDefault();
               moveToLink(pasted);
+              return;
+            }
+            // An app's share ("Check out this item on Amazon… https://a.co/d/…"): its
+            // link goes to the link, and its title (if it gave one) is the name
+            const shared = parseItems(pasted);
+            if (shared.length === 1 && shared[0].url) {
+              e.preventDefault();
+              setMore(true);
+              set({
+                name: shared[0].name,
+                url: shared[0].url,
+                price: item.price || shared[0].price,
+              });
             }
           }}
           onBlur={() => {

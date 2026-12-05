@@ -25,6 +25,11 @@ const PRICE =
 const STAR =
   /(?:⭐️?|🌟|★|\*\*\*?|!!+|\(must[- ]?have\)|\bmust[- ]?have\b:?|\(top pick\))/giu;
 
+// What an app's share button wraps around a link: Amazon's "Check out this item on
+// Amazon" line, and the "Amazon.com: " its titles start with
+const SHARE_WORDS =
+  /^(?:(?:check (?:this|it) out|check out this(?: \w+)?|look what i found|i found this)\b[^\n]*?\b(?:on|at) amazon\b[\s:!.]*|amazon(?:\.[a-z.]+)?\s*:\s*)/i;
+
 /** Trailing ")", "." or "," a link picked up from the sentence around it */
 const trimLink = (link: string) => {
   let l = link.replace(/[.,;:!?'"]+$/, '');
@@ -53,6 +58,7 @@ const readLine = (raw: string): Line | null => {
 
   const links = [...text.matchAll(LINK)].map((m) => trimLink(m[0]));
   for (const link of links) text = text.replace(link, ' ');
+  text = text.trim().replace(SHARE_WORDS, '');
 
   let starred = false;
   text = text.replace(STAR, () => {

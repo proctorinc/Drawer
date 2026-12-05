@@ -11,6 +11,31 @@ const pick = (text: string) =>
   }));
 
 describe('parseItems', () => {
+  it("reads Amazon's share text as one thing, named by its title", () => {
+    expect(
+      pick(
+        'Check out this item on Amazon\n\nSony WH-1000XM5 Headphones\nhttps://a.co/d/0aBcDeF',
+      ),
+    ).toEqual([
+      {
+        name: 'Sony WH-1000XM5 Headphones',
+        url: 'https://a.co/d/0aBcDeF',
+        price: '',
+        note: '',
+        starred: false,
+      },
+    ]);
+    expect(
+      pick('Amazon.com: Rainbow Kite https://a.co/d/0aBcDeF').map((i) => [
+        i.name,
+        i.url,
+      ]),
+    ).toEqual([['Rainbow Kite', 'https://a.co/d/0aBcDeF']]);
+    expect(
+      pick('Check out this deal on Amazon: Kite https://a.co/d/x1')[0].name,
+    ).toBe('Kite');
+  });
+
   it('reads one thing per line, dropping bullets and numbers', () => {
     expect(
       parseItems(
