@@ -23,9 +23,9 @@ func newDB(t *testing.T) *sql.DB {
 }
 
 func settings(kind, visibility, adminsSee string) Settings {
-	s := Settings{Kind: kind, Title: "Judah's birthday", Description: "  He's turning 4 and loves dinosaurs ", Visibility: visibility, AdminsSee: adminsSee}
+	s := Settings{Kind: kind, Title: "Robin's birthday", Description: "  Turning 6 and into everything that rolls ", Visibility: visibility, AdminsSee: adminsSee}
 	if kind == KindSomeone {
-		s.ForName = "Judah"
+		s.ForName = "Robin"
 	}
 	return s
 }
@@ -232,7 +232,7 @@ func TestChangeKeepsTheMaker(t *testing.T) {
 		t.Fatal(err)
 	}
 	list := mustGet(t, db, id, "ann")
-	if list.Description != "He's turning 4 and loves dinosaurs" {
+	if list.Description != "Turning 6 and into everything that rolls" {
 		t.Errorf("description: %q", list.Description)
 	}
 	if len(list.Admins) != 2 || list.Admins[0].ID != "ann" || list.AdminsSee != SeeTaken {

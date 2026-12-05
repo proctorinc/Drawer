@@ -1,5 +1,5 @@
 // How Wishlist talks about a list, which depends on who it's for: "my birthday" or
-// "Judah's birthday", "you'll see" or "you two will see".
+// "Robin's birthday", "you'll see" or "you two will see".
 import {
   faBabyCarriage,
   faCakeCandles,
@@ -63,7 +63,7 @@ export type Occasion = {
   id: string;
   label: string;
   icon: IconDefinition;
-  /** The list's name, from whose it is ("my", "Judah's", "our") */
+  /** The list's name, from whose it is ("my", "Robin's", "our") */
   title: (whose: string) => string;
   /** Its usual day, if it has one */
   date?: () => string;
@@ -124,7 +124,7 @@ export const OCCASIONS: Array<Occasion> = [
   },
 ];
 
-/** "my", "Judah's", "our": whose list it is, as its maker says it */
+/** "my", "Robin's", "our": whose list it is, as its maker says it */
 export const whose = (kind: ListKind, forName: string) => {
   if (kind === 'me') return 'my';
   if (kind === 'us') return 'our';

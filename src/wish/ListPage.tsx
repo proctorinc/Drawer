@@ -63,7 +63,7 @@ const recipient = (list: WishList) =>
 /** The site's address for the list, to send to people */
 const shareURL = (id: string) => `${window.location.origin}/wish/${id}`;
 
-/** "Judah's birthday" with its last word in italics, the way the list's name is set */
+/** "Robin's birthday" with its last word in italics, the way the list's name is set */
 const Title: FC<{ title: string }> = ({ title }) => {
   const words = title.trim().split(/\s+/);
   if (words.length < 2) return <>{title}</>;

@@ -143,7 +143,7 @@ export const OccasionStep: FC<StepProps & { autoFocus?: boolean }> = ({
       <TextField
         id="wish-for-name"
         label="what's their name?"
-        placeholder="Judah"
+        placeholder="their first name"
         autoFocus={autoFocus}
         value={draft.forName}
         maxLength={40}

@@ -134,7 +134,7 @@ const AskFullName = () => {
         id="wish-full-name"
         autoFocus
         autoComplete="name"
-        placeholder="Ann Lee"
+        placeholder="first and last name"
         maxLength={80}
         value={name}
         onChange={(e) => {
