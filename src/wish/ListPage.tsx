@@ -4,7 +4,6 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
   faArrowDownWideShort,
   faArrowUpRightFromSquare,
-  faBagShopping,
   faCheck,
   faGear,
   faLightbulb,
@@ -525,7 +524,7 @@ const Masonry: FC<{ children: ReactNode; label?: string }> = ({
   );
 };
 
-type AddMode = 'item' | 'idea' | 'extra';
+type AddMode = 'item' | 'idea';
 
 const ADD_MODES: Record<
   AddMode,
@@ -534,7 +533,9 @@ const ADD_MODES: Record<
     open: string;
     heading: string;
     placeholder: string;
-    submit: (n: number) => string;
+    submit: (n: number, bought: boolean) => string;
+    /** Offers "I already bought it", which posts them as gifts got off the list */
+    bought?: string;
   }
 > = {
   item: {
@@ -549,24 +550,25 @@ const ADD_MODES: Record<
     open: 'suggest something',
     heading: 'suggest something',
     placeholder: 'an idea or a link',
-    submit: (n) => (n === 1 ? 'suggest it' : `suggest ${n} things`),
-  },
-  extra: {
-    icon: faBagShopping,
-    open: 'I got something else',
-    heading: 'what did you get?',
-    placeholder: 'what you got',
-    submit: (n) => (n === 1 ? 'post it' : `post ${n} things`),
+    submit: (n, bought) =>
+      bought
+        ? n === 1
+          ? 'post it as bought'
+          : `post ${n} as bought`
+        : n === 1
+          ? 'suggest it'
+          : `suggest ${n} things`,
+    bought: 'I already bought it',
   },
 };
 
 /**
- * Things to put on the list (an admin's), ideas for it, or gifts a giver got that weren't
- * on it, posted so nobody else gets them too. Opens a sheet you can paste a whole list into.
+ * Things to put on the list (an admin's), or a giver's ideas for it: ones they've already
+ * bought post as gifts got off the list, so nobody else gets them too. Opens a sheet you can paste a whole list into.
  */
 const AddItem: FC<{ list: WishList; mode: AddMode }> = ({ list, mode }) => {
   const add = useAddItems(list.id);
-  const { icon, open, heading, placeholder, submit } = ADD_MODES[mode];
+  const { icon, open, heading, placeholder, submit, bought } = ADD_MODES[mode];
   return (
     <AddThings
       icon={icon}
@@ -574,9 +576,10 @@ const AddItem: FC<{ list: WishList; mode: AddMode }> = ({ list, mode }) => {
       heading={heading}
       placeholder={placeholder}
       submitLabel={submit}
+      boughtLabel={bought}
       variant={mode === 'item' ? 'primary' : 'soft'}
-      onAdd={(items) =>
-        add.mutateAsync(items.map((i) => ({ ...i, extra: mode === 'extra' })))
+      onAdd={(items, got) =>
+        add.mutateAsync(items.map((i) => ({ ...i, extra: got })))
       }
     />
   );
@@ -795,16 +798,17 @@ const ListView: FC<{ list: WishList; justMade: boolean }> = ({
         )}
       </section>
 
-      {/* Givers' ideas: for the other givers, and the admins only when nothing's a surprise */}
-      {((!isAdmin && open) || ideas.length > 0) && (
+      {/* Givers' ideas, and gifts they got off the list (posted so nobody doubles up):
+          for the other givers, and the admins only when nothing's a surprise */}
+      {((!isAdmin && open) || ideas.length > 0 || extras.length > 0) && (
         <section className="flex flex-col gap-3 pt-4">
           <SectionHead>ideas from friends</SectionHead>
           <Message>
             {isAdmin
               ? 'friends can claim these too.'
               : shownToAll
-                ? 'add an idea for everyone.'
-                : `only friends see these, not ${owner}.`}
+                ? 'add an idea, or something you already got.'
+                : `add an idea, or something you already got. only friends see these, not ${owner}.`}
           </Message>
           {ideas.length > 0 && (
             <Masonry>
@@ -813,29 +817,17 @@ const ListView: FC<{ list: WishList; justMade: boolean }> = ({
               ))}
             </Masonry>
           )}
-          {!isAdmin && open && <AddItem list={list} mode="idea" />}
-        </section>
-      )}
-
-      {/* Gifts got off the list, posted so nobody doubles up on them either */}
-      {((!isAdmin && open) || extras.length > 0) && (
-        <section className="flex flex-col gap-3 pt-4">
-          <SectionHead>gifts not on the list</SectionHead>
-          <Message>
-            {isAdmin
-              ? 'friends got these.'
-              : shownToAll
-                ? 'got something else? post it so nobody doubles up.'
-                : `got something else? post it so nobody doubles up. ${owner} won't see it.`}
-          </Message>
           {extras.length > 0 && (
-            <Masonry>
-              {extras.map((item) => (
-                <ItemCard key={item.id} list={list} item={item} />
-              ))}
-            </Masonry>
+            <>
+              <Kicker className="pt-2">got off the list</Kicker>
+              <Masonry label="got off the list">
+                {extras.map((item) => (
+                  <ItemCard key={item.id} list={list} item={item} />
+                ))}
+              </Masonry>
+            </>
           )}
-          {!isAdmin && open && <AddItem list={list} mode="extra" />}
+          {!isAdmin && open && <AddItem list={list} mode="idea" />}
         </section>
       )}
     </div>

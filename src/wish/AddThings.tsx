@@ -6,6 +6,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
+  faBagShopping,
+  faCheck,
   faGift,
   faPlus,
   faSpinner,
@@ -15,7 +17,7 @@ import {
 import { faStar as faStarOutline } from '@fortawesome/free-regular-svg-icons';
 import { fetchImages, fetchPreview } from './api';
 import { parseItems } from './parseItems';
-import { Button, IconButton, useConfirm } from './ui';
+import { Button, Chip, IconButton, useConfirm } from './ui';
 import type { ParsedItem } from './parseItems';
 import type { ItemInput } from './types';
 import type { FC } from 'react';
@@ -314,15 +316,27 @@ const Row: FC<{
 const AddThingsSheet: FC<{
   heading: string;
   placeholder: string;
-  /** "add 3 things", for the button */
-  submitLabel: (count: number) => string;
+  /** "add 3 things", for the button; `bought` when the bought toggle's on */
+  submitLabel: (count: number, bought: boolean) => string;
+  /** A toggle under the box for "I already bought it", off to start */
+  boughtLabel?: string;
   busy?: boolean;
   error?: string;
-  onAdd: (items: Array<ItemInput>) => void;
+  onAdd: (items: Array<ItemInput>, bought: boolean) => void;
   onClose: () => void;
-}> = ({ heading, placeholder, submitLabel, busy, error, onAdd, onClose }) => {
+}> = ({
+  heading,
+  placeholder,
+  submitLabel,
+  boughtLabel,
+  busy,
+  error,
+  onAdd,
+  onClose,
+}) => {
   const confirm = useConfirm();
   const [text, setText] = useState('');
+  const [bought, setBought] = useState(false);
   const [edits, setEdits] = useState<Partial<Record<string, Edit>>>({});
   const [finishing, setFinishing] = useState(false);
   const parsed = useMemo(() => parseItems(text), [text]);
@@ -366,7 +380,10 @@ const AddThingsSheet: FC<{
       return;
     }
     setFinishing(false);
-    onAdd(items().filter((i) => i.name));
+    onAdd(
+      items().filter((i) => i.name),
+      bought,
+    );
   };
 
   useEffect(() => {
@@ -476,6 +493,18 @@ const AddThingsSheet: FC<{
 
         <div className="flex flex-col gap-2 px-5 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))]">
           {error && <p className="px-1 text-sm text-[#a33]">{error}</p>}
+          {boughtLabel && (
+            <Chip
+              on={bought}
+              dashed
+              aria-pressed={bought}
+              icon={bought ? faCheck : faBagShopping}
+              onClick={() => setBought((b) => !b)}
+              className="self-start"
+            >
+              {boughtLabel}
+            </Chip>
+          )}
           <Button
             className="w-full"
             disabled={count === 0 || busy}
@@ -487,7 +516,7 @@ const AddThingsSheet: FC<{
               ? 'finishing up…'
               : count === 0
                 ? 'add things'
-                : submitLabel(count)}
+                : submitLabel(count, bought)}
           </Button>
         </div>
       </div>
@@ -505,8 +534,10 @@ export const AddThings: FC<{
   icon?: IconDefinition;
   heading?: string;
   placeholder?: string;
-  submitLabel?: (count: number) => string;
-  onAdd: (items: Array<ItemInput>) => Promise<unknown> | void;
+  submitLabel?: (count: number, bought: boolean) => string;
+  /** Offers "I already bought it" in the sheet, off to start; passed to onAdd */
+  boughtLabel?: string;
+  onAdd: (items: Array<ItemInput>, bought: boolean) => Promise<unknown> | void;
   /** Ink for the page's main thing to do; soft for a side one */
   variant?: 'primary' | 'soft';
   className?: string;
@@ -515,6 +546,7 @@ export const AddThings: FC<{
   heading = 'add things',
   placeholder = 'cozy socks\na good cookbook $30\nhttps://…',
   submitLabel = (n) => (n === 1 ? 'add it' : `add ${n} things`),
+  boughtLabel,
   onAdd,
   icon = faPlus,
   variant = 'soft',
@@ -542,14 +574,15 @@ export const AddThings: FC<{
           heading={heading}
           placeholder={placeholder}
           submitLabel={submitLabel}
+          boughtLabel={boughtLabel}
           busy={busy}
           error={error}
           onClose={() => setOpen(false)}
-          onAdd={async (items) => {
+          onAdd={async (items, bought) => {
             setBusy(true);
             setError(undefined);
             try {
-              await onAdd(items);
+              await onAdd(items, bought);
               setOpen(false);
             } catch (e) {
               setError((e as Error).message);
