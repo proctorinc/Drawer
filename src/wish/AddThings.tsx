@@ -532,7 +532,8 @@ export const AddThings: FC<{
           setError(undefined);
           setOpen(true);
         }}
-        className={cn('w-full', className)}
+        // Across a phone; on a wide screen, just as big as it needs
+        className={cn('w-full sm:w-auto sm:self-start sm:px-10', className)}
       >
         {label}
       </Button>

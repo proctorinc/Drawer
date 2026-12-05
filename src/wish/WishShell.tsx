@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, Outlet } from '@tanstack/react-router';
+import { Link, Outlet, useRouterState } from '@tanstack/react-router';
 import { SignIn, useUser } from '@clerk/react';
 import { BRAND, MARK } from './brand';
 import {
@@ -171,10 +171,25 @@ const AskFullName = () => {
 
 /** Wishlist's own door: signing in (or up), then your real name, happen right here */
 const SignInGate = ({ children }: { children: ReactNode }) => {
-  const { user, isAuthenticated, isSignedIn, needsProfile, isFetching } =
-    useAuth();
+  const { user, isAuthenticated } = useAuth();
+  if (isAuthenticated && user?.fullName) return children;
+  // The door's questions keep to a phone's width, however wide the window
+  return (
+    <Narrow>
+      <Door />
+    </Narrow>
+  );
+};
 
-  if (isAuthenticated) return user?.fullName ? children : <AskFullName />;
+/** A column a phone wide, centered */
+const Narrow = ({ children }: { children: ReactNode }) => (
+  <div className="flex flex-col items-center w-full max-w-md">{children}</div>
+);
+
+/** Whatever comes before the app: signing in, a username, your real name */
+const Door = () => {
+  const { isAuthenticated, isSignedIn, needsProfile, isFetching } = useAuth();
+  if (isAuthenticated) return <AskFullName />;
   if (needsProfile) return <PickUsername />;
   // No Clerk under DEV_AUTH_BYPASS: you're signed in as the dev user once /me answers
   if (!isFetching && !isSignedIn && !Config.DEV_AUTH_BYPASS)
@@ -201,11 +216,19 @@ const SignInGate = ({ children }: { children: ReactNode }) => {
  */
 const WishShell = () => {
   useTabBrand();
+  // The lists and the home page spread out on a wide screen; making and changing a
+  // list are one question at a time, so they keep to a phone's width
+  const wide = useRouterState({
+    select: (state) => {
+      const path = state.location.pathname.replace(/\/$/, '');
+      return path === '/wish' || /^\/wish\/(?!new$)[^/]+$/.test(path);
+    },
+  });
   return (
     <ConfirmProvider>
       <div className="wish-theme flex justify-center min-h-svh">
-        <div className="flex flex-col w-full max-w-md">
-          <header className="flex items-center px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-2">
+        <div className="flex flex-col w-full max-w-7xl">
+          <header className="flex items-center px-4 sm:px-6 lg:px-8 pt-[max(1rem,env(safe-area-inset-top))] pb-2">
             <Link to="/wish" className="flex items-center gap-1.5">
               <span className="grid place-items-center size-9 rounded-full bg-(--w-card)">
                 <img src={MARK} alt="" className="size-6" />
@@ -214,9 +237,15 @@ const WishShell = () => {
             </Link>
             <div id={HEADER_ACTIONS} className="flex gap-1.5 ml-auto" />
           </header>
-          <main className="flex flex-col flex-1 items-center px-4 pt-2 animate-rise">
+          <main className="flex flex-col flex-1 items-center px-4 sm:px-6 lg:px-8 pt-2 animate-rise">
             <SignInGate>
-              <Outlet />
+              {wide ? (
+                <Outlet />
+              ) : (
+                <Narrow>
+                  <Outlet />
+                </Narrow>
+              )}
             </SignInGate>
           </main>
         </div>

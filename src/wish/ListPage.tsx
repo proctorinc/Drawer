@@ -1,4 +1,4 @@
-import { Children, useState } from 'react';
+import { Children, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, getRouteApi } from '@tanstack/react-router';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
@@ -435,25 +435,44 @@ const ItemCard: FC<{ list: WishList; item: Item }> = ({ list, item }) => {
   );
 };
 
+/** Columns for the cards at each width: two on a phone, up to five on a desktop */
+const COLUMN_QUERIES: Array<[string, number]> = [
+  ['(min-width: 1280px)', 5],
+  ['(min-width: 1024px)', 4],
+  ['(min-width: 640px)', 3],
+];
+const columnsNow = () =>
+  COLUMN_QUERIES.find(([q]) => window.matchMedia(q).matches)?.[1] ?? 2;
+
+const useColumns = () => {
+  const [columns, setColumns] = useState(columnsNow);
+  useEffect(() => {
+    const lists = COLUMN_QUERIES.map(([q]) => window.matchMedia(q));
+    const update = () => setColumns(columnsNow());
+    lists.forEach((l) => l.addEventListener('change', update));
+    return () => lists.forEach((l) => l.removeEventListener('change', update));
+  }, []);
+  return columns;
+};
+
 /**
- * Cards in two columns, Pinterest style: each column stacks its own, so no card stretches
- * to match its neighbor. They go left, right, left… so the order picked still reads
- * across the page.
+ * Cards in columns, Pinterest style: each column stacks its own, so no card stretches
+ * to match its neighbor. They're dealt across the columns in turn, so the order picked
+ * still reads across the page.
  */
 const Masonry: FC<{ children: ReactNode; label?: string }> = ({
   children,
   label,
 }) => {
   const cards = Children.toArray(children);
-  const column = (side: number) => (
-    <div className="flex flex-col flex-1 min-w-0 gap-4">
-      {cards.filter((_, i) => i % 2 === side)}
-    </div>
-  );
+  const columns = useColumns();
   return (
-    <div aria-label={label} className="flex items-start gap-2.5 pt-2">
-      {column(0)}
-      {column(1)}
+    <div aria-label={label} className="flex items-start gap-2.5 sm:gap-4 pt-2">
+      {Array.from({ length: columns }, (_, side) => (
+        <div key={side} className="flex flex-col flex-1 min-w-0 gap-4">
+          {cards.filter((_card, i) => i % columns === side)}
+        </div>
+      ))}
     </div>
   );
 };

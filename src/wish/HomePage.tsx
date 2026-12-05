@@ -82,7 +82,7 @@ const HomePage = () => {
     <div className="flex flex-col gap-7 w-full pt-2 pb-10">
       <Link
         to="/wish/new"
-        className="flex items-center justify-center gap-2.5 px-6 py-4 rounded-full bg-(--w-ink) text-(--w-cream) text-lg transition-[background-color,scale] duration-150 hover:bg-[#463d36] active:scale-[0.99]"
+        className="flex items-center justify-center gap-2.5 px-6 sm:px-10 py-4 sm:self-start rounded-full bg-(--w-ink) text-(--w-cream) text-lg transition-[background-color,scale] duration-150 hover:bg-[#463d36] active:scale-[0.99]"
       >
         <FontAwesomeIcon icon={faPlus} className="text-sm" />
         make a new list
@@ -96,7 +96,7 @@ const HomePage = () => {
           {current.length > 0 && (
             <section className="flex flex-col gap-3">
               <SectionHead>your lists</SectionHead>
-              <ul className="flex flex-col gap-2.5">
+              <ul className="grid gap-2.5 md:grid-cols-2 xl:grid-cols-3">
                 {current.map((list) => (
                   <ListCard key={list.id} list={list} />
                 ))}
@@ -108,7 +108,7 @@ const HomePage = () => {
             {home.data.shared.length === 0 ? (
               <Message>no friends' lists yet.</Message>
             ) : (
-              <ul className="flex flex-col gap-2.5">
+              <ul className="grid gap-2.5 md:grid-cols-2 xl:grid-cols-3">
                 {home.data.shared.map((list) => (
                   <ListCard key={list.id} list={list} />
                 ))}
@@ -118,7 +118,7 @@ const HomePage = () => {
           {past.length > 0 && (
             <section className="flex flex-col gap-3 opacity-70">
               <SectionHead>past lists</SectionHead>
-              <ul className="flex flex-col gap-2.5">
+              <ul className="grid gap-2.5 md:grid-cols-2 xl:grid-cols-3">
                 {past.map((list) => (
                   <ListCard key={list.id} list={list} />
                 ))}
