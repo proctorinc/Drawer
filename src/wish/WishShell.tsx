@@ -10,6 +10,7 @@ import {
   Loading,
   Message,
 } from './ui';
+import { useFriends, useHome, useList, usePrefetchLists } from './api';
 import type { FormEvent, ReactNode } from 'react';
 import useAuth from '@/auth/hooks/useAuth';
 import { fetchAPI } from '@/api/apiClient';
@@ -172,12 +173,44 @@ const AskFullName = () => {
 /** Wishlist's own door: signing in (or up), then your real name, happen right here */
 const SignInGate = ({ children }: { children: ReactNode }) => {
   const { user, isAuthenticated } = useAuth();
-  if (isAuthenticated && user?.fullName) return children;
+  if (isAuthenticated && user?.fullName) return <Ready>{children}</Ready>;
   // The door's questions keep to a phone's width, however wide the window
   return (
     <Narrow>
       <Door />
     </Narrow>
+  );
+};
+
+/**
+ * Signed in: hold the one loader until everything is in, so nothing loads after it goes.
+ * That's your lists and your friends (for making a list) wherever you land, and the list
+ * itself when you land on one. Every list on the home page is fetched ahead too, so
+ * opening one doesn't load again. A failure lets the page through to say so.
+ */
+const Ready = ({ children }: { children: ReactNode }) => {
+  const listId = useRouterState({
+    select: (state) =>
+      /^\/wish\/(?!new(?:\/|$))([^/]+)(?:\/settings)?\/?$/.exec(
+        state.location.pathname,
+      )?.[1],
+  });
+  const home = useHome();
+  const friends = useFriends();
+  const list = useList(listId ?? '', !!listId);
+  const prefetchLists = usePrefetchLists();
+  const data = home.data;
+  useEffect(() => {
+    if (data) prefetchLists([...data.mine, ...data.shared].map((l) => l.id));
+    // Once per answer from the server, not per render
+  }, [data]);
+
+  if (home.isPending || friends.isPending || (listId && list.isPending))
+    return <Loading />;
+  return (
+    <div className="flex flex-col flex-1 items-center w-full animate-rise">
+      {children}
+    </div>
   );
 };
 
@@ -237,7 +270,7 @@ const WishShell = () => {
             </Link>
             <div id={HEADER_ACTIONS} className="flex gap-1.5 ml-auto" />
           </header>
-          <main className="flex flex-col flex-1 items-center px-4 sm:px-6 lg:px-8 pt-2 animate-rise">
+          <main className="flex flex-col flex-1 items-center px-4 sm:px-6 lg:px-8 pt-2">
             <SignInGate>
               {wide ? (
                 <Outlet />
