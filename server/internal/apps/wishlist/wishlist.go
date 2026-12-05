@@ -43,7 +43,6 @@ func routes(r apps.Routers) {
 	g.DELETE("/lists/:id/items/:item", h.itemAction("removeItem", h.removeItem))
 	g.POST("/lists/:id/items/:item/claim", h.itemAction("claim", h.claim))
 	g.DELETE("/lists/:id/items/:item/claim", h.itemAction("unclaim", h.unclaim))
-	g.PUT("/lists/:id/items/:item/bought", h.itemAction("bought", h.bought))
 }
 
 type handlers struct {
@@ -205,14 +204,4 @@ func (h handlers) claim(c *gin.Context, listID string, itemID int64) error {
 
 func (h handlers) unclaim(c *gin.Context, listID string, itemID int64) error {
 	return Unclaim(c.Request.Context(), h.db, listID, itemID, me(c))
-}
-
-func (h handlers) bought(c *gin.Context, listID string, itemID int64) error {
-	var in struct {
-		Bought bool `json:"bought"`
-	}
-	if err := c.ShouldBindJSON(&in); err != nil {
-		return invalid("That didn't come through right")
-	}
-	return MarkBought(c.Request.Context(), h.db, listID, itemID, me(c), in.Bought)
 }
