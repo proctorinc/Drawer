@@ -255,17 +255,16 @@ export const Kicker: FC<{ children: ReactNode; className?: string }> = ({
 export const SectionHead: FC<{
   children: ReactNode;
   count?: number;
-  aside?: ReactNode;
-}> = ({ children, count, aside }) => (
-  <h2 className="flex items-center gap-2.5 text-2xl leading-tight">
+}> = ({ children, count }) => (
+  // The count runs on after the words, so a long name that wraps keeps it beside its
+  // last word, not stranded at the far edge
+  <h2 className="text-2xl leading-tight text-balance">
     {children}
     {count !== undefined && (
-      <span className="px-2.5 py-0.5 rounded-full bg-(--w-chip) text-sm text-(--w-soft)">
+      <span className="inline-block ml-2.5 px-2.5 py-0.5 rounded-full bg-(--w-chip) text-sm leading-normal align-[0.2em] text-(--w-soft)">
         {count}
       </span>
     )}
-    <span className="flex-1" />
-    {aside}
   </h2>
 );
 

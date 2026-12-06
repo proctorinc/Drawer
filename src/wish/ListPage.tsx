@@ -1080,13 +1080,18 @@ const SortMenu: FC<{
   onChange: (sort: Sort) => void;
   canSeeClaims: boolean;
 }> = ({ sort, onChange, canSeeClaims }) => (
-  <label className="flex items-center gap-1.5 text-sm text-(--w-soft)">
-    <FontAwesomeIcon icon={faArrowDownWideShort} className="text-xs" />
+  // A pill the stores chip's size, its icon inside, so the two sit as one row
+  <label className="wish-press flex items-center gap-1.5 pl-3 pr-1.5 py-1.5 rounded-full bg-(--w-card) hover:bg-(--w-banner) text-sm leading-none text-(--w-ink) cursor-pointer has-focus-visible:outline-2 has-focus-visible:outline-(--w-ink)">
+    <FontAwesomeIcon
+      icon={faArrowDownWideShort}
+      className="text-xs text-(--w-soft)"
+    />
     <span className="sr-only">sort</span>
     <select
       value={sort}
       onChange={(e) => onChange(e.target.value as Sort)}
-      className="py-1.5 pl-3 pr-2 rounded-full bg-(--w-card) text-(--w-ink) cursor-pointer outline-none"
+      // As wide as the picked order, not the longest one
+      className="field-sizing-content bg-transparent cursor-pointer outline-none"
     >
       {(Object.keys(SORTS) as Array<Sort>)
         // Only someone who sees claims can sort by them
@@ -1116,7 +1121,11 @@ const StoreFilter: FC<{
       aria-label="stores"
       className="wish-swap flex flex-wrap gap-2"
     >
-      <Chip on={store === null} onClick={() => onChange(null)}>
+      <Chip
+        on={store === null}
+        className="py-1.5 px-3 text-sm"
+        onClick={() => onChange(null)}
+      >
         all stores
       </Chip>
       {groups.map(({ store: s, items: things }) => (
@@ -1124,11 +1133,12 @@ const StoreFilter: FC<{
           key={s.key}
           on={store === s.key}
           aria-pressed={store === s.key}
+          className="py-1.5 px-3 text-sm"
           onClick={() => onChange(store === s.key ? null : s.key)}
         >
           <StoreLogo store={s} />
           {s.name}
-          <span className="text-sm opacity-70">{things.length}</span>
+          <span className="opacity-70">{things.length}</span>
         </Chip>
       ))}
     </div>
@@ -1167,6 +1177,7 @@ const ListView: FC<{ list: WishList; justMade: boolean }> = ({
     sort,
   );
   const extras = shown.filter((i) => i.extra);
+  const canSort = list.items.filter((i) => !i.suggestedBy).length > 2;
   // Givers can't add or claim once it's over; its runners still can
   const open = isAdmin || !list.ended;
   const mine = list.items.filter((i) => i.claim?.mine);
@@ -1295,37 +1306,36 @@ const ListView: FC<{ list: WishList; justMade: boolean }> = ({
       )}
 
       <section className="flex flex-col gap-3 pt-3">
-        <SectionHead
-          count={own.length}
-          aside={
-            <>
-              {canGroup && (
-                <Chip
-                  on={grouped}
-                  aria-pressed={grouped}
-                  icon={faStore}
-                  title="group things by the store they're from"
-                  className="py-1.5 px-3 text-sm"
-                  onClick={() => {
-                    setStoresOn(!grouped);
-                    setStore(null);
-                  }}
-                >
-                  stores
-                </Chip>
-              )}
-              {list.items.filter((i) => !i.suggestedBy).length > 2 && (
-                <SortMenu
-                  sort={sort}
-                  onChange={setSort}
-                  canSeeClaims={list.canClaim}
-                />
-              )}
-            </>
-          }
-        >
+        <SectionHead count={own.length}>
           {isAdmin ? 'on the list' : `${them} would love`}
         </SectionHead>
+        {/* The ways to look through it get their own row, so a long name above has room */}
+        {(canGroup || canSort) && (
+          <div className="flex flex-wrap items-center gap-2 -mt-1">
+            {canGroup && (
+              <Chip
+                on={grouped}
+                aria-pressed={grouped}
+                icon={faStore}
+                title="group things by the store they're from"
+                className="py-1.5 px-3 text-sm"
+                onClick={() => {
+                  setStoresOn(!grouped);
+                  setStore(null);
+                }}
+              >
+                stores
+              </Chip>
+            )}
+            {canSort && (
+              <SortMenu
+                sort={sort}
+                onChange={setSort}
+                canSeeClaims={list.canClaim}
+              />
+            )}
+          </div>
+        )}
         {grouped && (
           <StoreFilter items={list.items} store={store} onChange={setStore} />
         )}
