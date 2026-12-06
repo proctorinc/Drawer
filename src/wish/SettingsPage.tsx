@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, getRouteApi, useNavigate } from '@tanstack/react-router';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
@@ -35,6 +35,7 @@ import {
   Button,
   ChoiceCard,
   Drawer,
+  ListFace,
   Loading,
   Message,
   SectionHead,
@@ -128,21 +129,15 @@ const SuggestionsStep: FC<{
 );
 
 /**
- * Changing one setting: the walkthrough's question for it, in a drawer. Nothing changes
- * until you save, which saves the list straight away.
+ * Changing one setting: the walkthrough's question for it, a draft of the answer, and
+ * saving it. Nothing changes until you save, which saves the list straight away.
  */
-const SettingDrawer: FC<{
-  list: WishList;
-  setting: Setting;
-  onClose: () => void;
-}> = ({ list, setting, onClose }) => {
+const useSettingForm = (list: WishList, setting: Setting) => {
   const save = useChangeList(list.id);
   const note = useNote();
-  // Cancelled: it slides away without saving
-  const [cancelled, setCancelled] = useState(false);
   const myId = useAuth().user?.id ?? '';
   const [draft, setDraft] = useState<Draft>(() => toDraft(list, myId));
-  // Saved: a word that it took, and its card flashes as the drawer goes
+  // Saved: a word that it took, and its card flashes
   const saveIt = () =>
     save.mutate(toChanges(draft, myId), {
       onSuccess: () => {
@@ -153,7 +148,11 @@ const SettingDrawer: FC<{
     });
   const change = (changes: Partial<Draft>) =>
     setDraft((d) => ({ ...d, ...changes }));
+  const reset = () => setDraft(toDraft(list, myId));
   const valid = detailsDone(draft) && visibilityDone(draft);
+  const dirty =
+    JSON.stringify(toChanges(draft, myId)) !==
+    JSON.stringify(toChanges(toDraft(list, myId), myId));
 
   const asked: { title: ReactNode; sub?: ReactNode; body: ReactNode } = {
     kind: {
@@ -204,6 +203,31 @@ const SettingDrawer: FC<{
     },
   }[setting];
 
+  const form = (
+    <form
+      className="flex flex-col gap-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (valid && !save.isPending) saveIt();
+      }}
+    >
+      {asked.body}
+      {save.isError && <Message error>{save.error.message}</Message>}
+    </form>
+  );
+
+  return { asked, form, save, saveIt, valid, dirty, reset };
+};
+
+/** On a phone, one setting changes in a drawer over the page */
+const SettingDrawer: FC<{
+  list: WishList;
+  setting: Setting;
+  onClose: () => void;
+}> = ({ list, setting, onClose }) => {
+  const { asked, form, save, saveIt, valid } = useSettingForm(list, setting);
+  // Cancelled: it slides away without saving
+  const [cancelled, setCancelled] = useState(false);
   return (
     <Drawer
       title={asked.title}
@@ -230,19 +254,128 @@ const SettingDrawer: FC<{
         </>
       }
     >
-      <form
-        className="flex flex-col gap-4"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (valid && !save.isPending) saveIt();
-        }}
-      >
-        {asked.body}
-        {save.isError && <Message error>{save.error.message}</Message>}
-      </form>
+      {form}
     </Drawer>
   );
 };
+
+/**
+ * On a wide screen, the picked setting's question sits right of the tabs. It tells the
+ * page whether it has changes, so switching tabs can ask before dropping them.
+ */
+const SettingPanel: FC<{
+  list: WishList;
+  setting: Setting;
+  onDirty: (dirty: boolean) => void;
+}> = ({ list, setting, onDirty }) => {
+  const { asked, form, save, saveIt, valid, dirty, reset } = useSettingForm(
+    list,
+    setting,
+  );
+  const unsaved = dirty && !save.isPending && !save.isSuccess;
+  useEffect(() => onDirty(unsaved), [unsaved, onDirty]);
+  useEffect(() => () => onDirty(false), [onDirty]);
+  return (
+    <section
+      role="tabpanel"
+      id="wish-setting-panel"
+      aria-labelledby={`wish-setting-tab-${setting}`}
+      className="flex flex-col gap-5 min-w-0"
+    >
+      <div className="flex flex-col gap-1">
+        <h2 className="text-[1.9rem] leading-[1.1] text-(--w-deep)">
+          {asked.title}
+        </h2>
+        {asked.sub && <p className="leading-snug text-(--w-soft)">{asked.sub}</p>}
+      </div>
+      {form}
+      <div className="flex gap-2 justify-end">
+        <Button
+          variant="soft"
+          disabled={!dirty || save.isPending}
+          onClick={() => {
+            save.reset();
+            reset();
+          }}
+        >
+          undo changes
+        </Button>
+        <Button
+          disabled={!valid || !dirty || save.isPending}
+          busy={save.isPending}
+          onClick={saveIt}
+        >
+          {save.isPending ? 'saving…' : 'save'}
+        </Button>
+      </div>
+    </section>
+  );
+};
+
+/** Wide enough for the tabs and their setting side by side */
+const WIDE = '(min-width: 768px)';
+const useWide = () => {
+  const [wide, setWide] = useState(() => window.matchMedia(WIDE).matches);
+  useEffect(() => {
+    const query = window.matchMedia(WIDE);
+    const update = () => setWide(query.matches);
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+  return wide;
+};
+
+/** One setting as a tab down the left: what it is and what it's set to now */
+const SettingTab: FC<{
+  setting: Setting;
+  icon: IconDefinition;
+  faces?: ReturnType<typeof listFaces>;
+  label: string;
+  value: ReactNode;
+  selected: boolean;
+  onSelect: () => void;
+}> = ({ setting, icon, faces, label, value, selected, onSelect }) => (
+  <button
+    type="button"
+    role="tab"
+    id={`wish-setting-tab-${setting}`}
+    aria-selected={selected}
+    aria-controls="wish-setting-panel"
+    onClick={onSelect}
+    className={cn(
+      'wish-press [--press:0.985] flex items-center gap-3 w-full px-3 py-2.5 text-left rounded-2xl cursor-pointer',
+      selected
+        ? 'bg-(--w-ink) text-(--w-cream)'
+        : 'text-(--w-ink) hover:bg-(--w-card)',
+    )}
+  >
+    {faces && faces.length > 0 ? (
+      <ListFace users={faces} />
+    ) : (
+      <span
+        className={cn(
+          'grid place-items-center shrink-0 size-10 rounded-full text-sm',
+          selected
+            ? 'bg-(--w-cream)/15 text-(--w-cream)'
+            : 'bg-(--w-plate) text-(--w-deep)',
+        )}
+      >
+        <FontAwesomeIcon icon={icon} />
+      </span>
+    )}
+    <span className="flex flex-col flex-1 min-w-0">
+      <span
+        className={cn(
+          'text-sm',
+          selected ? 'text-(--w-cream)/75' : 'text-(--w-soft)',
+        )}
+      >
+        {label}
+      </span>
+      <span className="text-lg leading-tight truncate">{value}</span>
+    </span>
+  </button>
+);
 
 /** A made list's settings: a card for each, each changed in its own drawer */
 const Settings: FC<{ list: WishList }> = ({ list }) => {
@@ -251,8 +384,25 @@ const Settings: FC<{ list: WishList }> = ({ list }) => {
   const note = useNote();
   const confirm = useConfirm();
   const myId = useAuth().user?.id ?? '';
+  const wide = useWide();
   const [open, setOpen] = useState<Setting | null>(null);
   const close = useCallback(() => setOpen(null), []);
+  // On a wide screen one tab is always picked, its setting beside the tabs
+  const [tab, setTab] = useState<Setting>('kind');
+  const unsaved = useRef(false);
+  const onDirty = useCallback((d: boolean) => {
+    unsaved.current = d;
+  }, []);
+  const pickTab = (setting: Setting) => {
+    if (setting === tab) return;
+    if (!unsaved.current) return setTab(setting);
+    void confirm({
+      title: 'drop your changes?',
+      message: "you haven't saved this one yet.",
+      confirmLabel: 'drop them',
+      cancelLabel: 'keep editing',
+    }).then((ok) => ok && setTab(setting));
+  };
   const saved = toDraft(list, myId);
   const team = runningWithYou(saved);
   const kind = KINDS.find((k) => k.kind === saved.kind)!;
@@ -345,21 +495,103 @@ const Settings: FC<{ list: WishList }> = ({ list }) => {
     },
   ];
 
+  const header = (
+    <div className="flex flex-col gap-2">
+      <Link
+        to="/wish/$id"
+        params={{ id: list.id }}
+        className="flex items-center gap-2 text-sm text-(--w-soft) hover:text-(--w-ink)"
+      >
+        <FontAwesomeIcon icon={faArrowLeft} className="text-xs" />
+        back to the list
+      </Link>
+      <h1 className="text-[2.4rem] leading-[1.05] text-(--w-deep)">
+        list settings
+      </h1>
+    </div>
+  );
+
+  const deleting = (
+    <section className="flex flex-col gap-3">
+      <SectionHead>done with it?</SectionHead>
+      <Button
+        variant="soft"
+        size="sm"
+        icon={faTrash}
+        className="self-start"
+        disabled={remove.isPending}
+        onClick={() =>
+          void confirm({
+            title: `delete “${list.title}”?`,
+            message: "this can't be undone.",
+            confirmLabel: 'delete it',
+            cancelLabel: 'keep it',
+          }).then(
+            (ok) =>
+              ok &&
+              remove.mutate(undefined, {
+                onSuccess: () => {
+                  sound.removed();
+                  note(`deleted “${list.title}”`);
+                  void navigate({ to: '/wish' });
+                },
+              }),
+          )
+        }
+      >
+        delete this list
+      </Button>
+      {remove.isError && <Message error>{remove.error.message}</Message>}
+    </section>
+  );
+
+  // A setting that's gone (the surprise, once nothing asks it) falls back to the first
+  const picked = cards.some((c) => c.setting === tab) ? tab : cards[0].setting;
+
+  if (wide)
+    return (
+      <div className="wish-page grid grid-cols-[19rem_minmax(0,1fr)] gap-10 w-full pb-10">
+        <div className="flex flex-col gap-6">
+          {header}
+          <div
+            role="tablist"
+            aria-orientation="vertical"
+            aria-label="list settings"
+            className="stagger flex flex-col gap-1"
+          >
+            {cards.map(({ setting, detail: _detail, ...card }) => (
+              <div
+                key={setting}
+                className={cn(
+                  'rounded-2xl',
+                  isFresh(`setting:${setting}`, 2500) && 'wish-touched',
+                )}
+              >
+                <SettingTab
+                  setting={setting}
+                  {...card}
+                  selected={setting === picked}
+                  onSelect={() => pickTab(setting)}
+                />
+              </div>
+            ))}
+          </div>
+          {deleting}
+        </div>
+        <div className="pt-1">
+          <SettingPanel
+            key={picked}
+            list={list}
+            setting={picked}
+            onDirty={onDirty}
+          />
+        </div>
+      </div>
+    );
+
   return (
     <div className="wish-page flex flex-col gap-8 w-full pb-10">
-      <div className="flex flex-col gap-2">
-        <Link
-          to="/wish/$id"
-          params={{ id: list.id }}
-          className="flex items-center gap-2 text-sm text-(--w-soft) hover:text-(--w-ink)"
-        >
-          <FontAwesomeIcon icon={faArrowLeft} className="text-xs" />
-          back to the list
-        </Link>
-        <h1 className="text-[2.4rem] leading-[1.05] text-(--w-deep)">
-          list settings
-        </h1>
-      </div>
+      {header}
 
       <ul className="stagger flex flex-col gap-2.5">
         {cards.map(({ setting, ...card }) => (
@@ -375,37 +607,7 @@ const Settings: FC<{ list: WishList }> = ({ list }) => {
         ))}
       </ul>
 
-      <section className="flex flex-col gap-3">
-        <SectionHead>done with it?</SectionHead>
-        <Button
-          variant="soft"
-          size="sm"
-          icon={faTrash}
-          className="self-start"
-          disabled={remove.isPending}
-          onClick={() =>
-            void confirm({
-              title: `delete “${list.title}”?`,
-              message: "this can't be undone.",
-              confirmLabel: 'delete it',
-              cancelLabel: 'keep it',
-            }).then(
-              (ok) =>
-                ok &&
-                remove.mutate(undefined, {
-                  onSuccess: () => {
-                    sound.removed();
-                    note(`deleted “${list.title}”`);
-                    void navigate({ to: '/wish' });
-                  },
-                }),
-            )
-          }
-        >
-          delete this list
-        </Button>
-        {remove.isError && <Message error>{remove.error.message}</Message>}
-      </section>
+      {deleting}
 
       {open && <SettingDrawer list={list} setting={open} onClose={close} />}
     </div>

@@ -269,6 +269,11 @@ const WishShell = () => {
       return path === '/wish' || /^\/wish\/(?!new$)[^/]+$/.test(path);
     },
   });
+  // Settings spread into tabs and a panel on a wide screen; a phone's width on a phone
+  const settings = useRouterState({
+    select: (state) =>
+      /^\/wish\/(?!new$)[^/]+\/settings\/?$/.test(state.location.pathname),
+  });
   // Each page fades in as you move to it
   const path = useRouterState({ select: (state) => state.location.pathname });
   return (
@@ -302,6 +307,10 @@ const WishShell = () => {
                 >
                   {wide ? (
                     <Outlet />
+                  ) : settings ? (
+                    <div className="flex flex-col items-center w-full max-w-md md:max-w-5xl">
+                      <Outlet />
+                    </div>
                   ) : (
                     <Narrow>
                       <Outlet />
