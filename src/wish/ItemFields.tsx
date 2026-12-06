@@ -29,13 +29,13 @@ export const looksLikeLink = (text: string) => {
   );
 };
 
-type Lookup = 'idle' | 'looking' | 'found' | 'missed';
+export type Lookup = 'idle' | 'looking' | 'found' | 'missed';
 
 /**
  * Looks up the item's link once it stops changing, and fills in what's still blank. A
  * link it's already looked up (or that the item came with) isn't looked up again.
  */
-const useLinkPreview = (
+export const useLinkPreview = (
   item: ItemInput,
   onChange: (next: ItemInput) => void,
 ): Lookup => {
@@ -86,7 +86,7 @@ const useLinkPreview = (
 const MAX_QUANTITY = 99;
 
 /** How many of it: − 1 +, muted at one, which is most things */
-const Quantity: FC<{ value: number; onChange: (n: number) => void }> = ({
+export const Quantity: FC<{ value: number; onChange: (n: number) => void }> = ({
   value,
   onChange,
 }) => {

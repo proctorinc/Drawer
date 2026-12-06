@@ -661,6 +661,35 @@
     animation: wish-sheet-out 0.2s ease-in forwards;
   }
 }
+/*
+ * A thing opened up: a drawer up from the bottom on a phone, the add sheet's rise in the
+ * middle of a wide screen
+ */
+.wish-item-sheet {
+  animation: wish-drawer-up 0.32s var(--ease-spring) both;
+  /* More drawer past its edge, so the spring's overshoot never shows a gap under it */
+  &::after {
+    content: '';
+    position: absolute;
+    inset-inline: 0;
+    top: 100%;
+    height: 50vh;
+    background: inherit;
+    pointer-events: none;
+  }
+  &.is-leaving {
+    animation: wish-drawer-down 0.22s cubic-bezier(0.5, 0, 0.75, 0) forwards;
+  }
+  @media (width >= 40rem) {
+    animation: wish-sheet-in 0.36s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+    &::after {
+      display: none;
+    }
+    &.is-leaving {
+      animation: wish-sheet-out 0.2s ease-in forwards;
+    }
+  }
+}
 /* A page coming in: a fade only, so the floating buttons stay pinned to the screen */
 .wish-page {
   animation: wish-fade 0.28s ease-out backwards;
@@ -769,6 +798,8 @@
   .wish-waiting,
   .wish-drawer,
   .wish-drawer.is-leaving,
+  .wish-item-sheet,
+  .wish-item-sheet.is-leaving,
   .wish-moment-ring,
   .wish-moment-flower {
     animation: none !important;
@@ -830,6 +861,44 @@
   &::placeholder {
     color: var(--w-soft);
     opacity: 0.7;
+  }
+}
+
+/*
+ * Words you can change where they stand (a thing's name, price, note in its sheet): a soft
+ * card when filled, a dashed slot to tap when empty, the field's ring once tapped
+ */
+@utility wish-inline {
+  display: block;
+  width: 100%;
+  padding: 0.3rem 0.75rem;
+  background-color: var(--w-card);
+  border: 1.5px solid transparent;
+  border-radius: 0.9rem;
+  outline: none;
+  resize: none;
+  overflow: hidden;
+  transition:
+    border-color 0.2s ease,
+    background-color 0.2s ease,
+    box-shadow 0.25s ease;
+  &:hover {
+    border-color: var(--w-chip);
+  }
+  &:placeholder-shown {
+    background-color: transparent;
+    border-style: dashed;
+    border-color: var(--w-line);
+  }
+  &:focus {
+    background-color: var(--w-card);
+    border-style: solid;
+    border-color: var(--w-deep);
+    box-shadow: 0 0 0 4px rgb(201 157 140 / 0.25);
+  }
+  &::placeholder {
+    color: var(--w-soft);
+    opacity: 0.75;
   }
 }
 

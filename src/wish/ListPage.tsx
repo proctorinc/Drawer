@@ -3,6 +3,7 @@ import { Link, getRouteApi } from '@tanstack/react-router';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
   faArrowDownWideShort,
+  faArrowLeft,
   faBagShopping,
   faCheck,
   faCommentDots,
@@ -12,15 +13,8 @@ import {
   faShareNodes,
   faStar,
   faStore,
-  faTrash,
 } from '@fortawesome/free-solid-svg-icons';
-import {
-  isNotFound,
-  useAddItems,
-  useEditItem,
-  useList,
-  useRemoveItem,
-} from './api';
+import { isNotFound, useAddItems, useList, useRemoveItem } from './api';
 import { AddThings, isSearchPicture } from './AddThings';
 import {
   AnswerQuestions,
@@ -30,15 +24,12 @@ import {
 } from './AnswerQuestions';
 import { CategoryArt } from './CategoryArt';
 import { detailTags } from './questions';
-import { ItemFields } from './ItemFields';
 import { BOUGHT_BAR, ItemSheet } from './ItemSheet';
 import { MARK } from './brand';
 import {
   Avatar,
   Avatars,
-  Button,
   Chip,
-  Drawer,
   FadeImg,
   HEADER_ACTIONS,
   HeaderActions,
@@ -54,7 +45,6 @@ import {
   listFaces,
   listOwners,
   names,
-  useConfirm,
 } from './ui';
 import { byStore, storeOf } from './stores';
 import { countdown, occasionDay, youAll } from './words';
@@ -321,104 +311,12 @@ const CardClaim: FC<{ item: Item }> = ({ item }) => {
   );
 };
 
-/**
- * A thing opened up, in a drawer over the list: its fields to change, with saving and
- * taking it off at the bottom. The cards are too narrow to edit in.
- */
-const ItemDrawer: FC<{
-  list: WishList;
-  item: Item;
-  /** Closed; taken says to take the thing off, once the drawer's out of the way */
-  onClose: (taken: boolean) => void;
-}> = ({ list, item, onClose }) => {
-  const edit = useEditItem(list.id);
-  const note = useNote();
-  const confirm = useConfirm();
-  const [taken, setTaken] = useState(false);
-  const [draft, setDraft] = useState<ItemInput>({
-    name: item.name,
-    url: item.url,
-    image: item.image,
-    price: item.price,
-    note: item.note,
-    starred: item.starred,
-    quantity: item.quantity,
-    details: item.details,
-  });
-  const valid = !!draft.name.trim();
-  const save = () =>
-    edit.mutate(
-      { itemId: item.id, item: draft },
-      {
-        onSuccess: () => {
-          mark(`changed:${item.id}`);
-          sound.saved();
-          note('saved');
-        },
-      },
-    );
-  const takeOff = async () => {
-    const ok = await confirm({
-      title: `take “${item.name}” off?`,
-      confirmLabel: 'take it off',
-      cancelLabel: 'keep it',
-    });
-    if (ok) setTaken(true);
-  };
-  const busy = edit.isPending || taken;
-
-  return (
-    <Drawer
-      title="change it"
-      onClose={() => onClose(taken)}
-      done={edit.isSuccess || taken}
-      footer={
-        <>
-          <Button
-            variant="soft"
-            icon={faTrash}
-            className="flex-1"
-            disabled={busy}
-            onClick={() => void takeOff()}
-          >
-            take it off
-          </Button>
-          <Button
-            className="flex-1"
-            disabled={!valid || busy}
-            busy={edit.isPending}
-            onClick={save}
-          >
-            {edit.isPending ? 'saving…' : 'save'}
-          </Button>
-        </>
-      }
-    >
-      <form
-        className="flex flex-col gap-3"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (valid && !busy) save();
-        }}
-      >
-        <ItemFields
-          item={draft}
-          onChange={setDraft}
-          open
-          category={item.category}
-        />
-        {edit.isError && <Message error>{edit.error.message}</Message>}
-      </form>
-    </Drawer>
-  );
-};
-
 /** Search pictures run from 4:3 wide to 4:5 tall: a little room for tall things, no more */
 const searchShape = (shape: number) => Math.min(4 / 3, Math.max(4 / 5, shape));
 
 const ItemCard: FC<{ list: WishList; item: Item }> = ({ list, item }) => {
-  // Tapped, it opens up to the whole screen; changing it goes on from there
-  const [opened, setOpened] = useState<'details' | 'edit' | null>(null);
+  // Tapped, it opens up: a drawer on a phone, a sheet on a wide screen
+  const [opened, setOpened] = useState(false);
   const [noPicture, setNoPicture] = useState(false);
   // A searched-for picture's own shape (width over height), once it's in
   const [shape, setShape] = useState<number | null>(null);
@@ -529,7 +427,7 @@ const ItemCard: FC<{ list: WishList; item: Item }> = ({ list, item }) => {
           aria-label={`open “${item.name}”`}
           aria-haspopup="dialog"
           className="wish-hit absolute inset-0 z-[1] rounded-[1.4rem] cursor-pointer"
-          onClick={() => setOpened('details')}
+          onClick={() => setOpened(true)}
         />
         {plate}
         <div className="flex flex-col gap-1 px-1.5 pt-2.5 pb-1">
@@ -593,20 +491,13 @@ const ItemCard: FC<{ list: WishList; item: Item }> = ({ list, item }) => {
           {remove.isError && <Message error>{remove.error.message}</Message>}
         </div>
       </div>
-      {opened === 'details' && (
+      {opened && (
         <ItemSheet
           list={list}
           item={item}
-          onClose={(then) => setOpened(then ?? null)}
-        />
-      )}
-      {opened === 'edit' && (
-        <ItemDrawer
-          list={list}
-          item={item}
-          onClose={(taken) => {
-            setOpened(null);
-            if (taken) takeOff();
+          onClose={(then) => {
+            setOpened(false);
+            if (then === 'remove') takeOff();
           }}
         />
       )}
@@ -1140,6 +1031,13 @@ const ListView: FC<{ list: WishList; justMade: boolean }> = ({
         </HeaderActions>
       )}
       <header className="flex flex-col gap-2.5 pt-2">
+        <Link
+          to="/wish"
+          className="self-start flex items-center gap-2 text-sm text-(--w-soft) hover:text-(--w-ink)"
+        >
+          <FontAwesomeIcon icon={faArrowLeft} className="text-xs" />
+          back to your lists
+        </Link>
         <Countdown date={list.date} />
         <h1
           ref={titleRef}

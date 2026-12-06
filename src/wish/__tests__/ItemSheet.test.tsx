@@ -7,10 +7,20 @@ import {
   screen,
   waitFor,
 } from '@testing-library/react';
-import { ItemSheet } from '../ItemSheet';
+import { ItemSheet as Sheet } from '../ItemSheet';
+import { ConfirmProvider } from '../ui';
+import type { ComponentProps } from 'react';
 import type { Item, WishList } from '../types';
 
+/** The sheet as the list has it: inside Wishlist's "are you sure?" */
+const ItemSheet = (props: ComponentProps<typeof Sheet>) => (
+  <ConfirmProvider>
+    <Sheet {...props} />
+  </ConfirmProvider>
+);
+
 const gets: Array<{ itemId: number; got: boolean }> = [];
+const edits: Array<{ itemId: number; item: unknown }> = [];
 const played: Array<unknown> = [];
 vi.mock('../api', () => ({
   isForbidden: () => false,
@@ -24,6 +34,12 @@ vi.mock('../api', () => ({
     error: null,
   }),
   useAcceptIdea: () => ({ mutate: vi.fn(), isPending: false, isError: false }),
+  useEditItem: () => ({
+    mutate: (v: { itemId: number; item: unknown }) => edits.push(v),
+    isPending: false,
+    isError: false,
+  }),
+  fetchPreview: () => new Promise(() => {}),
   useAskQuestion: () => ({
     mutateAsync: (v: { itemId: number; question: string }) => {
       asks.push(v);
@@ -88,6 +104,7 @@ const giverList = {
 
 beforeEach(() => {
   gets.length = 0;
+  edits.length = 0;
   asks.length = 0;
   played.length = 0;
 });
@@ -150,13 +167,44 @@ describe('ItemSheet', () => {
     );
   });
 
-  it("change it closes the sheet into the list's drawer", async () => {
+  const adminList = {
+    ...giverList,
+    role: 'admin',
+    canClaim: false,
+  } as WishList;
+
+  it('whoever can change it changes it right there, and save shows once changed', () => {
+    render(
+      <ItemSheet
+        list={adminList}
+        item={item({ canEdit: true })}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: "I'll get it" })).toBeNull();
+    expect(screen.queryByRole('button', { name: /change it/i })).toBeNull();
+    const name = screen.getByRole('textbox', { name: 'what is it?' });
+    expect(name).toHaveProperty('value', 'wool sweater');
+    expect(screen.getByRole('textbox', { name: 'price' })).toHaveProperty(
+      'value',
+      '$40',
+    );
+    // Nothing changed yet: nothing to save
+    expect(screen.queryByRole('button', { name: 'save' })).toBeNull();
+    fireEvent.change(name, { target: { value: 'merino sweater' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'size' }), {
+      target: { value: 'L' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'save' }));
+    expect(edits).toHaveLength(1);
+    expect(edits[0]).toMatchObject({
+      itemId: 7,
+      item: { name: 'merino sweater', details: { size: 'L' } },
+    });
+  });
+
+  it('closing with changes asks first; taking it off hands back remove', async () => {
     const onClose = vi.fn();
-    const adminList = {
-      ...giverList,
-      role: 'admin',
-      canClaim: false,
-    } as WishList;
     render(
       <ItemSheet
         list={adminList}
@@ -164,11 +212,20 @@ describe('ItemSheet', () => {
         onClose={onClose}
       />,
     );
-    expect(screen.queryByRole('button', { name: "I'll get it" })).toBeNull();
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /change it/i }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'note' }), {
+      target: { value: 'any color' },
     });
-    await waitFor(() => expect(onClose).toHaveBeenCalledWith('edit'));
+    fireEvent.click(screen.getByRole('button', { name: 'close' }));
+    await screen.findByRole('alertdialog');
+    fireEvent.click(screen.getByRole('button', { name: 'keep editing' }));
+    expect(onClose).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: /take it off/i }));
+    await screen.findByRole('alertdialog');
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'take it off' }));
+    });
+    await waitFor(() => expect(onClose).toHaveBeenCalledWith('remove'));
   });
 
   it("a giver sees what's been asked and answered, and asks their own", async () => {
