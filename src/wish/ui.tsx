@@ -24,6 +24,7 @@ import * as sound from './sound';
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core';
 import type {
   ButtonHTMLAttributes,
+  CSSProperties,
   FC,
   ImgHTMLAttributes,
   InputHTMLAttributes,
@@ -510,6 +511,40 @@ export const SettingCard: FC<{
 );
 
 /**
+ * Where a layer over the page should sit so an on-screen keyboard doesn't cover it.
+ * A phone's keyboard shrinks only the visible part of the page, not the fixed layers
+ * on it, so a drawer pinned to the bottom ends up under the keys. This follows the
+ * visible part instead; undefined when nothing's in the way (no keyboard, a desktop).
+ */
+export const useKeyboardSafeArea = (): CSSProperties | undefined => {
+  const [area, setArea] = useState<{ top: number; height: number } | null>(
+    null,
+  );
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    const update = () =>
+      setArea(
+        // A keyboard takes a good chunk of the screen; smaller changes are just the
+        // browser's toolbars
+        viewport.height < window.innerHeight * 0.85
+          ? { top: viewport.offsetTop, height: viewport.height }
+          : null,
+      );
+    update();
+    viewport.addEventListener('resize', update);
+    viewport.addEventListener('scroll', update);
+    return () => {
+      viewport.removeEventListener('resize', update);
+      viewport.removeEventListener('scroll', update);
+    };
+  }, []);
+  return area
+    ? { top: area.top, height: area.height, bottom: 'auto' }
+    : undefined;
+};
+
+/**
  * A drawer over the page for changing one thing: up from the bottom on a phone, in from
  * the right on a wide screen. Its buttons stay put at the bottom while the middle scrolls.
  */
@@ -538,6 +573,7 @@ export const Drawer: FC<{
   useEffect(() => {
     if (done) leave();
   }, [done, leave]);
+  const keyboardSafe = useKeyboardSafeArea();
 
   useEffect(() => {
     const overflow = document.body.style.overflow;
@@ -557,7 +593,7 @@ export const Drawer: FC<{
     // wish-theme paints the page color; here the page should show through the backdrop
     <div
       className="wish-theme fixed inset-0 z-40 flex items-end sm:items-stretch sm:justify-end"
-      style={{ backgroundColor: 'transparent' }}
+      style={{ backgroundColor: 'transparent', ...keyboardSafe }}
     >
       <div
         className={cn(
@@ -572,7 +608,7 @@ export const Drawer: FC<{
         aria-modal="true"
         aria-labelledby="wish-drawer-title"
         className={cn(
-          'wish-drawer relative flex flex-col w-full sm:max-w-md max-h-[92svh] sm:max-h-none rounded-t-3xl sm:rounded-none sm:rounded-l-3xl bg-(--w-page) text-(--w-ink) shadow-2xl',
+          'wish-drawer relative flex flex-col w-full sm:max-w-md max-h-[92%] sm:max-h-none rounded-t-3xl sm:rounded-none sm:rounded-l-3xl bg-(--w-page) text-(--w-ink) shadow-2xl',
           leaving && 'is-leaving',
         )}
       >

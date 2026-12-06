@@ -17,7 +17,14 @@ import {
 import { faStar as faStarOutline } from '@fortawesome/free-regular-svg-icons';
 import { fetchImages, fetchPreview } from './api';
 import { parseItems } from './parseItems';
-import { Button, Chip, FadeImg, IconButton, useConfirm } from './ui';
+import {
+  Button,
+  Chip,
+  FadeImg,
+  IconButton,
+  useConfirm,
+  useKeyboardSafeArea,
+} from './ui';
 import { calm } from './motion';
 import * as sound from './sound';
 import type { ParsedItem } from './parseItems';
@@ -466,6 +473,7 @@ const AddThingsSheet: FC<{
     el.style.height = `${Math.min(el.scrollHeight, rows.length > 0 ? 160 : 280)}px`;
   }, [text, rows.length]);
 
+  const keyboardSafe = useKeyboardSafeArea();
   const count = rows.length;
   return createPortal(
     <div
@@ -473,7 +481,7 @@ const AddThingsSheet: FC<{
         'wish-backdrop fixed inset-0 z-40 flex items-end sm:items-center justify-center sm:p-4',
         leaving && 'is-leaving',
       )}
-      style={{ backgroundColor: 'rgb(43 37 32 / 0.4)' }}
+      style={{ backgroundColor: 'rgb(43 37 32 / 0.4)', ...keyboardSafe }}
       onClick={() => void close()}
     >
       <div
@@ -482,7 +490,7 @@ const AddThingsSheet: FC<{
         aria-label={heading}
         onClick={(e) => e.stopPropagation()}
         className={cn(
-          'wish-sheet flex flex-col w-full sm:max-w-lg max-h-[92svh] rounded-t-3xl sm:rounded-3xl bg-(--w-card) text-(--w-ink) shadow-2xl',
+          'wish-sheet flex flex-col w-full sm:max-w-lg max-h-[92%] rounded-t-3xl sm:rounded-3xl bg-(--w-card) text-(--w-ink) shadow-2xl',
           leaving && 'is-leaving',
         )}
       >
