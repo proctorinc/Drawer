@@ -44,6 +44,9 @@ func routes(r apps.Routers) {
 	g.POST("/lists/:id/items/:item/accept", h.itemAction("acceptSuggestion", h.accept))
 	g.POST("/lists/:id/items/:item/claim", h.itemAction("claim", h.claim))
 	g.DELETE("/lists/:id/items/:item/claim", h.itemAction("unclaim", h.unclaim))
+	g.POST("/lists/:id/items/:item/questions", h.itemAction("askQuestion", h.ask))
+	g.PUT("/lists/:id/items/:item/questions/:question", h.itemAction("answerQuestion", h.answer))
+	g.DELETE("/lists/:id/items/:item/questions/:question", h.itemAction("removeQuestion", h.removeQuestion))
 }
 
 type handlers struct {
@@ -209,4 +212,45 @@ func (h handlers) claim(c *gin.Context, listID string, itemID int64) error {
 
 func (h handlers) unclaim(c *gin.Context, listID string, itemID int64) error {
 	return Unclaim(c.Request.Context(), h.db, listID, itemID, me(c))
+}
+
+// questionID is the :question in the path
+func questionID(c *gin.Context) (int64, error) {
+	id, err := strconv.ParseInt(c.Param("question"), 10, 64)
+	if err != nil {
+		return 0, ErrNotFound
+	}
+	return id, nil
+}
+
+func (h handlers) ask(c *gin.Context, listID string, itemID int64) error {
+	var in struct {
+		Question string `json:"question"`
+	}
+	if err := c.ShouldBindJSON(&in); err != nil {
+		return invalid("That didn't come through right")
+	}
+	return AskQuestion(c.Request.Context(), h.db, listID, itemID, me(c), in.Question)
+}
+
+func (h handlers) answer(c *gin.Context, listID string, itemID int64) error {
+	id, err := questionID(c)
+	if err != nil {
+		return err
+	}
+	var in struct {
+		Answer string `json:"answer"`
+	}
+	if err := c.ShouldBindJSON(&in); err != nil {
+		return invalid("That didn't come through right")
+	}
+	return AnswerQuestion(c.Request.Context(), h.db, listID, itemID, id, me(c), in.Answer)
+}
+
+func (h handlers) removeQuestion(c *gin.Context, listID string, itemID int64) error {
+	id, err := questionID(c)
+	if err != nil {
+		return err
+	}
+	return RemoveQuestion(c.Request.Context(), h.db, listID, itemID, id, me(c))
 }

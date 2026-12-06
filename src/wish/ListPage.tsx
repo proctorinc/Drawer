@@ -22,7 +22,12 @@ import {
   useRemoveItem,
 } from './api';
 import { AddThings, isSearchPicture } from './AddThings';
-import { AnswerQuestions, askable, openCount } from './AnswerQuestions';
+import {
+  AnswerQuestions,
+  askable,
+  askedCount,
+  openCount,
+} from './AnswerQuestions';
 import { CategoryArt } from './CategoryArt';
 import { detailTags } from './questions';
 import { ItemFields } from './ItemFields';
@@ -965,6 +970,89 @@ const StoreFilter: FC<{
   );
 };
 
+/** A small pill with an icon and a count, tapped for more; its label says what it counts */
+const Tally: FC<{
+  icon: IconDefinition;
+  count: number;
+  label: string;
+  loud?: boolean;
+  pressed?: boolean;
+  onClick: () => void;
+}> = ({ icon, count, label, loud, pressed, onClick }) => (
+  <button
+    type="button"
+    aria-label={label}
+    title={label}
+    aria-expanded={pressed}
+    onClick={onClick}
+    className={cn(
+      'wish-press wish-in flex items-center gap-1.5 h-8 pl-2.5 pr-3 rounded-full text-sm leading-none cursor-pointer',
+      loud
+        ? 'bg-(--w-gold) text-(--w-ink)'
+        : 'bg-(--w-card) text-(--w-ink) hover:bg-(--w-banner)',
+      pressed && 'bg-(--w-banner)',
+    )}
+  >
+    <FontAwesomeIcon icon={icon} className="text-xs opacity-70" />
+    <span key={count} className="wish-swap tabular-nums">
+      {count}
+    </span>
+  </button>
+);
+
+/** What you're getting off the list: a tally, tapped open to the things themselves */
+const YouGot: FC<{ items: Array<Item>; count: number }> = ({
+  items,
+  count,
+}) => {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: PointerEvent) =>
+      !box.current?.contains(e.target as Node) && setOpen(false);
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    document.addEventListener('pointerdown', away);
+    window.addEventListener('keydown', esc);
+    return () => {
+      document.removeEventListener('pointerdown', away);
+      window.removeEventListener('keydown', esc);
+    };
+  }, [open]);
+  return (
+    <div ref={box} className="relative">
+      <Tally
+        icon={faCheck}
+        count={count}
+        label={`you got ${count} ${count === 1 ? 'thing' : 'things'}`}
+        pressed={open}
+        onClick={() => setOpen((o) => !o)}
+      />
+      {open && (
+        <div className="wish-pop-in absolute left-0 top-full mt-2 z-30 w-64 max-w-[calc(100vw-2rem)] p-3 rounded-2xl bg-(--w-card) shadow-lg">
+          <p className="pb-1.5 text-sm text-(--w-soft)">
+            you got {count} {count === 1 ? 'thing' : 'things'}
+          </p>
+          <ul className="flex flex-col gap-1">
+            {items.map((i) => (
+              <li
+                key={i.id}
+                className="flex items-start gap-2 leading-snug break-words"
+              >
+                <FontAwesomeIcon
+                  icon={faCheck}
+                  className="shrink-0 pt-1 text-[0.6rem] text-(--w-soft)"
+                />
+                {i.name}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+};
+
 const ListView: FC<{ list: WishList; justMade: boolean }> = ({
   list,
   justMade,
@@ -1033,6 +1121,8 @@ const ListView: FC<{ list: WishList; justMade: boolean }> = ({
   const scrolledPast = useScrolledPast(titleRef);
   // Its runners' open questions (a sweater's size), gone through one at a time
   const questionsOpen = openCount(askable(list));
+  // How many of those a giver asked, waiting on an answer
+  const fromGivers = askedCount(askable(list));
   const [answering, setAnswering] = useState(false);
 
   return (
@@ -1074,20 +1164,24 @@ const ListView: FC<{ list: WishList; justMade: boolean }> = ({
 
       {seesBought && <BoughtBar items={list.items} />}
 
-      {questionsOpen > 0 && (
-        <button
-          type="button"
-          onClick={() => setAnswering(true)}
-          className="wish-press self-start flex items-center gap-2.5 pl-2 pr-4 py-2 rounded-full bg-(--w-card) hover:bg-(--w-banner) cursor-pointer"
-        >
-          <span className="grid place-items-center min-w-7 h-7 px-1.5 rounded-full bg-(--w-gold) text-sm leading-none">
-            {questionsOpen}
-          </span>
-          <span className="leading-tight">
-            {questionsOpen === 1 ? 'a question' : 'questions'} to help givers
-          </span>
-          <FontAwesomeIcon icon={faCommentDots} className="text-(--w-soft)" />
-        </button>
+      {(questionsOpen > 0 || mineCount > 0) && (
+        <div className="flex flex-wrap items-center gap-2 -mt-2">
+          {questionsOpen > 0 && (
+            <Tally
+              icon={faCommentDots}
+              count={questionsOpen}
+              // A giver asked something: it's someone waiting, so it stands out
+              loud={fromGivers > 0}
+              label={
+                fromGivers > 0
+                  ? `${questionsOpen} to answer, ${fromGivers} from givers`
+                  : `${questionsOpen} ${questionsOpen === 1 ? 'question' : 'questions'} to help givers`
+              }
+              onClick={() => setAnswering(true)}
+            />
+          )}
+          {mineCount > 0 && <YouGot items={mine} count={mineCount} />}
+        </div>
       )}
       {answering && (
         <AnswerQuestions list={list} onClose={() => setAnswering(false)} />
@@ -1107,21 +1201,6 @@ const ListView: FC<{ list: WishList; justMade: boolean }> = ({
       {isAdmin && justMade && (
         <p className="px-4 py-3 rounded-2xl bg-(--w-card) text-xl leading-tight animate-pop">
           your list is ready
-        </p>
-      )}
-
-      {mineCount > 0 && (
-        <p className="wish-in flex items-center gap-2.5 px-4 py-3 rounded-2xl bg-(--w-banner)">
-          <span className="grid place-items-center shrink-0 size-6 rounded-full bg-(--w-ink) text-(--w-cream) text-[0.65rem]">
-            <FontAwesomeIcon
-              key={mineCount}
-              icon={faCheck}
-              className="wish-tick"
-            />
-          </span>
-          <span key={mineCount} className="wish-swap">
-            you got {mineCount} {mineCount === 1 ? 'thing' : 'things'}
-          </span>
         </p>
       )}
 

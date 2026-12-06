@@ -182,6 +182,51 @@ export const useGotIt = (id: string) =>
     ),
   );
 
+/** A giver's question about a thing, for its runners to answer */
+export const useAskQuestion = (id: string) =>
+  useListMutation(
+    id,
+    ({ itemId, question }: { itemId: number; question: string }) =>
+      call<WishList>(
+        'POST',
+        `/wishlist/lists/${id}/items/${itemId}/questions`,
+        {
+          question,
+        },
+      ),
+  );
+
+/** A runner's answer to a giver's question (or a new answer to it) */
+export const useAnswerQuestion = (id: string) =>
+  useListMutation(
+    id,
+    ({
+      itemId,
+      questionId,
+      answer,
+    }: {
+      itemId: number;
+      questionId: number;
+      answer: string;
+    }) =>
+      call<WishList>(
+        'PUT',
+        `/wishlist/lists/${id}/items/${itemId}/questions/${questionId}`,
+        { answer },
+      ),
+  );
+
+/** A question taken back by whoever asked it, or cleared away by a runner */
+export const useRemoveQuestion = (id: string) =>
+  useListMutation(
+    id,
+    ({ itemId, questionId }: { itemId: number; questionId: number }) =>
+      call<WishList>(
+        'DELETE',
+        `/wishlist/lists/${id}/items/${itemId}/questions/${questionId}`,
+      ),
+  );
+
 /** What a pasted link is selling. A shop that won't say gives back just the link. */
 export const fetchPreview = (url: string) =>
   call<LinkPreview>('GET', `/wishlist/preview?url=${encodeURIComponent(url)}`);

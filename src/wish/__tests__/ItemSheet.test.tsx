@@ -24,7 +24,26 @@ vi.mock('../api', () => ({
     error: null,
   }),
   useAcceptIdea: () => ({ mutate: vi.fn(), isPending: false, isError: false }),
+  useAskQuestion: () => ({
+    mutateAsync: (v: { itemId: number; question: string }) => {
+      asks.push(v);
+      return Promise.resolve();
+    },
+    isPending: false,
+    isError: false,
+  }),
+  useAnswerQuestion: () => ({
+    mutateAsync: vi.fn(() => Promise.resolve()),
+    isPending: false,
+    isError: false,
+  }),
+  useRemoveQuestion: () => ({
+    mutate: vi.fn(),
+    isPending: false,
+    isError: false,
+  }),
 }));
+const asks: Array<{ itemId: number; question: string }> = [];
 vi.mock('../motion', () => ({
   calm: () => true,
   mark: vi.fn(),
@@ -36,6 +55,7 @@ vi.mock('../sound', () => ({
   close: vi.fn(),
   removed: vi.fn(),
   added: vi.fn(),
+  saved: vi.fn(),
 }));
 
 const item = (changes: Partial<Item>): Item => ({
@@ -54,6 +74,7 @@ const item = (changes: Partial<Item>): Item => ({
   extra: false,
   canEdit: false,
   claim: null,
+  questions: [],
   ...changes,
 });
 
@@ -67,6 +88,7 @@ const giverList = {
 
 beforeEach(() => {
   gets.length = 0;
+  asks.length = 0;
   played.length = 0;
 });
 afterEach(cleanup);
@@ -147,5 +169,48 @@ describe('ItemSheet', () => {
       fireEvent.click(screen.getByRole('button', { name: /change it/i }));
     });
     await waitFor(() => expect(onClose).toHaveBeenCalledWith('edit'));
+  });
+
+  it("a giver sees what's been asked and answered, and asks their own", async () => {
+    const robin = {
+      id: 'r',
+      username: 'robin',
+      fullName: 'Robin Doe',
+    } as never;
+    const thing = item({
+      questions: [
+        {
+          id: 1,
+          question: 'wool or cotton?',
+          askedBy: robin,
+          answer: 'wool',
+          mine: false,
+        },
+        {
+          id: 2,
+          question: 'what length?',
+          askedBy: null,
+          answer: '',
+          mine: false,
+        },
+      ],
+    });
+    render(<ItemSheet list={giverList} item={thing} onClose={vi.fn()} />);
+    const section = screen.getByRole('region', { name: 'questions' });
+    expect(section.textContent).toContain('Robin: wool or cotton?');
+    expect(section.textContent).toContain('wool');
+    expect(section.textContent).toContain('a friend: what length?');
+    expect(section.textContent).toContain('not answered yet');
+    // Not theirs: no taking it back
+    expect(screen.queryByRole('button', { name: /take back/i })).toBeNull();
+    fireEvent.change(screen.getByRole('textbox', { name: 'ask' }), {
+      target: { value: ' does it run small? ' },
+    });
+    await act(async () => {
+      fireEvent.submit(
+        screen.getByRole('textbox', { name: 'ask' }).closest('form')!,
+      );
+    });
+    expect(asks).toEqual([{ itemId: 7, question: 'does it run small?' }]);
   });
 });

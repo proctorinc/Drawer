@@ -412,6 +412,8 @@ type Item struct {
 	CanEdit bool `json:"canEdit"`
 	// Someone's getting it; nil when it's open, or when the asker isn't to know
 	Claim *Claim `json:"claim"`
+	// Givers' questions about it and the answers, in the order asked
+	Questions []AskedQuestion `json:"questions"`
 }
 
 // List is a whole list as one person sees it (src/wish/types.ts List)
@@ -832,6 +834,9 @@ func Get(ctx context.Context, db *sql.DB, listID, userID string) (List, error) {
 		if list.Items[i].IdeaFrom, err = userByID(ctx, db, id); err != nil {
 			return List{}, err
 		}
+	}
+	if err := questionsFor(ctx, db, listID, userID, a.admin && a.shown() != SeeEverything, list.Items); err != nil {
+		return List{}, err
 	}
 	return list, nil
 }

@@ -19,6 +19,7 @@ import { isForbidden, useAcceptIdea, useGotIt } from './api';
 import { isSearchPicture } from './AddThings';
 import { CategoryArt } from './CategoryArt';
 import { MARK } from './brand';
+import { ItemQuestions } from './ItemQuestions';
 import { detailAnswers } from './questions';
 import { amazonCartLink, storeOf } from './stores';
 import { calm, mark, useMoment, useNote } from './motion';
@@ -362,6 +363,8 @@ export const ItemSheet: FC<{
                 ))}
               </dl>
             )}
+
+            <ItemQuestions list={list} item={item} />
 
             {ideaOf && (
               <p className="flex items-center gap-1.5 text-sm italic text-(--w-soft)">

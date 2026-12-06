@@ -88,6 +88,18 @@ export type Category =
   | 'giftcard'
   | 'other';
 
+/** A giver's own question about a thing, seen by everyone who sees the thing */
+export type AskedQuestion = {
+  id: number;
+  question: string;
+  /** Who asked: null for a list's runner it's a surprise to, as it gives away who's buying */
+  askedBy: User | null;
+  /** '' until one of its runners answers */
+  answer: string;
+  /** You asked it: you can take it back */
+  mine: boolean;
+};
+
 export type Item = {
   id: number;
   name: string;
@@ -117,6 +129,8 @@ export type Item = {
   canEdit: boolean;
   /** Someone's getting it; null when it's open, or when you aren't to know */
   claim: Claim | null;
+  /** Givers' questions about it and their answers, in the order asked */
+  questions: Array<AskedQuestion>;
 };
 
 export type WishList = ListSettings & {

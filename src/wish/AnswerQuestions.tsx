@@ -1,37 +1,79 @@
 // Going through every open question on a list in one sitting, like a chat: one thing's
-// question at a time, answered with a tap or a few words, or skipped. Either way it's
-// settled and isn't asked again (a skip is saved as a blank answer, which givers never
-// see). Each answer saves as it's given, so closing halfway keeps what's done.
+// question at a time, answered with a tap or a few words, or skipped. Givers' own
+// questions come first; a skip leaves one of those for later. The app's questions (a
+// sweater's size) are settled either way (a skip is saved as a blank answer, which givers
+// never see). Each answer saves as it's given, so closing halfway keeps what's done.
 import { useEffect, useRef, useState } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faPaperPlane } from '@fortawesome/free-solid-svg-icons';
-import { useEditItem } from './api';
+import { useAnswerQuestion, useEditItem } from './api';
 import { CategoryArt } from './CategoryArt';
 import { calm } from './motion';
 import { openQuestions, promptOf } from './questions';
-import { Button, Chip, Drawer, FadeImg, Message } from './ui';
+import {
+  Avatar,
+  Button,
+  Chip,
+  Drawer,
+  FadeImg,
+  Message,
+  firstName,
+} from './ui';
 import type { Question } from './questions';
-import type { Item, ItemInput, WishList } from './types';
+import type { AskedQuestion, Item, ItemInput, WishList } from './types';
 import type { FC } from 'react';
 import { cn } from '@/utils';
 
 const MAX_ANSWER = 60;
+/** A giver's question can take a longer answer (server: maxAnswerLen) */
+const MAX_ASKED_ANSWER = 300;
 
-type Step = { item: Item; question: Question };
+/** One thing to answer: a giver's own question, or one of the app's about its kind */
+type Step =
+  | { kind: 'asked'; item: Item; asked: AskedQuestion }
+  | { kind: 'detail'; item: Item; question: Question };
 
 /** What was said back to a question: an answer, or null for a skip */
 type Reply = string | null;
+
+/** Givers' questions about a thing still waiting on an answer */
+export const unanswered = (item: Item) =>
+  item.questions.filter((q) => !q.answer);
+
+/** Whether a thing's app questions are still worth asking: the list's own, still to get */
+const detailAskable = (i: Item) => !i.suggestedBy && !i.extra && !i.claim;
 
 /** The things on a list whose runner can still be asked something, and how many */
 export const askable = (list: WishList) =>
   list.role === 'admin'
     ? list.items.filter(
-        (i) => i.canEdit && !i.suggestedBy && !i.extra && !i.claim,
+        (i) => i.canEdit && (unanswered(i).length > 0 || detailAskable(i)),
       )
     : [];
 
-export const openCount = (items: Array<Item>) =>
-  items.reduce((n, item) => n + openQuestions(item).length, 0);
+const stepsOf = (items: Array<Item>): Array<Step> => [
+  // What givers actually asked comes first
+  ...items.flatMap((item) =>
+    unanswered(item).map((asked) => ({ kind: 'asked' as const, item, asked })),
+  ),
+  ...items.filter(detailAskable).flatMap((item) =>
+    openQuestions(item).map((question) => ({
+      kind: 'detail' as const,
+      item,
+      question,
+    })),
+  ),
+];
+
+export const openCount = (items: Array<Item>) => stepsOf(items).length;
+
+/** How many of those are givers' own questions */
+export const askedCount = (items: Array<Item>) =>
+  items.reduce((n, item) => n + unanswered(item).length, 0);
+
+/** A step as it's asked */
+const promptFor = (step: Step) =>
+  step.kind === 'asked' ? step.asked.question : promptOf(step.question);
 
 const Thumb: FC<{ item: Item }> = ({ item }) =>
   item.image ? (
@@ -58,16 +100,29 @@ const Asked: FC<{ step: Step; first: boolean }> = ({ step, first }) => (
         </span>
       </div>
     )}
-    <p className="self-start max-w-[85%] px-4 py-2.5 rounded-2xl rounded-bl-md bg-(--w-card) leading-snug">
-      {promptOf(step.question)}
-    </p>
+    {step.kind === 'asked' ? (
+      <div className="self-start flex items-end gap-2 max-w-[85%]">
+        {step.asked.askedBy && <Avatar user={step.asked.askedBy} size="xs" />}
+        <p className="flex flex-col gap-0.5 px-4 py-2.5 rounded-2xl rounded-bl-md bg-(--w-banner) leading-snug break-words">
+          <span className="text-xs italic text-(--w-soft)">
+            {step.asked.askedBy ? firstName(step.asked.askedBy) : 'a friend'}{' '}
+            asks
+          </span>
+          {step.asked.question}
+        </p>
+      </div>
+    ) : (
+      <p className="self-start max-w-[85%] px-4 py-2.5 rounded-2xl rounded-bl-md bg-(--w-card) leading-snug">
+        {promptOf(step.question)}
+      </p>
+    )}
   </div>
 );
 
-const Replied: FC<{ reply: Reply }> = ({ reply }) =>
+const Replied: FC<{ reply: Reply; later?: boolean }> = ({ reply, later }) =>
   reply === null ? (
     <p className="self-end px-4 py-2 rounded-2xl rounded-br-md border-[1.5px] border-dashed border-(--w-line) text-sm italic text-(--w-soft) animate-rise">
-      skipped
+      {later ? 'for later' : 'skipped'}
     </p>
   ) : (
     <p className="self-end max-w-[85%] px-4 py-2.5 rounded-2xl rounded-br-md bg-(--w-ink) text-(--w-cream) leading-snug break-words animate-rise">
@@ -80,12 +135,9 @@ export const AnswerQuestions: FC<{
   onClose: () => void;
 }> = ({ list, onClose }) => {
   const edit = useEditItem(list.id);
+  const answerAsked = useAnswerQuestion(list.id);
   // The questions as they were when it opened: answering doesn't reshuffle them
-  const [steps] = useState<Array<Step>>(() =>
-    askable(list).flatMap((item) =>
-      openQuestions(item).map((question) => ({ item, question })),
-    ),
-  );
+  const [steps] = useState<Array<Step>>(() => stepsOf(askable(list)));
   const [replies, setReplies] = useState<Array<Reply>>([]);
   const [typed, setTyped] = useState('');
   const [failed, setFailed] = useState(false);
@@ -124,15 +176,37 @@ export const AnswerQuestions: FC<{
     });
   };
 
+  // A giver's question saves its own answer; skipped, it waits for another time
+  const saveAsked = (s: Extract<Step, { kind: 'asked' }>, answer: string) => {
+    queue.current = queue.current.then(async () => {
+      try {
+        await answerAsked.mutateAsync({
+          itemId: s.item.id,
+          questionId: s.asked.id,
+          answer,
+        });
+      } catch {
+        setFailed(true);
+      }
+    });
+  };
+
   const reply = (answer: Reply) => {
     if (!step) return;
-    save(step.item.id, { [step.question.key]: answer ?? '' });
+    if (step.kind === 'asked') {
+      if (answer !== null) saveAsked(step, answer);
+    } else save(step.item.id, { [step.question.key]: answer ?? '' });
     setReplies((r) => [...r, answer]);
     setTyped('');
   };
-  // The rest of this thing's questions, skipped at once
+  // The rest of this thing's app questions, skipped at once
   const rest = step
-    ? steps.slice(at).filter((s) => s.item.id === step.item.id)
+    ? steps
+        .slice(at)
+        .filter(
+          (s): s is Extract<Step, { kind: 'detail' }> =>
+            s.kind === 'detail' && s.item.id === step.item.id,
+        )
     : [];
   const skipRest = () => {
     if (!step) return;
@@ -156,7 +230,8 @@ export const AnswerQuestions: FC<{
   }, [at]);
 
   const left = steps.length - at;
-  const choices = step?.question.choices ?? [];
+  const question = step?.kind === 'detail' ? step.question : null;
+  const choices = question?.choices ?? [];
 
   return (
     <Drawer
@@ -188,7 +263,7 @@ export const AnswerQuestions: FC<{
                 ))}
               </div>
             )}
-            {!step.question.only && (
+            {!question?.only && (
               <form
                 className="flex items-center gap-2"
                 onSubmit={(e) => {
@@ -198,12 +273,14 @@ export const AnswerQuestions: FC<{
               >
                 <input
                   ref={input}
-                  aria-label={promptOf(step.question)}
+                  aria-label={promptFor(step)}
                   placeholder={
-                    step.question.placeholder ??
-                    (choices.length ? 'or type it' : 'type it')
+                    question
+                      ? (question.placeholder ??
+                        (choices.length ? 'or type it' : 'type it'))
+                      : 'your answer, for every giver to see'
                   }
-                  maxLength={MAX_ANSWER}
+                  maxLength={question ? MAX_ANSWER : MAX_ASKED_ANSWER}
                   value={typed}
                   onChange={(e) => setTyped(e.target.value)}
                   className="wish-field flex-1 py-2.5 text-base"
@@ -221,9 +298,9 @@ export const AnswerQuestions: FC<{
             )}
             <div className="flex items-center gap-3">
               <Button variant="soft" size="sm" onClick={() => reply(null)}>
-                skip
+                {step.kind === 'asked' ? 'later' : 'skip'}
               </Button>
-              {rest.length > 1 && (
+              {step.kind === 'detail' && rest.length > 1 && (
                 <button
                   type="button"
                   onClick={skipRest}
@@ -244,7 +321,9 @@ export const AnswerQuestions: FC<{
               step={s}
               first={i === 0 || steps[i - 1].item.id !== s.item.id}
             />
-            {i < at && <Replied reply={replies[i]} />}
+            {i < at && (
+              <Replied reply={replies[i]} later={s.kind === 'asked'} />
+            )}
           </div>
         ))}
         {done && (
