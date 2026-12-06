@@ -288,18 +288,5 @@ CREATE INDEX idx_wishlist_viewers_user_list ON wishlist_viewers (user_id, wishli
 CREATE INDEX idx_wishlist_saved_user_list ON wishlist_saved (user_id, wishlist_id);
 CREATE INDEX idx_wishlist_items_list_added_by ON wishlist_items (wishlist_id, added_by);
 CREATE INDEX idx_wishlist_items_no_picture ON wishlist_items (id) WHERE image_url = '';
-CREATE TABLE wishlist_item_questions (
-    id INTEGER PRIMARY KEY,
-    item_id INTEGER NOT NULL,
-    asked_by TEXT NOT NULL,
-    question TEXT NOT NULL,
-    -- '' until it's answered
-    answer TEXT NOT NULL DEFAULT '',
-    answered_by TEXT,
-    asked_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    answered_at TIMESTAMP,
-    FOREIGN KEY (item_id) REFERENCES wishlist_items (id) ON DELETE CASCADE,
-    FOREIGN KEY (asked_by) REFERENCES users (id) ON DELETE CASCADE,
-    FOREIGN KEY (answered_by) REFERENCES users (id) ON DELETE SET NULL
-);
+CREATE TABLE wishlist_item_questions (id INTEGER PRIMARY KEY, item_id INTEGER NOT NULL, asked_by TEXT NOT NULL, question TEXT NOT NULL, answer TEXT NOT NULL DEFAULT '', answered_by TEXT, asked_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, answered_at TIMESTAMP, FOREIGN KEY (item_id) REFERENCES wishlist_items (id) ON DELETE CASCADE, FOREIGN KEY (asked_by) REFERENCES users (id) ON DELETE CASCADE, FOREIGN KEY (answered_by) REFERENCES users (id) ON DELETE SET NULL);
 CREATE INDEX idx_wishlist_item_questions_item ON wishlist_item_questions (item_id, id);
