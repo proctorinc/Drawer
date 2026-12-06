@@ -29,6 +29,8 @@ func AddItems(ctx context.Context, db *sql.DB, listID, userID string, items []It
 	for i := range items {
 		if a.admin {
 			items[i].Extra = false
+		} else if a.settings.NoSuggestions && !items[i].Extra {
+			return errNoSuggestions
 		}
 		if err := items[i].clean(); err != nil {
 			if len(items) == 1 {

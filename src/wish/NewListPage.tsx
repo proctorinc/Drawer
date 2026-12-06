@@ -247,6 +247,7 @@ const NewListPage = () => {
         forName: draft.forName,
         forUserId: (draft.kind !== 'me' && draft.forUser?.id) || '',
         hiddenFromThem: draft.hiddenFromThem,
+        noSuggestions: draft.noSuggestions,
         date: draft.date,
         visibility: draft.visibility,
         adminSees: sendSees(draft, myId),

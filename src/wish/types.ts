@@ -34,6 +34,11 @@ export type ListSettings = {
    * open it even with the link
    */
   hiddenFromThem: boolean;
+  /**
+   * Givers can't suggest things, only get what's on it (or post a gift they already got
+   * off it). false, the default, takes suggestions
+   */
+  noSuggestions: boolean;
 };
 
 export type Role = 'admin' | 'giver';

@@ -5,9 +5,11 @@ import {
   faArrowLeft,
   faCalendarDay,
   faInfinity,
+  faLightbulb,
   faPen,
   faTrash,
   faUserGroup,
+  faXmark,
 } from '@fortawesome/free-solid-svg-icons';
 import { useChangeList, useDeleteList, useList } from './api';
 import {
@@ -31,6 +33,7 @@ import {
 import {
   Avatars,
   Button,
+  ChoiceCard,
   Drawer,
   Loading,
   Message,
@@ -62,6 +65,7 @@ const toDraft = (list: WishList, myId: string): Draft => ({
   visibility: list.visibility,
   occasion: list.occasion,
   hiddenFromThem: list.hiddenFromThem,
+  noSuggestions: list.noSuggestions,
   // You're one of them already; the rest run it with you
   forUser: list.forUser,
   admins: list.admins.filter((a) => a.id !== myId && a.id !== list.forUser?.id),
@@ -78,6 +82,7 @@ const toChanges = (draft: Draft, myId: string) => ({
   forName: draft.forName,
   forUserId: (draft.kind !== 'me' && draft.forUser?.id) || '',
   hiddenFromThem: draft.hiddenFromThem,
+  noSuggestions: draft.noSuggestions,
   date: draft.date,
   visibility: draft.visibility,
   adminSees: sendSees(draft, myId),
@@ -86,7 +91,41 @@ const toChanges = (draft: Draft, myId: string) => ({
   viewers: draft.visibility === 'chosen' ? draft.viewers.map((u) => u.id) : [],
 });
 
-type Setting = 'kind' | 'title' | 'date' | 'team' | 'visibility' | 'surprise';
+type Setting =
+  | 'kind'
+  | 'title'
+  | 'date'
+  | 'team'
+  | 'visibility'
+  | 'surprise'
+  | 'suggestions';
+
+/** Whether friends can suggest things: on, or off with only the list to pick from */
+const SuggestionsStep: FC<{
+  draft: Draft;
+  change: (changes: Partial<Draft>) => void;
+}> = ({ draft, change }) => (
+  <div
+    role="radiogroup"
+    aria-label="can friends suggest things?"
+    className="flex flex-col gap-3"
+  >
+    <ChoiceCard
+      icon={faLightbulb}
+      title="friends can suggest things"
+      description="givers can add their own ideas beside yours."
+      selected={!draft.noSuggestions}
+      onSelect={() => change({ noSuggestions: false })}
+    />
+    <ChoiceCard
+      icon={faXmark}
+      title="just what's on the list"
+      description="givers pick from your list. they can still post something they already got, so nobody doubles up. ideas already in stay."
+      selected={draft.noSuggestions}
+      onSelect={() => change({ noSuggestions: true })}
+    />
+  </div>
+);
 
 /**
  * Changing one setting: the walkthrough's question for it, in a drawer. Nothing changes
@@ -158,6 +197,10 @@ const SettingDrawer: FC<{
       ...surpriseQuestion(draft),
       title: surpriseQuestion(draft).question,
       body: <SurpriseStep draft={draft} change={change} />,
+    },
+    suggestions: {
+      title: 'can friends suggest things?',
+      body: <SuggestionsStep draft={draft} change={change} />,
     },
   }[setting];
 
@@ -292,6 +335,14 @@ const Settings: FC<{ list: WishList }> = ({ list }) => {
           },
         ]
       : []),
+    {
+      setting: 'suggestions',
+      icon: saved.noSuggestions ? faXmark : faLightbulb,
+      label: "friends' ideas",
+      value: saved.noSuggestions
+        ? "just what's on the list"
+        : 'friends can suggest things',
+    },
   ];
 
   return (

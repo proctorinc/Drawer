@@ -86,16 +86,6 @@ export const isSearchPicture = (image: string) => {
 };
 const SEARCH_HOSTS = new Set(['api.openverse.org', 'imgs.search.brave.com']);
 
-/**
- * How a search picture shows: a rose print of the kind of thing. The picture goes
- * black and white and multiplies over a rose backing (SEARCH_BACKING, on whatever
- * holds it), so its whites turn rose and its darks stay deep. Faded would read as
- * bought.
- */
-export const SEARCH_PICTURE =
-  'grayscale contrast-75 brightness-110 mix-blend-multiply';
-export const SEARCH_BACKING = 'bg-[#e7b3b6]';
-
 // ---- looking things up ----
 
 /** What's been found for one thing: from its link's page, and pictures from a search */
@@ -270,7 +260,6 @@ const Row: FC<{
         title={image ? 'another picture' : 'find a picture'}
         className={cn(
           'relative grid place-items-center shrink-0 size-14 overflow-hidden rounded-2xl bg-(--w-plate) text-(--w-soft) cursor-pointer',
-          image && isSearchPicture(image) && SEARCH_BACKING,
         )}
       >
         {image && !broken.has(image) ? (
@@ -280,10 +269,7 @@ const Row: FC<{
             alt=""
             referrerPolicy="no-referrer"
             onError={() => setBroken((b) => new Set(b).add(image))}
-            className={cn(
-              'size-full object-cover',
-              isSearchPicture(image) ? SEARCH_PICTURE : 'bg-white',
-            )}
+            className="size-full object-cover bg-white"
           />
         ) : looking ? (
           <FontAwesomeIcon icon={faSpinner} spin />

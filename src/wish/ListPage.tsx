@@ -4,6 +4,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
   faArrowDownWideShort,
   faArrowUpRightFromSquare,
+  faBagShopping,
   faCartShopping,
   faCheck,
   faCommentDots,
@@ -847,7 +848,7 @@ const Masonry: FC<{ children: ReactNode; label?: string }> = ({
   );
 };
 
-type AddMode = 'item' | 'idea';
+type AddMode = 'item' | 'idea' | 'gift';
 
 const ADD_MODES: Record<
   AddMode,
@@ -883,6 +884,14 @@ const ADD_MODES: Record<
           : `suggest ${n} things`,
     bought: 'I already bought it',
   },
+  // A list that isn't taking ideas: a giver can still post what they got off it
+  gift: {
+    icon: faBagShopping,
+    open: 'got something not on the list?',
+    heading: 'something you got',
+    placeholder: 'what you got, or a link',
+    submit: (n) => (n === 1 ? 'post it as bought' : `post ${n} as bought`),
+  },
 };
 
 /**
@@ -898,7 +907,8 @@ const AddItem: FC<{ list: WishList; mode: AddMode; floating?: string }> = ({
   const play = useMoment();
   const note = useNote();
   const { icon, open, heading, placeholder, submit, bought } = ADD_MODES[mode];
-  const post = async (items: Array<ItemInput>, got: boolean) => {
+  const post = async (items: Array<ItemInput>, alreadyGot: boolean) => {
+    const got = alreadyGot || mode === 'gift';
     const before = new Set(list.items.map((i) => i.id));
     const done = add.mutateAsync(items.map((i) => ({ ...i, extra: got })));
     // Already bought is still buying: the same moment as tapping "I'll get it"
@@ -1388,13 +1398,19 @@ const ListView: FC<{ list: WishList; justMade: boolean }> = ({
           for the other givers, and the admins only when nothing's a surprise */}
       {((!isAdmin && open) || ideas.length > 0 || extras.length > 0) && (
         <section className="flex flex-col gap-3 pt-4">
-          <SectionHead>ideas from friends</SectionHead>
+          <SectionHead>
+            {list.noSuggestions && ideas.length === 0
+              ? 'from friends'
+              : 'ideas from friends'}
+          </SectionHead>
           <Message>
             {isAdmin
               ? 'add one to the list to make it yours, or leave it for friends to claim.'
-              : shownToAll
-                ? 'add an idea, or something you already got.'
-                : `add an idea, or something you already got. only friends see these, not ${owner}.`}
+              : `${
+                  list.noSuggestions
+                    ? "this list isn't taking ideas, but post anything you got that's not on it."
+                    : 'add an idea, or something you already got.'
+                }${shownToAll ? '' : ` only friends see these, not ${owner}.`}`}
           </Message>
           {ideas.length > 0 && (
             <Masonry>
@@ -1413,7 +1429,9 @@ const ListView: FC<{ list: WishList; justMade: boolean }> = ({
               </Masonry>
             </>
           )}
-          {!isAdmin && open && <AddItem list={list} mode="idea" />}
+          {!isAdmin && open && (
+            <AddItem list={list} mode={list.noSuggestions ? 'gift' : 'idea'} />
+          )}
         </section>
       )}
     </div>

@@ -704,7 +704,7 @@ export const ItemImage: FC<{
 export const FadeImg: FC<
   ImgHTMLAttributes<HTMLImageElement> & {
     /** It's in: loaded now, or already there from the cache */
-    onShown?: () => void;
+    onShown?: (img: HTMLImageElement) => void;
   }
 > = ({ className, onLoad, onShown, ...props }) => {
   const [loaded, setLoaded] = useState(false);
@@ -713,7 +713,7 @@ export const FadeImg: FC<
   const seen = useCallback((el: HTMLImageElement | null) => {
     if (el?.complete && el.naturalWidth > 0) {
       setLoaded(true);
-      shownRef.current?.();
+      shownRef.current?.(el);
     }
   }, []);
   return (
@@ -722,7 +722,7 @@ export const FadeImg: FC<
       {...props}
       onLoad={(e) => {
         setLoaded(true);
-        onShown?.();
+        onShown?.(e.currentTarget);
         onLoad?.(e);
       }}
       className={cn('wish-img', loaded && 'is-loaded', className)}

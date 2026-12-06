@@ -91,6 +91,9 @@ func ended(date string) bool { return date != "" && date < today() }
 // errEnded is a change a list that's over no longer takes
 var errEnded = InvalidError{"This list has ended"}
 
+// errNoSuggestions is a giver's idea for a list whose admins have turned suggestions off
+var errNoSuggestions = InvalidError{"This list isn't taking suggestions"}
+
 // InvalidError is a request that asks for something that doesn't make sense, with what to
 // say about it
 type InvalidError struct{ Message string }
@@ -120,6 +123,9 @@ type Settings struct {
 	// The list is kept from ForUserID altogether: they don't run it, and can't open it even
 	// with its link or as a friend of its admins. Only for a list for someone on here.
 	HiddenFromThem bool `json:"hiddenFromThem"`
+	// Givers can't suggest things: they only get what's on it (and can still post a gift
+	// they already got off it, so nobody doubles up). Off, the default: suggestions are on.
+	NoSuggestions bool `json:"noSuggestions"`
 }
 
 // occasions are the occasions a list can be for; anything else is kept as ""
@@ -570,9 +576,9 @@ func Create(ctx context.Context, db *sql.DB, userID string, in NewList) (string,
 	defer tx.Rollback()
 	s := in.Settings
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO wishlists (id, kind, title, description, for_name, occasion_date, visibility, admins_see, occasion, for_user, hidden_from_them, created_by)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		id, s.Kind, s.Title, s.Description, s.ForName, nullable(s.Date), s.Visibility, legacyAdminsSee(s.Kind, userID, sees), s.Occasion, nullable(s.ForUserID), s.HiddenFromThem, userID); err != nil {
+		INSERT INTO wishlists (id, kind, title, description, for_name, occasion_date, visibility, admins_see, occasion, for_user, hidden_from_them, no_suggestions, created_by)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, s.Kind, s.Title, s.Description, s.ForName, nullable(s.Date), s.Visibility, legacyAdminsSee(s.Kind, userID, sees), s.Occasion, nullable(s.ForUserID), s.HiddenFromThem, s.NoSuggestions, userID); err != nil {
 		return "", err
 	}
 	if err := insertAdmins(ctx, tx, id, admins, sees); err != nil {
@@ -695,12 +701,12 @@ func load(ctx context.Context, q querier, listID, userID string) (access, error)
 	var a access
 	var occasionDate, forUser, adminSees sql.NullString
 	err := q.QueryRowContext(ctx, `
-		SELECT w.kind, w.title, w.description, w.for_name, w.occasion_date, w.visibility, w.occasion, w.for_user, w.hidden_from_them, w.created_by,
+		SELECT w.kind, w.title, w.description, w.for_name, w.occasion_date, w.visibility, w.occasion, w.for_user, w.hidden_from_them, w.no_suggestions, w.created_by,
 			(SELECT a.sees FROM wishlist_admins a WHERE a.wishlist_id = w.id AND a.user_id = ?)
 		FROM wishlists w WHERE w.id = ? AND `+canSee,
 		append([]any{userID, listID}, canSeeArgs(userID)...)...).Scan(
 		&a.settings.Kind, &a.settings.Title, &a.settings.Description, &a.settings.ForName, &occasionDate,
-		&a.settings.Visibility, &a.settings.Occasion, &forUser, &a.settings.HiddenFromThem, &a.createdBy, &adminSees)
+		&a.settings.Visibility, &a.settings.Occasion, &forUser, &a.settings.HiddenFromThem, &a.settings.NoSuggestions, &a.createdBy, &adminSees)
 	if err == sql.ErrNoRows {
 		return access{}, ErrNotFound
 	}
@@ -1033,8 +1039,8 @@ func Change(ctx context.Context, db *sql.DB, listID, userID string, in Update) e
 	defer tx.Rollback()
 	s := in.Settings
 	if _, err := tx.ExecContext(ctx, `
-		UPDATE wishlists SET kind = ?, title = ?, description = ?, for_name = ?, occasion_date = ?, visibility = ?, admins_see = ?, occasion = ?, for_user = ?, hidden_from_them = ?
-		WHERE id = ?`, s.Kind, s.Title, s.Description, s.ForName, nullable(s.Date), s.Visibility, legacyAdminsSee(s.Kind, a.createdBy, sees), s.Occasion, nullable(s.ForUserID), s.HiddenFromThem, listID); err != nil {
+		UPDATE wishlists SET kind = ?, title = ?, description = ?, for_name = ?, occasion_date = ?, visibility = ?, admins_see = ?, occasion = ?, for_user = ?, hidden_from_them = ?, no_suggestions = ?
+		WHERE id = ?`, s.Kind, s.Title, s.Description, s.ForName, nullable(s.Date), s.Visibility, legacyAdminsSee(s.Kind, a.createdBy, sees), s.Occasion, nullable(s.ForUserID), s.HiddenFromThem, s.NoSuggestions, listID); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM wishlist_admins WHERE wishlist_id = ?`, listID); err != nil {
@@ -1091,6 +1097,8 @@ func AddItem(ctx context.Context, db *sql.DB, listID, userID string, in ItemInpu
 		in.Extra = false
 	} else if ended(a.settings.Date) {
 		return errEnded
+	} else if a.settings.NoSuggestions && !in.Extra {
+		return errNoSuggestions
 	}
 	if err := in.clean(); err != nil {
 		return err

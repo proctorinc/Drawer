@@ -70,6 +70,7 @@ export const emptyDraft = (): Draft => ({
   visibility: 'friends',
   occasion: '',
   hiddenFromThem: false,
+  noSuggestions: false,
   forUser: null,
   admins: [],
   viewers: [],

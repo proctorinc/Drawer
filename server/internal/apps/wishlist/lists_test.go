@@ -741,3 +741,42 @@ func TestAcceptSuggestion(t *testing.T) {
 		t.Errorf("ann taking on an idea kept from her: %v", err)
 	}
 }
+
+// Suggestions are on until ann turns them off: then bo can't suggest things, one at a time
+// or pasted, but can still post a gift he already got off it, and ann can still add
+func TestNoSuggestions(t *testing.T) {
+	ctx := context.Background()
+	db := newDB(t)
+	s := settings(KindMe, VisibleFriends)
+	id := mustCreate(t, db, NewList{Settings: s})
+	if mustGet(t, db, id, "bo").NoSuggestions {
+		t.Fatal("a new list starts with suggestions off")
+	}
+	if err := AddItem(ctx, db, id, "bo", ItemInput{Name: "a kite"}); err != nil {
+		t.Fatalf("suggesting with suggestions on: %v", err)
+	}
+
+	s.NoSuggestions = true
+	if err := Change(ctx, db, id, "ann", Update{Settings: s}); err != nil {
+		t.Fatal(err)
+	}
+	if !mustGet(t, db, id, "bo").NoSuggestions {
+		t.Fatal("suggestions didn't turn off")
+	}
+	if err := AddItem(ctx, db, id, "bo", ItemInput{Name: "a drum"}); !errors.Is(err, errNoSuggestions) {
+		t.Errorf("suggesting with suggestions off: %v", err)
+	}
+	if err := AddItems(ctx, db, id, "bo", []ItemInput{{Name: "a drum", Extra: true}, {Name: "a hat"}}); !errors.Is(err, errNoSuggestions) {
+		t.Errorf("pasting suggestions with suggestions off: %v", err)
+	}
+	if err := AddItem(ctx, db, id, "bo", ItemInput{Name: "a drum", Extra: true}); err != nil {
+		t.Errorf("posting a gift got off the list: %v", err)
+	}
+	if err := AddItem(ctx, db, id, "ann", ItemInput{Name: "socks"}); err != nil {
+		t.Errorf("ann adding to her own list: %v", err)
+	}
+	// What bo suggested before stays
+	if n := len(mustGet(t, db, id, "bo").Items); n != 3 {
+		t.Errorf("the list has %d things, not 3", n)
+	}
+}
