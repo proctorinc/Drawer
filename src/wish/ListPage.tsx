@@ -3,15 +3,11 @@ import { Link, getRouteApi } from '@tanstack/react-router';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
   faArrowDownWideShort,
-  faArrowUpRightFromSquare,
   faBagShopping,
-  faCartShopping,
   faCheck,
   faCommentDots,
   faGear,
   faLightbulb,
-  faLinkSlash,
-  faPen,
   faPlus,
   faShareNodes,
   faStar,
@@ -19,25 +15,18 @@ import {
   faTrash,
 } from '@fortawesome/free-solid-svg-icons';
 import {
-  isForbidden,
   isNotFound,
-  useAcceptIdea,
   useAddItems,
   useEditItem,
-  useGotIt,
   useList,
   useRemoveItem,
 } from './api';
-import {
-  AddThings,
-  SEARCH_BACKING,
-  SEARCH_PICTURE,
-  isSearchPicture,
-} from './AddThings';
+import { AddThings, isSearchPicture } from './AddThings';
 import { AnswerQuestions, askable, openCount } from './AnswerQuestions';
 import { CategoryArt } from './CategoryArt';
 import { detailTags } from './questions';
 import { ItemFields } from './ItemFields';
+import { BOUGHT_BAR, ItemSheet } from './ItemSheet';
 import { MARK } from './brand';
 import {
   Avatar,
@@ -54,6 +43,7 @@ import {
   Loading,
   Message,
   SectionHead,
+  StoreLogo,
   UnderHeader,
   firstName,
   listFaces,
@@ -61,7 +51,7 @@ import {
   names,
   useConfirm,
 } from './ui';
-import { amazonCartLink, byStore, storeIcon, storeOf } from './stores';
+import { byStore, storeOf } from './stores';
 import { countdown, occasionDay, youAll } from './words';
 import {
   calm,
@@ -73,7 +63,6 @@ import {
   useSettled,
 } from './motion';
 import * as sound from './sound';
-import type { Store } from './stores';
 import type { AdminsSee, Item, ItemInput, WishList } from './types';
 import type { User } from '@/api/Api';
 import type { FC, ReactNode, RefObject } from 'react';
@@ -298,160 +287,31 @@ const listFacts = (list: WishList) => {
     .join('; ');
 };
 
-/** Who's getting a thing, and your part in it */
-const ClaimArea: FC<{ list: WishList; item: Item }> = ({ list, item }) => {
-  const gotIt = useGotIt(list.id);
-  const play = useMoment();
-  const note = useNote();
-  const button = useRef<HTMLButtonElement>(null);
-  // Buying fills the screen from the button, says so, and draws back into the bought bar;
-  // the check waits for the server to agree
-  const buy = () => {
-    mark(`bought:${item.id}`);
-    const done = gotIt.mutateAsync({ itemId: item.id, got: true });
-    done.catch(() => {});
-    play({
-      from: button.current,
-      into: () => document.getElementById(BOUGHT_BAR),
-      title: 'bought',
-      name: item.name,
-      sub: 'crossed off for everyone else',
-      until: done,
-    });
-  };
-  const unbuy = () => {
-    sound.removed();
-    gotIt.mutate(
-      { itemId: item.id, got: false },
-      { onSuccess: () => note('back on the list') },
-    );
-  };
-  // Something that isn't yours just doesn't take: no scolding about it, and the
-  // button stops taking taps
-  const failed = gotIt.error;
-  const error = failed && !isForbidden(failed) ? failed : null;
-  const busy = gotIt.isPending || (!!failed && isForbidden(failed));
-
-  let body: ReactNode = null;
-  if (item.extra && item.claim?.by) {
-    // A gift someone got off the list: just who got it
-    body = (
-      <span className="flex items-center gap-1.5 text-sm text-(--w-soft)">
-        <Avatar user={item.claim.by} size="xs" />
-        {item.claim.mine
-          ? 'you got this'
-          : `${firstName(item.claim.by)} got this`}
-      </span>
-    );
-  } else if (item.claim?.by) {
-    body = (
-      <span className="flex items-center gap-1.5 text-sm text-(--w-soft)">
-        <Avatar user={item.claim.by} size="xs" />
-        {firstName(item.claim.by)} got it
-        <FontAwesomeIcon icon={faCheck} className="text-xs" />
-      </span>
-    );
-  } else if (item.claim) {
-    // An admin who only sees that it's taken
-    body = (
-      <span className="self-start px-2.5 py-1 rounded-full bg-(--w-chip) text-sm italic text-(--w-soft)">
+/**
+ * Who's getting a thing, small on its card: the sheet it opens says more and has the
+ * button
+ */
+const CardClaim: FC<{ item: Item }> = ({ item }) => {
+  const claim = item.claim;
+  if (!claim) return null;
+  if (!claim.by)
+    // One of its runners who only sees that it's taken
+    return (
+      <span className="self-start mt-1 px-2.5 py-1 rounded-full bg-(--w-chip) text-sm italic text-(--w-soft)">
         taken
       </span>
     );
-  }
-  // Yours, or open to get: one button that flips between "I'll get it" and "bought"
-  const yours = !!item.claim?.mine && !item.extra;
-  const open = !item.claim && list.canClaim && !list.ended;
-  const pressable = yours || open;
-  if (pressable) {
-    const got = yours;
-    body = (
-      <Button
-        ref={button}
-        // Buying and letting go have their own sounds, not the tap
-        data-sound="off"
-        size="sm"
-        variant={got ? 'soft' : 'primary'}
-        icon={got ? faCheck : undefined}
-        // Got, it's a quiet tinted pill, still plainly a button to undo it
-        className={cn('w-full', got && 'bg-(--w-plate) hover:bg-(--w-chip)')}
-        disabled={busy}
-        busy={gotIt.isPending}
-        aria-pressed={got}
-        title={got ? 'tap to undo' : undefined}
-        onClick={got ? unbuy : buy}
-      >
-        <span key={String(got)} className="wish-swap">
-          {got ? 'bought' : "I'll get it"}
-        </span>
-      </Button>
-    );
-  }
-  // An Amazon thing goes straight into the giver's cart there
-  const cart = pressable ? amazonCartLink(item.url) : '';
-  if (!body && !error) return null;
   return (
-    // The button sits above the card's own tap, so claiming doesn't open the link or
-    // the drawer
-    <div
-      className={cn(
-        'flex flex-col gap-1.5 pt-2',
-        pressable && 'relative z-[2]',
-      )}
-    >
-      {cart ? (
-        // The cart sits beside the button, a round icon its height
-        <div className="flex items-stretch gap-1.5">
-          <div className="flex-1 min-w-0 flex">{body}</div>
-          <a
-            href={cart}
-            target="_blank"
-            rel="noreferrer noopener"
-            aria-label={`add ${item.name} to your Amazon cart`}
-            title="add to your Amazon cart"
-            // As wide as the small button is tall (py-2, 0.95rem, leading-none): a circle
-            className="shrink-0 grid place-items-center w-[2.425rem] rounded-full bg-(--w-banner) text-(--w-ink) hover:bg-(--w-chip) transition-[background-color,scale] duration-150 active:scale-[0.95]"
-          >
-            <FontAwesomeIcon icon={faCartShopping} className="text-[0.9rem]" />
-          </a>
-        </div>
-      ) : (
-        body
-      )}
-      {error && <Message error>{error.message}</Message>}
-    </div>
-  );
-};
-
-/** A shop's own icon in a small round plate; its first letter when it has none */
-const StoreLogo: FC<{ store: Store; size?: 'sm' | 'md' }> = ({
-  store,
-  size = 'sm',
-}) => {
-  const [missing, setMissing] = useState(false);
-  const icon = storeIcon(store);
-  return (
-    <span
-      aria-hidden="true"
-      className={cn(
-        'grid place-items-center shrink-0 overflow-hidden rounded-full bg-(--w-cream) text-(--w-soft) not-italic leading-none',
-        size === 'sm' ? 'size-4 text-[0.55rem]' : 'size-6 text-xs',
-      )}
-    >
-      {icon && !missing ? (
-        <FadeImg
-          src={icon}
-          alt=""
-          loading="lazy"
-          referrerPolicy="no-referrer"
-          onError={() => setMissing(true)}
-          className={size === 'sm' ? 'size-3' : 'size-4'}
-        />
-      ) : store.key ? (
-        store.name[0].toUpperCase()
-      ) : (
-        <FontAwesomeIcon icon={faLinkSlash} />
-      )}
+    <span className="flex items-center gap-1.5 pt-1 text-sm text-(--w-soft)">
+      <Avatar user={claim.by} size="xs" />
+      {item.extra
+        ? claim.mine
+          ? 'you got this'
+          : `${firstName(claim.by)} got this`
+        : claim.mine
+          ? "you're getting it"
+          : `${firstName(claim.by)} got it`}
+      {!item.extra && <FontAwesomeIcon icon={faCheck} className="text-xs" />}
     </span>
   );
 };
@@ -548,44 +408,15 @@ const ItemDrawer: FC<{
   );
 };
 
-/**
- * For the list's runners, on a friend's idea: take it on as one of the list's own. It
- * leaves the friends' ideas for the list itself, and whoever's getting it still is.
- */
-const AcceptIdea: FC<{ list: WishList; item: Item }> = ({ list, item }) => {
-  const accept = useAcceptIdea(list.id);
-  const note = useNote();
-  return (
-    // Above the card's own tap, so taking it on doesn't open the drawer
-    <div className="relative z-[2] flex flex-col gap-1.5 pt-1">
-      <Button
-        // Taking it on has its own sound, not the tap
-        data-sound="off"
-        size="sm"
-        variant="soft"
-        icon={faPlus}
-        className="w-full"
-        disabled={accept.isPending}
-        busy={accept.isPending}
-        onClick={() =>
-          accept.mutate(item.id, {
-            onSuccess: () => {
-              sound.added();
-              note('added to the list');
-            },
-          })
-        }
-      >
-        add to the list
-      </Button>
-      {accept.isError && <Message error>{accept.error.message}</Message>}
-    </div>
-  );
-};
+/** Search pictures run from 4:3 wide to 4:5 tall: a little room for tall things, no more */
+const searchShape = (shape: number) => Math.min(4 / 3, Math.max(4 / 5, shape));
 
 const ItemCard: FC<{ list: WishList; item: Item }> = ({ list, item }) => {
-  const [editing, setEditing] = useState(false);
+  // Tapped, it opens up to the whole screen; changing it goes on from there
+  const [opened, setOpened] = useState<'details' | 'edit' | null>(null);
   const [noPicture, setNoPicture] = useState(false);
+  // A searched-for picture's own shape (width over height), once it's in
+  const [shape, setShape] = useState<number | null>(null);
   const remove = useRemoveItem(list.id);
   const note = useNote();
   // Taken off: the card fades away first, then it goes
@@ -613,8 +444,9 @@ const ItemCard: FC<{ list: WishList; item: Item }> = ({ list, item }) => {
   const struck = isBought(item) && !(justBought && momentUp);
   const justAdded = isFresh(`added:${item.id}`);
   const justChanged = isFresh(`changed:${item.id}`);
-  // A searched-for picture shows the kind of thing, not the thing: it's faded into a
-  // tinted plate. With no picture at all, the plate holds a drawing of its kind instead.
+  // A searched-for picture shows the kind of thing, not the thing: the app's flower sits
+  // small in its corner to say so. With no picture at all, the plate holds a drawing of
+  // its kind instead.
   const guessed = !!item.image && !noPicture && isSearchPicture(item.image);
   const hasPicture = !!item.image && !noPicture && !guessed;
 
@@ -625,29 +457,33 @@ const ItemCard: FC<{ list: WishList; item: Item }> = ({ list, item }) => {
   ) : (
     <div
       className={cn(
-        'relative grid place-items-center overflow-hidden aspect-[4/3] rounded-2xl bg-(--w-plate)',
-        guessed && SEARCH_BACKING,
+        'relative grid place-items-center overflow-hidden rounded-2xl bg-(--w-plate)',
+        !(guessed && shape) && 'aspect-[4/3]',
       )}
+      // A search picture keeps near its own shape, from 4:3 down to a little taller
+      // than square, so tall things aren't cropped to a sliver
+      style={guessed && shape ? { aspectRatio: searchShape(shape) } : undefined}
     >
       {guessed ? (
         <>
           <FadeImg
             key={item.image}
             src={item.image}
-            alt=""
+            alt="a picture of something like it"
             loading="lazy"
             referrerPolicy="no-referrer"
+            onShown={(img) =>
+              img.naturalHeight > 0 &&
+              setShape(img.naturalWidth / img.naturalHeight)
+            }
             onError={() => setNoPicture(true)}
-            className={cn(
-              'absolute inset-0 size-full object-cover',
-              SEARCH_PICTURE,
-            )}
+            className="absolute inset-0 size-full object-cover bg-white"
           />
-          {/* The app's flower laid faintly over it: a stand-in, not the very thing */}
+          {/* The app's flower, small in the corner: a stand-in, not the very thing */}
           <img
             src={MARK}
-            alt="a picture of something like it"
-            className="relative size-1/2 opacity-45"
+            alt=""
+            className="absolute bottom-2 right-2 size-6 opacity-85"
           />
         </>
       ) : (
@@ -674,45 +510,22 @@ const ItemCard: FC<{ list: WishList; item: Item }> = ({ list, item }) => {
           must have
         </span>
       )}
-      {/* A pencil on the corner says the card opens up to change; it's the whole card
-          that takes the tap */}
-      {item.canEdit && (
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute -top-2 -right-1.5 z-10 grid place-items-center size-7 rounded-full bg-(--w-banner) text-[0.65rem] shadow-[0_0_0_2px_var(--w-page)]"
-        >
-          <FontAwesomeIcon icon={faPen} />
-        </span>
-      )}
       <div
         className={cn(
-          'wish-card relative flex flex-col p-[7px] rounded-[1.4rem] bg-(--w-card)',
+          'wish-card relative flex flex-col p-[7px] rounded-[1.4rem] bg-(--w-card) hover:bg-(--w-banner)',
           othersHaveIt && !struck && 'opacity-60',
           justAdded ? 'wish-arrive' : justChanged && 'wish-touched',
-          (item.canEdit || item.url) && 'hover:bg-(--w-banner)',
         )}
       >
-        {/* The whole card is one pressable, laid over it: for the list's runners it opens
-            the thing to change, for everyone else it goes to its link. Only the claim
-            button sits above it. */}
-        {item.canEdit ? (
-          <button
-            type="button"
-            aria-label={`change “${item.name}”`}
-            className="wish-hit absolute inset-0 z-[1] rounded-[1.4rem] cursor-pointer"
-            onClick={() => setEditing(true)}
-          />
-        ) : (
-          item.url && (
-            <a
-              href={item.url}
-              target="_blank"
-              rel="noreferrer noopener"
-              aria-label={`${item.name} at ${storeOf(item.url).name}`}
-              className="wish-hit absolute inset-0 z-[1] rounded-[1.4rem]"
-            />
-          )
-        )}
+        {/* The whole card is one pressable, laid over it: it opens the thing up, with
+            everything about it and what you can do */}
+        <button
+          type="button"
+          aria-label={`open “${item.name}”`}
+          aria-haspopup="dialog"
+          className="wish-hit absolute inset-0 z-[1] rounded-[1.4rem] cursor-pointer"
+          onClick={() => setOpened('details')}
+        />
         {plate}
         <div className="flex flex-col gap-1 px-1.5 pt-2.5 pb-1">
           <p
@@ -740,13 +553,9 @@ const ItemCard: FC<{ list: WishList; item: Item }> = ({ list, item }) => {
             <p className="flex items-center gap-2 min-w-0 text-sm">
               {item.price && <span className="shrink-0">{item.price}</span>}
               {item.url && (
-                <span className="flex items-center gap-1 min-w-0 text-(--w-soft) underline decoration-dotted">
+                <span className="flex items-center gap-1 min-w-0 text-(--w-soft)">
                   <StoreLogo store={storeOf(item.url)} />
                   <span className="truncate">{storeOf(item.url).name}</span>
-                  <FontAwesomeIcon
-                    icon={faArrowUpRightFromSquare}
-                    className="shrink-0 text-[0.6rem]"
-                  />
                 </span>
               )}
             </p>
@@ -775,19 +584,23 @@ const ItemCard: FC<{ list: WishList; item: Item }> = ({ list, item }) => {
               {firstName(ideaOf)}'s idea
             </p>
           )}
-          {item.suggestedBy && !item.extra && list.role === 'admin' && (
-            <AcceptIdea list={list} item={item} />
-          )}
-          <ClaimArea list={list} item={item} />
+          <CardClaim item={item} />
           {remove.isError && <Message error>{remove.error.message}</Message>}
         </div>
       </div>
-      {editing && (
+      {opened === 'details' && (
+        <ItemSheet
+          list={list}
+          item={item}
+          onClose={(then) => setOpened(then ?? null)}
+        />
+      )}
+      {opened === 'edit' && (
         <ItemDrawer
           list={list}
           item={item}
           onClose={(taken) => {
-            setEditing(false);
+            setOpened(null);
             if (taken) takeOff();
           }}
         />
@@ -1029,9 +842,6 @@ const Countdown: FC<{ date: string }> = ({ date }) => {
     </button>
   );
 };
-
-/** The bought bar's track, where a purchase's moment draws back into */
-const BOUGHT_BAR = 'wish-bought-bar';
 
 /**
  * How much of the list has been bought, as a bar. It fills from empty as the page opens,

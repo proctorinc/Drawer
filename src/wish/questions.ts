@@ -285,6 +285,27 @@ export const detailTags = (
   });
 };
 
+/**
+ * A thing's answers with what each one answers, for the thing opened up: "size" and "M",
+ * in the same order as its tags. A kept answer with no question left just has no label.
+ */
+export const detailAnswers = (
+  details: Partial<Record<string, string>>,
+  category: Category,
+): Array<{ key: string; ask: string; answer: string }> => {
+  const own = new Map(questionsFor(category).map((q) => [q.key, q]));
+  const keys = [...own.keys()];
+  for (const key of Object.keys(details)) {
+    if (!own.has(key)) keys.push(key);
+  }
+  return keys.flatMap((key) => {
+    const answer = details[key]?.trim();
+    if (!answer) return [];
+    const q = own.get(key) ?? BY_KEY.get(key);
+    return [{ key, ask: q?.ask ?? '', answer }];
+  });
+};
+
 /** The questions a thing's runner hasn't answered or skipped yet */
 export const openQuestions = (item: {
   category: Category;

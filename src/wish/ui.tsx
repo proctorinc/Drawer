@@ -14,6 +14,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
   faCheck,
   faChevronRight,
+  faLinkSlash,
   faSpinner,
   faTriangleExclamation,
   faXmark,
@@ -21,6 +22,8 @@ import {
 import { MARK } from './brand';
 import { calm } from './motion';
 import * as sound from './sound';
+import { storeIcon } from './stores';
+import type { Store } from './stores';
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core';
 import type {
   ButtonHTMLAttributes,
@@ -727,6 +730,39 @@ export const FadeImg: FC<
       }}
       className={cn('wish-img', loaded && 'is-loaded', className)}
     />
+  );
+};
+
+/** A shop's own icon in a small round plate; its first letter when it has none */
+export const StoreLogo: FC<{ store: Store; size?: 'sm' | 'md' }> = ({
+  store,
+  size = 'sm',
+}) => {
+  const [missing, setMissing] = useState(false);
+  const icon = storeIcon(store);
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        'grid place-items-center shrink-0 overflow-hidden rounded-full bg-(--w-cream) text-(--w-soft) not-italic leading-none',
+        size === 'sm' ? 'size-4 text-[0.55rem]' : 'size-6 text-xs',
+      )}
+    >
+      {icon && !missing ? (
+        <FadeImg
+          src={icon}
+          alt=""
+          loading="lazy"
+          referrerPolicy="no-referrer"
+          onError={() => setMissing(true)}
+          className={size === 'sm' ? 'size-3' : 'size-4'}
+        />
+      ) : store.key ? (
+        store.name[0].toUpperCase()
+      ) : (
+        <FontAwesomeIcon icon={faLinkSlash} />
+      )}
+    </span>
   );
 };
 
