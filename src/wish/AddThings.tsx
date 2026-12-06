@@ -1,7 +1,9 @@
 // Adding things, as quick as typing: tap to open a sheet, then type or paste anything — a
 // list from a text, a note full of links, one thing. It splits into things as you go,
-// looks up each link's name, picture and price, and finds a picture for anything without
-// one. Tap a picture for another; tap the star for a must have; then add them all.
+// looks up each link's name, picture and price. Anything without a link waits for its
+// picture until it's added (the server's backfill finds one), so typing costs no image
+// searches. Tap a link's picture to leave it off; tap the star for a must have; then add
+// them all.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
@@ -15,7 +17,7 @@ import {
   faXmark,
 } from '@fortawesome/free-solid-svg-icons';
 import { faStar as faStarOutline } from '@fortawesome/free-regular-svg-icons';
-import { fetchImages, fetchPreview } from './api';
+import { fetchPreview } from './api';
 import { parseItems } from './parseItems';
 import {
   Button,
@@ -88,24 +90,23 @@ const SEARCH_HOSTS = new Set(['api.openverse.org', 'imgs.search.brave.com']);
 
 // ---- looking things up ----
 
-/** What's been found for one thing: from its link's page, and pictures from a search */
+/** What's been found for one thing from its link's page */
 type Found = {
   looking: boolean;
   url?: string;
   name?: string;
   price?: string;
-  /** The link's own picture, then the search's */
+  /** The link's own picture */
   images: Array<string>;
-  searched: boolean;
 };
 
-const NOT_FOUND: Found = { looking: true, images: [], searched: false };
+const NOT_FOUND: Found = { looking: true, images: [] };
 
 const LOOKUPS_AT_ONCE = 4;
 
 /**
- * Looks up each thing once its line has settled: its link's page first, then a picture
- * search if that gave none. A few at a time, so a pasted list of 30 doesn't fire 30 at once.
+ * Looks up each link once its line has settled. A few at a time, so a pasted list of 30
+ * doesn't fire 30 at once. Things without a link aren't looked up at all.
  */
 const useLookups = (items: Array<ParsedItem>) => {
   const [found, setFound] = useState<Partial<Record<string, Found>>>({});
@@ -133,87 +134,51 @@ const useLookups = (items: Array<ParsedItem>) => {
     }
   }, []);
 
-  const search = useCallback(
-    async (key: string, q: string) => {
-      set(key, { searched: true });
-      const images = await fetchImages(q).catch(() => []);
-      setFound((f) => ({
-        ...f,
-        [key]: {
-          ...NOT_FOUND,
-          ...f[key],
-          images: [...(f[key]?.images ?? []), ...images],
-        },
-      }));
-    },
-    [set],
-  );
-
-  // Wait for typing to pause, so "dino", "dinos", "dinosaur" aren't each looked up. A
-  // link's page is free to read, so links go after a short pause; a typed name costs a
-  // picture search (Brave charges for each), so it waits for typing to stop.
+  // Wait for typing to pause, so a half-pasted link isn't looked up
   const [settled, setSettled] = useState(items);
-  const [idle, setIdle] = useState(items);
   useEffect(() => {
     const t = window.setTimeout(() => setSettled(items), 550);
-    const u = window.setTimeout(() => setIdle(items), 1500);
-    return () => {
-      window.clearTimeout(t);
-      window.clearTimeout(u);
-    };
+    return () => window.clearTimeout(t);
   }, [items]);
 
   useEffect(() => {
-    const idleKeys = new Set(idle.map((item) => item.key));
     for (const item of settled) {
-      if (started.current.has(item.key)) continue;
-      if (!item.url && !idleKeys.has(item.key)) continue;
+      if (!item.url || started.current.has(item.key)) continue;
       started.current.add(item.key);
       set(item.key, { looking: true });
       queue.current.push(async () => {
         let name = item.name;
-        let image = '';
-        if (item.url) {
-          const preview = await fetchPreview(item.url).catch(() => null);
-          // A page with no picture and no price is the shop's front door talking
-          // ("Patagonia Outdoor Clothing & Gear"): the link's own words say more
-          if (
-            preview &&
-            !preview.image &&
-            !preview.price &&
-            nameFromLink(item.url)
-          )
-            preview.name = '';
-          if (preview) {
-            name ||= preview.name;
-            image = preview.image;
-            set(item.key, {
-              url: preview.url || item.url,
-              name: preview.name,
-              price: preview.price,
-              images: image ? [image] : [],
-            });
-          }
-          // A shop that wouldn't say (REI, Amazon often) still names it in its link
-          if (!name) {
-            name = nameFromLink(item.url);
-            if (name) set(item.key, { name });
-          }
+        const preview = await fetchPreview(item.url).catch(() => null);
+        // A page with no picture and no price is the shop's front door talking
+        // ("Patagonia Outdoor Clothing & Gear"): the link's own words say more
+        if (
+          preview &&
+          !preview.image &&
+          !preview.price &&
+          nameFromLink(item.url)
+        )
+          preview.name = '';
+        if (preview) {
+          name ||= preview.name;
+          set(item.key, {
+            url: preview.url || item.url,
+            name: preview.name,
+            price: preview.price,
+            images: preview.image ? [preview.image] : [],
+          });
         }
-        if (!image && name) await search(item.key, name);
+        // A shop that wouldn't say (REI, Amazon often) still names it in its link
+        if (!name) {
+          name = nameFromLink(item.url);
+          if (name) set(item.key, { name });
+        }
         set(item.key, { looking: false });
       });
     }
     pump();
-  }, [settled, idle, set, search, pump]);
+  }, [settled, set, pump]);
 
-  /** More pictures for something that came with its own */
-  const searchMore = (key: string, q: string) => {
-    if (found[key]?.searched || !q) return;
-    void search(key, q);
-  };
-
-  return { found, searchMore };
+  return found;
 };
 
 // ---- one thing, as it'll be added ----
@@ -231,8 +196,7 @@ const Row: FC<{
   found?: Found;
   edit: Edit;
   onEdit: (edit: Edit) => void;
-  onMorePictures: () => void;
-}> = ({ item, found, edit, onEdit, onMorePictures }) => {
+}> = ({ item, found, edit, onEdit }) => {
   const images = found?.images ?? [];
   const pick = edit.pick ?? 0;
   // Past the last picture is none, then round again
@@ -240,15 +204,14 @@ const Row: FC<{
   const name = edit.name ?? (item.name || found?.name || '');
   const starred = edit.starred ?? item.starred;
   const price = item.price || found?.price;
-  const looking = found?.looking ?? true;
+  const looking = found?.looking ?? !!item.url;
   const host = item.url ? hostOf(found?.url || item.url) : '';
   const [broken, setBroken] = useState<Set<string>>(new Set());
 
+  // The link's picture, or none
   const nextPicture = () => {
-    onMorePictures();
-    onEdit({
-      pick: images.length === 0 ? 0 : (pick + 1) % (images.length + 1),
-    });
+    if (images.length === 0) return;
+    onEdit({ pick: (pick + 1) % (images.length + 1) });
   };
 
   return (
@@ -256,10 +219,14 @@ const Row: FC<{
       <button
         type="button"
         onClick={nextPicture}
-        aria-label={image ? 'another picture' : 'find a picture'}
-        title={image ? 'another picture' : 'find a picture'}
+        disabled={images.length === 0}
+        aria-label={image ? 'no picture' : 'picture'}
+        title={
+          image ? 'no picture' : images.length ? 'use the picture' : undefined
+        }
         className={cn(
-          'relative grid place-items-center shrink-0 size-14 overflow-hidden rounded-2xl bg-(--w-plate) text-(--w-soft) cursor-pointer',
+          'relative grid place-items-center shrink-0 size-14 overflow-hidden rounded-2xl bg-(--w-plate) text-(--w-soft)',
+          images.length > 0 && 'cursor-pointer',
         )}
       >
         {image && !broken.has(image) ? (
@@ -369,10 +336,10 @@ const AddThingsSheet: FC<{
   const [edits, setEdits] = useState<Partial<Record<string, Edit>>>({});
   const [finishing, setFinishing] = useState(false);
   const parsed = useMemo(() => parseItems(text), [text]);
-  const { found, searchMore } = useLookups(parsed);
+  const found = useLookups(parsed);
   const rows = parsed.filter((item) => !edits[item.key]?.removed);
   const pending = rows.filter(
-    (item) => found[item.key]?.looking ?? true,
+    (item) => found[item.key]?.looking ?? !!item.url,
   ).length;
   const box = useRef<HTMLTextAreaElement>(null);
 
@@ -399,9 +366,9 @@ const AddThingsSheet: FC<{
         note: item.note.slice(0, 300),
         starred: e.starred ?? item.starred,
         quantity: item.quantity,
-        // It had pictures to pick from (and the one picked, or none, is the choice), or
-        // the search for this very name found nothing: either way, not searched again
-        pictureChosen: images.length > 0 || (!!f?.searched && e.name === undefined),
+        // Its link had a picture, and the one picked (or none) is the choice. Anything
+        // else gets one from the server's backfill once it's added
+        pictureChosen: images.length > 0,
       };
     });
 
@@ -518,13 +485,6 @@ const AddThingsSheet: FC<{
                   found={found[item.key]}
                   edit={edits[item.key] ?? {}}
                   onEdit={(e) => edit(item.key, e)}
-                  onMorePictures={() =>
-                    searchMore(
-                      item.key,
-                      edits[item.key]?.name ??
-                        (item.name || found[item.key]?.name || ''),
-                    )
-                  }
                 />
               ))}
             </ul>
