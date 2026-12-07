@@ -35,6 +35,7 @@ import { BOUGHT_BAR, ItemSheet } from './ItemSheet';
 import { BellButton, TitleBell } from './Notify';
 import { useSheetParam } from './sheetParam';
 import { MARK } from './brand';
+import { LinkedText } from './LinkedText';
 import {
   Avatar,
   Avatars,
@@ -590,7 +591,7 @@ const ItemCard: FC<{ list: WishList; item: Item }> = ({ list, item }) => {
           )}
           {item.note && (
             <p className="line-clamp-3 text-sm leading-snug italic text-(--w-soft) break-words">
-              {item.note}
+              <LinkedText text={item.note} small />
             </p>
           )}
           {ideaOf && (
@@ -1415,7 +1416,7 @@ const ListView: FC<{ list: WishList; justMade: boolean }> = ({
         )}
         {list.description && (
           <p className="pt-1 text-lg leading-relaxed whitespace-pre-line break-words">
-            {list.description}
+            <LinkedText text={list.description} />
           </p>
         )}
       </header>

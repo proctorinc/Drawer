@@ -25,6 +25,7 @@ import { faStar as faStarOutline } from '@fortawesome/free-regular-svg-icons';
 import { isForbidden, useAcceptIdea, useEditItem, useGotIt } from './api';
 import { isSearchPicture } from './AddThings';
 import { CategoryArt } from './CategoryArt';
+import { LinkedText } from './LinkedText';
 import { MARK } from './brand';
 import { Quantity, looksLikeLink, useLinkPreview } from './ItemFields';
 import { ItemQuestions } from './ItemQuestions';
@@ -390,7 +391,9 @@ const EditBody: FC<{
             aria-label={
               draft.drawn ? 'show the picture' : 'show the drawing instead'
             }
-            title={draft.drawn ? 'show the picture' : 'show the drawing instead'}
+            title={
+              draft.drawn ? 'show the picture' : 'show the drawing instead'
+            }
             onClick={() => set({ drawn: !draft.drawn })}
             className="group relative shrink-0 cursor-pointer"
           >
@@ -823,7 +826,7 @@ export const ItemSheet: FC<{
 
         {item.note && (
           <p className="text-lg leading-snug italic break-words whitespace-pre-line">
-            {item.note}
+            <LinkedText text={item.note} />
           </p>
         )}
 
