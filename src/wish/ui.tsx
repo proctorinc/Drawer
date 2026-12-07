@@ -604,6 +604,54 @@ export const ChoiceCard: FC<{
 );
 
 /**
+ * A setting that's on or off, as a card like a ChoiceCard's, with a switch at its end.
+ * It stays the card's color either way: the switch says whether it's on.
+ */
+export const SwitchCard: FC<{
+  icon: IconDefinition;
+  title: ReactNode;
+  description?: ReactNode;
+  on: boolean;
+  onChange: (on: boolean) => void;
+}> = ({ icon, title, description, on, onChange }) => (
+  <button
+    type="button"
+    role="switch"
+    aria-checked={on}
+    onClick={() => onChange(!on)}
+    className="wish-press [--press:0.985] flex items-start gap-3.5 w-full p-4 text-left rounded-3xl cursor-pointer bg-(--w-card) text-(--w-ink) hover:bg-(--w-banner)"
+  >
+    <span className="grid place-items-center shrink-0 size-10 rounded-full text-sm bg-(--w-plate) text-(--w-deep)">
+      <FontAwesomeIcon icon={icon} />
+    </span>
+    <span className="flex flex-col gap-1 flex-1 min-w-0 pt-0.5">
+      <span className="text-xl leading-tight">{title}</span>
+      {description && (
+        <span className="leading-snug text-[0.95rem] text-(--w-soft)">
+          {description}
+        </span>
+      )}
+    </span>
+    <span
+      aria-hidden="true"
+      className={cn(
+        'relative shrink-0 w-11 h-6 mt-2 rounded-full transition-colors duration-200',
+        on ? 'bg-(--w-ink)' : 'bg-(--w-plate) border-[1.5px] border-(--w-line)',
+      )}
+    >
+      <span
+        className={cn(
+          'absolute top-1/2 -translate-y-1/2 size-4.5 rounded-full transition-[left,background-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]',
+          on
+            ? 'left-[calc(100%-1.375rem)] bg-(--w-cream)'
+            : 'left-0.5 bg-(--w-line)',
+        )}
+      />
+    </span>
+  </button>
+);
+
+/**
  * One setting on a made list, as a card: what it is, what it's set to now. Tap it to
  * change it in a drawer.
  */

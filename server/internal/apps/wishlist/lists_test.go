@@ -101,6 +101,48 @@ func TestWhoCanSee(t *testing.T) {
 	}
 }
 
+// Sharing the link is its own switch: a list just for picked friends can still go out by
+// its link, and turning it off takes it back from whoever only had the link
+func TestLinkShared(t *testing.T) {
+	ctx := context.Background()
+	db := newDB(t)
+	s := settings(KindMe, VisibleChosen)
+	s.LinkShared = true
+	id := mustCreate(t, db, NewList{Settings: s, Viewers: []string{"dee"}, Items: []ItemInput{{Name: "book"}}})
+	if got := mustGet(t, db, id, "ann"); got.Visibility != VisibleChosen || !got.LinkShared {
+		t.Errorf("as made: %q, shared %v", got.Visibility, got.LinkShared)
+	}
+
+	// bo is ann's friend but wasn't picked: not on his home page until he opens the link
+	if shared, _ := Shared(ctx, db, "bo"); len(shared) != 0 {
+		t.Errorf("bo's shared lists before the link: %+v", shared)
+	}
+	mustGet(t, db, id, "bo")
+	mustGet(t, db, id, "cy")
+	for _, user := range []string{"bo", "cy", "dee"} {
+		if shared, _ := Shared(ctx, db, user); len(shared) != 1 {
+			t.Errorf("%s's shared lists: %+v, want the list", user, shared)
+		}
+	}
+
+	s.LinkShared = false
+	if err := Change(ctx, db, id, "ann", Update{Settings: s, Admins: []string{}, Viewers: []string{"dee"}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, user := range []string{"bo", "cy"} {
+		if _, err := Get(ctx, db, id, user); !errors.Is(err, ErrNotFound) {
+			t.Errorf("%s opening it with the link turned off: %v", user, err)
+		}
+	}
+	mustGet(t, db, id, "dee")
+
+	// A list saved as 'link' before the switch reads as friends', with its link shared
+	dbtest.Exec(t, db, `UPDATE wishlists SET visibility = 'link', link_shared = 0 WHERE id = ?`, id)
+	if got := mustGet(t, db, id, "cy"); got.Visibility != VisibleFriends || !got.LinkShared {
+		t.Errorf("an older link list: %q, shared %v", got.Visibility, got.LinkShared)
+	}
+}
+
 func TestOnlyFriendsCanBeAdded(t *testing.T) {
 	db := newDB(t)
 	_, err := Create(context.Background(), db, "ann", NewList{Settings: settings(KindUs, VisibleFriends), Admins: []string{"cy"}})

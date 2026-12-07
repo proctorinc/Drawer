@@ -89,11 +89,14 @@ export const VISIBILITY: Record<
     title: 'just friends I pick',
     description: () => 'only people you pick.',
   },
-  link: {
-    icon: faLink,
-    title: 'anyone with the link',
-    description: () => "good for family who aren't on here yet.",
-  },
+};
+
+/** Sharing a list's link with anyone, friends or not: a switch beside VISIBILITY */
+export const LINK_SHARING = {
+  icon: faLink,
+  title: 'anyone with the link',
+  description:
+    "they can open it too, even if they aren't your friends. good for family who aren't on here yet.",
 };
 
 export const ADMINS_SEE: Record<
