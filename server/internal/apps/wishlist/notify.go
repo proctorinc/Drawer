@@ -14,16 +14,16 @@ import (
 	"unicode/utf8"
 )
 
-// Notifications, list by list. Givers ring a list's bell to hear when something on it is
-// bought, when its runners add something, or when a question about it is answered. Its
-// runners hear about the same from their side (a giver asks something, someone else
+// Notifications, list by list. Givers ring a list's bell to hear when its runners add
+// something, or when a question about it is answered; what other givers buy is none of
+// their business. Its runners hear from their side (a giver asks something, someone else
 // running it adds something, something's bought), but only as much of what's bought as
 // the surprise lets them see. Everything goes to Wishlist's own push subscriptions,
 // never the Daily Doodle's, and none while Wishlist's notifications are paused.
 
 // Notify is what a person hears about one list (src/wish/types.ts Notify)
 type Notify struct {
-	// Something's bought: claimed, or a giver posted something they got
+	// Something's bought: claimed, or a giver posted something they got. Runners only.
 	Bought bool `json:"bought"`
 	// Its runners added something
 	Added bool `json:"added"`
@@ -42,12 +42,12 @@ type ListNotify struct {
 	Can Notify `json:"can"`
 }
 
-// notifyCan is what this person may hear about: givers, everything; a runner, what they
-// see. A surprise keeps what's bought from them, and with no one else running it, nobody
-// else adds anything.
+// notifyCan is what this person may hear about. Givers, all but what's bought: that's
+// for whoever runs the list. A runner, what they see: a surprise keeps what's bought from
+// them, and with no one else running it, nobody else adds anything.
 func (a access) notifyCan(admins int) Notify {
 	if !a.admin {
-		return Notify{Bought: true, Added: true, Questions: true}
+		return Notify{Added: true, Questions: true}
 	}
 	return Notify{Bought: a.shown() != SeeNothing, Added: admins > 1, Questions: true}
 }
@@ -232,8 +232,8 @@ func notice(e event, a access, n Notify, userID, actor, listTitle string) (model
 			data.Body = fmt.Sprintf("%s added %s and %d more", actor, thing, e.count-1)
 		}
 	case eventGot:
-		// A runner only hears of givers' gifts when nothing's a surprise
-		if !n.Bought || (a.admin && a.shown() != SeeEverything) {
+		// Only runners, and only when nothing's a surprise
+		if !n.Bought || !a.admin || a.shown() != SeeEverything {
 			return data, false
 		}
 		data.Body = fmt.Sprintf("%s got %s, which wasn't on the list", actor, thing)
@@ -241,7 +241,7 @@ func notice(e event, a access, n Notify, userID, actor, listTitle string) (model
 			data.Body = fmt.Sprintf("%s got %d things that weren't on the list", actor, e.count)
 		}
 	case eventClaimed:
-		if !n.Bought {
+		if !n.Bought || !a.admin {
 			return data, false
 		}
 		switch {

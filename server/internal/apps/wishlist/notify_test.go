@@ -35,10 +35,11 @@ func TestNotify(t *testing.T) {
 	if n := list.Notify; n.Can != (Notify{Questions: true}) || n.On != (Notify{Questions: true}) {
 		t.Fatalf("ann: %+v", n)
 	}
-	// Givers hear nothing until they ring the bell
-	if n := mustGet(t, db, id, "bo").Notify; n.On != (Notify{}) || n.Can != (Notify{Bought: true, Added: true, Questions: true}) {
+	// Givers hear nothing until they ring the bell, and never what's bought
+	if n := mustGet(t, db, id, "bo").Notify; n.On != (Notify{}) || n.Can != (Notify{Added: true, Questions: true}) {
 		t.Fatalf("bo: %+v", n)
 	}
+	// Asking for what's bought anyway gets only the rest
 	if n, err := SetNotify(ctx, db, id, "bo", Notify{Bought: true, Added: true, Questions: true}); err != nil || n.On != n.Can {
 		t.Fatalf("bo ringing: %+v %v", n, err)
 	}
@@ -47,16 +48,16 @@ func TestNotify(t *testing.T) {
 		t.Fatalf("cy ringing: %v", err)
 	}
 
-	// dee claims the book: bo hears; ann doesn't, it's a surprise; dee did it
-	if got := told(t, db, event{kind: eventClaimed, listID: id, actorID: "dee", itemID: book, itemName: "book"}); strings.Join(got, "|") != "bo: dee is getting “book”" {
+	// dee claims the book: nobody hears. bo's a giver; ann, it's a surprise; dee did it
+	if got := told(t, db, event{kind: eventClaimed, listID: id, actorID: "dee", itemID: book, itemName: "book"}); len(got) != 0 {
 		t.Fatalf("claimed: %v", got)
 	}
 	// ann adds things: bo hears
 	if got := told(t, db, event{kind: eventAdded, listID: id, actorID: "ann", itemName: "yo-yo", count: 3}); strings.Join(got, "|") != "bo: ann added “yo-yo” and 2 more" {
 		t.Fatalf("added: %v", got)
 	}
-	// A giver's gift off the list: other givers who rang hear, not ann
-	if got := told(t, db, event{kind: eventGot, listID: id, actorID: "dee", itemName: "socks", count: 1}); strings.Join(got, "|") != "bo: dee got “socks”, which wasn't on the list" {
+	// A giver's gift off the list: other givers don't hear, nor ann, it's a surprise
+	if got := told(t, db, event{kind: eventGot, listID: id, actorID: "dee", itemName: "socks", count: 1}); len(got) != 0 {
 		t.Fatalf("got: %v", got)
 	}
 	// bo asks: ann hears, without who asked
@@ -191,6 +192,26 @@ func TestNeverToldOfYourOwn(t *testing.T) {
 		if len(got) == 0 && e.askerID != e.actorID {
 			t.Errorf("%s by %s: nobody told at all, so this proves nothing", e.kind, e.actorID)
 		}
+	}
+}
+
+// What's bought is for whoever runs the list: a giver who asked for everything still
+// hears none of it, not even on a list with no surprise
+func TestGiversNeverHearWhatsBought(t *testing.T) {
+	ctx := context.Background()
+	db := newDB(t)
+	id := mustCreate(t, db, NewList{Settings: settings(KindMe, VisibleFriends), AdminSees: AdminSees{"ann": SeeEverything}, Items: []ItemInput{{Name: "book"}}})
+	book := mustGet(t, db, id, "ann").Items[0].ID
+	for _, who := range []string{"bo", "dee"} {
+		if _, err := SetNotify(ctx, db, id, who, Notify{Bought: true, Added: true, Questions: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := told(t, db, event{kind: eventClaimed, listID: id, actorID: "dee", itemID: book, itemName: "book"}); strings.Join(got, "|") != "ann: dee is getting “book”" {
+		t.Fatalf("claimed: %v", got)
+	}
+	if got := told(t, db, event{kind: eventGot, listID: id, actorID: "dee", itemName: "socks", count: 1}); strings.Join(got, "|") != "ann: dee got “socks”, which wasn't on the list" {
+		t.Fatalf("got: %v", got)
 	}
 }
 

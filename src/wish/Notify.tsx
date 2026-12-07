@@ -124,9 +124,8 @@ const choiceWords = (
       return {
         icon: faCartShopping,
         title: 'something’s bought',
-        description: !admin
-          ? 'when someone gets something, so nobody doubles up'
-          : youSee === 'taken'
+        description:
+          youSee === 'taken'
             ? 'when something’s taken. not who’s getting it: that stays a surprise'
             : youSee === 'everything'
               ? 'when someone gets something, and who'
@@ -152,9 +151,9 @@ const choiceWords = (
 };
 
 /**
- * Why someone running a list can't have a choice. Only runners are ever kept from one:
- * a surprise keeps what's bought from them (the server sends none of it), and with no
- * one else running the list, nobody else adds things.
+ * Why someone running a list can't have a choice: a surprise keeps what's bought from
+ * them (the server sends none of it), and with no one else running the list, nobody else
+ * adds things. Givers never hear what's bought, and aren't shown it at all.
  */
 const unavailableWhy: Partial<Record<(typeof KEYS)[number], string>> = {
   bought:
@@ -348,7 +347,7 @@ export const NotifyChoices: FC<{
       {KEYS.map((key) => {
         const words = choiceWords(key, role, youSee);
         if (!notify.can[key]) {
-          const why = unavailableWhy[key];
+          const why = role === 'admin' ? unavailableWhy[key] : undefined;
           return why ? (
             <UnavailableChoice
               key={key}

@@ -92,6 +92,22 @@ describe('NotifyChoices', () => {
   const all = () =>
     screen.getByRole('switch', { name: 'all notifications for this list' });
 
+  it('never offers a giver what’s bought', () => {
+    device = { ...device, ...on };
+    render(
+      <NotifyChoices
+        notify={{
+          on: { bought: false, added: true, questions: true },
+          can: { bought: false, added: true, questions: true },
+        }}
+        role="giver"
+        onChange={() => {}}
+      />,
+    );
+    expect(screen.queryByText('something’s bought')).toBeNull();
+    expect(screen.getByText('new things')).toBeTruthy();
+  });
+
   it('shows what’s saved once the device has notifications', () => {
     device = { ...device, ...on };
     render(<NotifyChoices notify={saved} role="admin" onChange={() => {}} />);
