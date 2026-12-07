@@ -68,6 +68,8 @@ export const useSheetParam = (owns: string | ((sheet: string) => boolean)) => {
         to: '.',
         search: (prev: Record<string, unknown>) => ({ ...prev, sheet }),
         state: (prev: object) => ({ ...prev, wishSheet: sheet }),
+        // A sheet opens over the page where it is: the page stays put behind it
+        resetScroll: false,
       } as never);
     },
     [navigate, owns],
@@ -88,6 +90,7 @@ export const useSheetParam = (owns: string | ((sheet: string) => boolean)) => {
         to: '.',
         search: ({ sheet: _, ...prev }: Record<string, unknown>) => prev,
         replace: true,
+        resetScroll: false,
       } as never);
   }, [navigate, router]);
 

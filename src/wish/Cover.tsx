@@ -71,22 +71,24 @@ const PAGE: RGB = [0xef, 0xd9, 0xcf]; // --w-page
 const LIGHT: RGB = [0xf7, 0xf2, 0xeb]; // --w-cream
 const DARK: RGB = [0x2b, 0x25, 0x20]; // --w-ink
 
+/** Eased in and out, 0 to 1: the curve the fade's steps in styles.css follow */
+const smooth = (u: number) => {
+  const c = Math.min(1, Math.max(0, u));
+  return c * c * (3 - 2 * c);
+};
+
 /**
  * How much of the page's color lies over the picture, top (0) to bottom (1) of the cover:
  * the same as .wish-cover-fade in styles.css
  */
 const fadeAt = (t: number, drawn: boolean) =>
-  drawn
-    ? t <= 0.65
-      ? 0
-      : t <= 0.94
-        ? (t - 0.65) / 0.29
-        : 1
-    : t <= 0.48
-      ? 0.15 + (t / 0.48) * 0.45
-      : t <= 0.86
-        ? 0.6 + ((t - 0.48) / 0.38) * 0.4
-        : 1;
+  drawn ? smooth((t - 0.65) / 0.29) : 0.15 + 0.85 * smooth(t / 0.86);
+
+/**
+ * How tall the veil's eased start is above the fade, over a cover that stays put (px):
+ * .wish-cover-fade-tail
+ */
+const FADE_TAIL = 128;
 
 const luminance = (rgb: RGB) => {
   const [r, g, b] = rgb.map((c) => {
@@ -167,9 +169,10 @@ const seenOver =
     fadeBox: DOMRect = box,
   ) =>
   (x: number, top: number): RGB => {
-    // Below the fade it's all the page's color
+    // Below the fade it's all the page's color; above it (a fade scrolled apart from
+    // the picture) the bare picture, under the photo's veil easing in
     const t = (top - fadeBox.top) / fadeBox.height;
-    if (t < 0 || t > 1) return PAGE;
+    if (t > 1 || (t < 0 && fadeBox === box)) return PAGE;
     const fit = fitPicture(
       box.width,
       box.height,
@@ -184,7 +187,12 @@ const seenOver =
       (Math.min(pixels.height - 1, Math.max(0, py)) * pixels.width +
         Math.min(pixels.width - 1, Math.max(0, px))) *
       4;
-    const veil = fadeAt(t, drawn);
+    const veil =
+      t >= 0
+        ? fadeAt(t, drawn)
+        : drawn
+          ? 0
+          : 0.15 * smooth(1 - (fadeBox.top - top) / FADE_TAIL);
     return [0, 1, 2].map(
       (c) => pixels.data[i + c] * (1 - veil) + PAGE[c] * veil,
     ) as RGB;
@@ -441,6 +449,13 @@ export const ListCover: FC<{
             className="relative"
             style={{ height: size?.h ?? '22rem' }}
           >
+            {/* Above it, off the top of the window till it's scrolled */}
+            {!drawn && (
+              <div
+                className="wish-cover-fade-tail absolute inset-x-0 bottom-full"
+                style={{ height: FADE_TAIL }}
+              />
+            )}
             <Fade drawn={drawn} />
           </div>
           <div

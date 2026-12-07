@@ -1472,22 +1472,54 @@ body {
  * the list scrolls up under it (.is-past).
  */
 .wish-cover-fade {
+  /* Eased in and out (smoothstep, in steps), so neither end of the fade shows as a line.
+     fadeAt in src/wish/Cover.tsx follows the same curves. */
   background: linear-gradient(
-    to top,
-    var(--w-page) 0%,
-    var(--w-page) 14%,
-    color-mix(in srgb, var(--w-page) 60%, transparent) 52%,
-    color-mix(in srgb, var(--w-page) 15%, transparent) 100%
+    to bottom,
+    color-mix(in srgb, var(--w-page) 15.0%, transparent) 0.0%,
+    color-mix(in srgb, var(--w-page) 17.4%, transparent) 8.6%,
+    color-mix(in srgb, var(--w-page) 23.8%, transparent) 17.2%,
+    color-mix(in srgb, var(--w-page) 33.4%, transparent) 25.8%,
+    color-mix(in srgb, var(--w-page) 44.9%, transparent) 34.4%,
+    color-mix(in srgb, var(--w-page) 57.5%, transparent) 43.0%,
+    color-mix(in srgb, var(--w-page) 70.1%, transparent) 51.6%,
+    color-mix(in srgb, var(--w-page) 81.6%, transparent) 60.2%,
+    color-mix(in srgb, var(--w-page) 91.2%, transparent) 68.8%,
+    color-mix(in srgb, var(--w-page) 97.6%, transparent) 77.4%,
+    color-mix(in srgb, var(--w-page) 100.0%, transparent) 86.0%,
+    color-mix(in srgb, var(--w-page) 100.0%, transparent) 100.0%
   );
   /* A drawn background fades into the page itself: only its bottom edge is eased */
   &.is-drawn {
     background: linear-gradient(
-      to top,
-      var(--w-page) 0%,
-      var(--w-page) 6%,
-      transparent 35%
+      to bottom,
+      color-mix(in srgb, var(--w-page) 0.0%, transparent) 0.0%,
+      color-mix(in srgb, var(--w-page) 0.0%, transparent) 65.0%,
+      color-mix(in srgb, var(--w-page) 4.3%, transparent) 68.6%,
+      color-mix(in srgb, var(--w-page) 15.6%, transparent) 72.2%,
+      color-mix(in srgb, var(--w-page) 31.6%, transparent) 75.9%,
+      color-mix(in srgb, var(--w-page) 50.0%, transparent) 79.5%,
+      color-mix(in srgb, var(--w-page) 68.4%, transparent) 83.1%,
+      color-mix(in srgb, var(--w-page) 84.4%, transparent) 86.8%,
+      color-mix(in srgb, var(--w-page) 95.7%, transparent) 90.4%,
+      color-mix(in srgb, var(--w-page) 100.0%, transparent) 94.0%,
+      color-mix(in srgb, var(--w-page) 100.0%, transparent) 100.0%
     );
   }
+}
+/* Over a cover that stays put, the fade scrolls up over the picture: this eases its veil
+   in above it, so its top edge doesn't cut a line across the picture */
+.wish-cover-fade-tail {
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--w-page) 0.0%, transparent) 0.0%,
+    color-mix(in srgb, var(--w-page) 1.1%, transparent) 16.7%,
+    color-mix(in srgb, var(--w-page) 3.9%, transparent) 33.3%,
+    color-mix(in srgb, var(--w-page) 7.5%, transparent) 50.0%,
+    color-mix(in srgb, var(--w-page) 11.1%, transparent) 66.7%,
+    color-mix(in srgb, var(--w-page) 13.9%, transparent) 83.3%,
+    color-mix(in srgb, var(--w-page) 15.0%, transparent) 100.0%
+  );
 }
 /* --wish-bar-fill as a number, so a jump in it (a cover that stays put fills the bar all at
    once, with the list's name sliding in under it) eases instead of snapping */
@@ -1515,18 +1547,50 @@ body {
 .wish-mark-mono {
   opacity: calc(1 - var(--wish-bar-fill, 1));
 }
-/* Over a cover, the top bar's pieces lose their circles and turn light or dark by what's
-   behind each one (data-behind, set in src/wish/Cover.tsx); the mark goes one color */
-.wish-theme:has(.wish-cover:not(.is-past)) {
-  & .wish-bar header {
-    & > :is(button, a):not(.wish-brand),
-    & #wish-header-actions > * {
+/* Over a cover, the top bar's pieces lose their circles, which fill back in with the bar
+   itself: straight off --wish-bar-fill, already eased, so no transition of their own (one
+   would trail the bar, restarting every frame). Held whether or not the list has gone up
+   under the bar, so its circles don't swap rules (and blink) as it does. */
+.wish-theme:has(.wish-cover) .wish-bar header {
+  & > :is(button, a):not(.wish-brand),
+  & #wish-header-actions > * {
+    transition:
+      scale 0.45s var(--ease-spring),
+      color 0.2s ease,
+      opacity 0.2s ease;
+    background-color: color-mix(
+      in srgb,
+      var(--w-card) calc(var(--wish-bar-fill, 1) * 100%),
+      transparent
+    );
+    &:active {
+      transition:
+        scale 0.08s ease-out,
+        color 0.2s ease,
+        opacity 0.2s ease;
+    }
+    &[aria-pressed='true'] {
       background-color: color-mix(
         in srgb,
-        var(--w-card) calc(var(--wish-bar-fill, 1) * 100%),
+        var(--w-ink) calc(var(--wish-bar-fill, 1) * 100%),
         transparent
       );
     }
+    @media (hover: hover) {
+      &:not([aria-pressed='true']):hover {
+        background-color: color-mix(
+          in srgb,
+          var(--w-banner) calc(var(--wish-bar-fill, 1) * 100%),
+          transparent
+        );
+      }
+    }
+  }
+}
+/* ...and turn light or dark by what's behind each one (data-behind, set in
+   src/wish/Cover.tsx); the mark goes one color */
+.wish-theme:has(.wish-cover:not(.is-past)) {
+  & .wish-bar header {
     & [data-behind='dark'] {
       color: var(--w-cream);
     }

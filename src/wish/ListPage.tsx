@@ -176,8 +176,8 @@ const Title: FC<{ title: string }> = ({ title }) => {
  */
 const useScrolledPast = (
   ref: RefObject<HTMLElement | null>,
-  /** Past once this edge of it is up under the bar: its bottom (all of it), or its top */
-  edge: 'top' | 'bottom' = 'bottom',
+  /** Past once this edge of it is up under the bar: its top (as it starts under), or its bottom (all of it) */
+  edge: 'top' | 'bottom' = 'top',
 ) => {
   const [past, setPast] = useState(false);
   useEffect(() => {
@@ -1330,10 +1330,10 @@ const ListView: FC<{ list: WishList; justMade: boolean }> = ({
       if (!title || !bar) return;
       const barBottom = bar.getBoundingClientRect().bottom;
       const gap = title.getBoundingClientRect().top - barBottom;
-      // A cover that stays put: the bar stays see-through till the name has gone up under
-      // it, then fills in with the name that slides down under it (StuckTitle)
+      // A cover that stays put: the bar stays see-through till the name reaches it, then
+      // fills in with the name that slides down under it (StuckTitle), covering the rest
       const fill = FIXED_COVER
-        ? title.getBoundingClientRect().bottom < barBottom
+        ? gap < 0
           ? 1
           : 0
         : Math.min(1, Math.max(0, 1 - gap / BAR_FADE));
