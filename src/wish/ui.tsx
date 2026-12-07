@@ -196,7 +196,7 @@ export const forWhomOf = (
  * takes the same room, so the rows' titles line up.
  */
 export const ListFace: FC<{ users: Array<Person> }> = ({ users }) => (
-  <span className="relative shrink-0 w-14 h-11">
+  <span className="relative shrink-0 flex items-center justify-center w-14 h-11">
     {users.length === 1 && <Avatar user={users[0]} size="lg" />}
     {users.length > 1 && (
       <>
