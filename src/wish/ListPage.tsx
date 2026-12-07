@@ -22,7 +22,7 @@ import {
 } from '@fortawesome/free-solid-svg-icons';
 import { ListCover, coverFor } from './Cover';
 import { isNotFound, useAddItems, useList, useRemoveItem } from './api';
-import { AddThings, isSearchPicture } from './AddThings';
+import { AddThings, isSearchPicture, seedAddThings } from './AddThings';
 import {
   AnswerQuestions,
   askable,
@@ -37,7 +37,6 @@ import { MARK } from './brand';
 import {
   Avatar,
   Avatars,
-  Button,
   Chip,
   FadeImg,
   HEADER_ACTIONS,
@@ -836,12 +835,13 @@ const WAYS_IN: Array<{ icon: IconDefinition; text: string }> = [
  * don't see it until there's something on it.
  */
 const StartList: FC<{ justMade: boolean }> = ({ justMade }) => {
-  // The one add sheet, kept up across the list filling in: this only opens it
+  // The one add sheet, kept up across the list filling in: what goes in this box opens it,
+  // already holding what was pasted or typed
   const sheet = useSheetParam(ADD_SHEETS.item);
   return (
     <section className="flex flex-col gap-4 px-5 py-6 rounded-2xl bg-(--w-card) animate-pop">
       <div className="flex flex-col gap-1">
-        <Kicker>{justMade ? 'your list is made' : 'nothing on it yet'}</Kicker>
+        {justMade && <Kicker>your list is made</Kicker>}
         <h2 className="text-3xl leading-tight text-balance">
           what are you wishing for?
         </h2>
@@ -859,14 +859,18 @@ const StartList: FC<{ justMade: boolean }> = ({ justMade }) => {
           </li>
         ))}
       </ul>
-      <Button
-        icon={faGift}
-        plus
-        onClick={() => sheet.open()}
-        className="w-full sm:w-auto sm:self-start sm:px-10"
-      >
-        {ADD_MODES.item.open}
-      </Button>
+      <textarea
+        rows={3}
+        value=""
+        aria-label={ADD_MODES.item.heading}
+        placeholder={ADD_MODES.item.placeholder}
+        onChange={(e) => {
+          if (!e.target.value) return;
+          seedAddThings(ADD_SHEETS.item, e.target.value);
+          sheet.open();
+        }}
+        className="w-full px-4 py-3 rounded-2xl bg-(--w-plate) text-lg leading-snug outline-none resize-none placeholder:text-(--w-soft)/80 focus:ring-2 focus:ring-(--w-line)"
+      />
       <Message>friends won't see it until there's something on it.</Message>
     </section>
   );

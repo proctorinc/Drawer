@@ -303,7 +303,16 @@ const Row: FC<{
 
 // ---- the sheet ----
 
+/** Text typed or pasted somewhere else, waiting for its sheet to open with it (by sheet key) */
+const seeds = new Map<string, string>();
+
+/** Opens with this already in its box: the empty list's own box hands over what went in */
+export const seedAddThings = (sheet: string, text: string) =>
+  seeds.set(sheet, text);
+
 const AddThingsSheet: FC<{
+  /** Its key in the URL, for what was handed over to start with */
+  sheetKey: string;
   heading: string;
   placeholder: string;
   /** "add 3 things", for the button */
@@ -322,6 +331,7 @@ const AddThingsSheet: FC<{
   onAdd: (items: Array<ItemInput>) => void;
   onClose: () => void;
 }> = ({
+  sheetKey,
   heading,
   placeholder,
   submitLabel,
@@ -336,7 +346,11 @@ const AddThingsSheet: FC<{
   onClose,
 }) => {
   const confirm = useConfirm();
-  const [text, setText] = useState('');
+  const [text, setText] = useState(() => {
+    const seed = seeds.get(sheetKey) ?? '';
+    seeds.delete(sheetKey);
+    return seed;
+  });
   const [edits, setEdits] = useState<Partial<Record<string, Edit>>>({});
   const [finishing, setFinishing] = useState(false);
   const parsed = useMemo(() => parseItems(text), [text]);
@@ -349,6 +363,12 @@ const AddThingsSheet: FC<{
     (item) => found[item.key]?.looking ?? !!item.url,
   ).length;
   const box = useRef<HTMLTextAreaElement>(null);
+
+  // Handed something to start with: carry on typing after it
+  useEffect(() => {
+    const el = box.current;
+    if (el && el.value) el.setSelectionRange(el.value.length, el.value.length);
+  }, []);
 
   const edit = (key: string, changes: Edit) =>
     setEdits((e) => ({ ...e, [key]: { ...e[key], ...changes } }));
@@ -571,6 +591,7 @@ export const AddThings: FC<{
       )}
       {open.shown && (
         <AddThingsSheet
+          sheetKey={sheet}
           heading={heading}
           placeholder={placeholder}
           submitLabel={submitLabel}
