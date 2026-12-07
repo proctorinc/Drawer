@@ -445,9 +445,11 @@ export const ListCover: FC<{
         ref={setBox}
         aria-hidden="true"
         style={{
-          // Its own shape; a drawn background's without its empty bottom
-          aspectRatio: img
-            ? img.naturalWidth / (img.naturalHeight * (drawn ? ART_CROP : 1))
+          // Its own shape across the window; a drawn background's without its empty
+          // bottom. A height, not aspect-ratio: Safari turns the max height into a max
+          // width through an aspect-ratio, leaving the cover short of the window's right
+          height: img
+            ? `calc(100vw * ${(img.naturalHeight * (drawn ? ART_CROP : 1)) / img.naturalWidth})`
             : undefined,
         }}
         className={cn(
