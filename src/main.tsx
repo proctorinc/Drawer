@@ -82,6 +82,8 @@ import WishHomePage from './wish/HomePage.tsx';
 import NewListPage from './wish/NewListPage.tsx';
 import WishListPage from './wish/ListPage.tsx';
 import WishSettingsPage from './wish/SettingsPage.tsx';
+import { seedWishHistory } from './wish/back.ts';
+import { sheetParam } from './wish/sheetParam.ts';
 import DrawProfilePicPage from './pages/profile/DrawProfilePicPage.tsx';
 import ProfileDrawingsPage from './pages/profile/DrawingsPage.tsx';
 import StickersPage from './pages/profile/StickersPage.tsx';
@@ -90,6 +92,7 @@ import { Config } from './config/Config.ts';
 import ImpersonationBanner from './components/ImpersonationBanner.tsx';
 import AppShell from './components/AppShell.tsx';
 import { ConfirmProvider } from './components/Confirm.tsx';
+import type { SheetSearch } from './wish/sheetParam.ts';
 import type { ToOptions } from '@tanstack/react-router';
 import type { AchievementTab } from './pages/achievements/AchievementsPage.tsx';
 import type { FC, ReactNode } from 'react';
@@ -544,15 +547,21 @@ const wishPages = [
   createRoute({
     getParentRoute: () => wishRoute,
     path: '$id',
-    // made: just came from the walkthrough, so the share card says so
-    validateSearch: (search: Record<string, unknown>): { made?: boolean } => ({
+    // made: just came from the walkthrough, so the share card says so. sheet: the sheet
+    // that's open (add, gift, item-<id>, questions), so back closes it
+    validateSearch: (
+      search: Record<string, unknown>,
+    ): { made?: boolean } & SheetSearch => ({
       made: search.made === true || search.made === 'true' ? true : undefined,
+      ...sheetParam(search),
     }),
     component: WishListPage,
   }),
   createRoute({
     getParentRoute: () => wishRoute,
     path: '$id/settings',
+    // sheet: the setting open in a drawer on a phone (setting-<name>), so back closes it
+    validateSearch: sheetParam,
     component: WishSettingsPage,
   }),
 ];
@@ -598,6 +607,10 @@ const routeTree = rootRoute.addChildren([
   lateEditionRoute.addChildren(lateEditionPages),
   wishRoute.addChildren(wishPages),
 ]);
+
+// Before the router reads history: landing straight on a Wishlist page puts its parents
+// behind it, so the browser's back goes up a page instead of leaving
+seedWishHistory();
 
 const router = createRouter({
   routeTree,

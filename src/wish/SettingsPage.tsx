@@ -1,17 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, getRouteApi, useNavigate } from '@tanstack/react-router';
+import { getRouteApi, useNavigate } from '@tanstack/react-router';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
-  faArrowLeft,
   faCalendarDay,
+  faImage,
   faInfinity,
-  faLightbulb,
   faPen,
   faTrash,
   faUserGroup,
-  faXmark,
 } from '@fortawesome/free-solid-svg-icons';
-import { useChangeList, useDeleteList, useList } from './api';
+import { useChangeList, useDeleteList, useList, useSaveCover } from './api';
+import { CUSTOM_COVERS, CoverField, coverDraft } from './Cover';
+import { useSheetParam } from './sheetParam';
 import {
   DateField,
   ForWhomFields,
@@ -33,7 +33,6 @@ import {
 import {
   Avatars,
   Button,
-  ChoiceCard,
   Drawer,
   ListFace,
   Loading,
@@ -95,64 +94,58 @@ const toChanges = (draft: Draft, myId: string) => ({
 type Setting =
   | 'kind'
   | 'title'
+  | 'cover'
   | 'date'
   | 'team'
   | 'visibility'
-  | 'surprise'
-  | 'suggestions';
-
-/** Whether friends can suggest things: on, or off with only the list to pick from */
-const SuggestionsStep: FC<{
-  draft: Draft;
-  change: (changes: Partial<Draft>) => void;
-}> = ({ draft, change }) => (
-  <div
-    role="radiogroup"
-    aria-label="can friends suggest things?"
-    className="flex flex-col gap-3"
-  >
-    <ChoiceCard
-      icon={faLightbulb}
-      title="friends can suggest things"
-      description="givers can add their own ideas beside yours."
-      selected={!draft.noSuggestions}
-      onSelect={() => change({ noSuggestions: false })}
-    />
-    <ChoiceCard
-      icon={faXmark}
-      title="just what's on the list"
-      description="givers pick from your list. they can still post something they already got, so nobody doubles up. ideas already in stay."
-      selected={draft.noSuggestions}
-      onSelect={() => change({ noSuggestions: true })}
-    />
-  </div>
-);
+  | 'surprise';
 
 /**
  * Changing one setting: the walkthrough's question for it, a draft of the answer, and
  * saving it. Nothing changes until you save, which saves the list straight away.
  */
 const useSettingForm = (list: WishList, setting: Setting) => {
-  const save = useChangeList(list.id);
+  const changeList = useChangeList(list.id);
+  // A picture of its own saves apart from the rest of the settings
+  const saveCover = useSaveCover(list.id);
+  const save = setting === 'cover' ? saveCover : changeList;
   const note = useNote();
   const myId = useAuth().user?.id ?? '';
   const [draft, setDraft] = useState<Draft>(() => toDraft(list, myId));
+  const [cover, setCover] = useState(() => coverDraft(list.cover));
   // Saved: a word that it took, and its card flashes
-  const saveIt = () =>
-    save.mutate(toChanges(draft, myId), {
-      onSuccess: () => {
-        mark(`setting:${setting}`);
-        sound.saved();
-        note('saved');
-      },
-    });
+  const saved = {
+    onSuccess: () => {
+      mark(`setting:${setting}`);
+      sound.saved();
+      note('saved');
+    },
+  };
+  const saveIt = () => {
+    if (setting !== 'cover')
+      return changeList.mutate(toChanges(draft, myId), saved);
+    saveCover.mutate(
+      cover.src === null
+        ? { remove: true }
+        : { image: cover.picked ?? '', y: cover.y },
+      saved,
+    );
+  };
   const change = (changes: Partial<Draft>) =>
     setDraft((d) => ({ ...d, ...changes }));
-  const reset = () => setDraft(toDraft(list, myId));
-  const valid = detailsDone(draft) && visibilityDone(draft);
+  const reset = () => {
+    setDraft(toDraft(list, myId));
+    setCover(coverDraft(list.cover));
+  };
+  const valid =
+    setting === 'cover'
+      ? cover.src !== null || list.cover !== null
+      : detailsDone(draft) && visibilityDone(draft);
   const dirty =
-    JSON.stringify(toChanges(draft, myId)) !==
-    JSON.stringify(toChanges(toDraft(list, myId), myId));
+    setting === 'cover'
+      ? JSON.stringify(cover) !== JSON.stringify(coverDraft(list.cover))
+      : JSON.stringify(toChanges(draft, myId)) !==
+        JSON.stringify(toChanges(toDraft(list, myId), myId));
 
   const asked: { title: ReactNode; sub?: ReactNode; body: ReactNode } = {
     kind: {
@@ -173,6 +166,11 @@ const useSettingForm = (list: WishList, setting: Setting) => {
           <TitleFields draft={draft} change={change} />
         </div>
       ),
+    },
+    cover: {
+      title: 'cover picture',
+      sub: 'a picture of your own behind the top of your list, in place of the drawn one. it fades into the page, so the name stays easy to read.',
+      body: <CoverField title={draft.title} draft={cover} change={setCover} />,
     },
     date: {
       title: 'when does it end?',
@@ -197,10 +195,6 @@ const useSettingForm = (list: WishList, setting: Setting) => {
       title: surpriseQuestion(draft).question,
       body: <SurpriseStep draft={draft} change={change} />,
     },
-    suggestions: {
-      title: 'can friends suggest things?',
-      body: <SuggestionsStep draft={draft} change={change} />,
-    },
   }[setting];
 
   const form = (
@@ -219,12 +213,17 @@ const useSettingForm = (list: WishList, setting: Setting) => {
   return { asked, form, save, saveIt, valid, dirty, reset };
 };
 
+/** A setting's drawer in the URL: ?sheet=setting-title */
+const SETTING_SHEET = 'setting-';
+
 /** On a phone, one setting changes in a drawer over the page */
 const SettingDrawer: FC<{
   list: WishList;
   setting: Setting;
   onClose: () => void;
-}> = ({ list, setting, onClose }) => {
+  /** Taken away from outside (the browser's back button): it slides away unsaved */
+  gone?: boolean;
+}> = ({ list, setting, onClose, gone }) => {
   const { asked, form, save, saveIt, valid } = useSettingForm(list, setting);
   // Cancelled: it slides away without saving
   const [cancelled, setCancelled] = useState(false);
@@ -233,7 +232,7 @@ const SettingDrawer: FC<{
       title={asked.title}
       sub={asked.sub}
       onClose={onClose}
-      done={save.isSuccess || cancelled}
+      done={save.isSuccess || cancelled || gone}
       footer={
         <>
           <Button
@@ -286,7 +285,9 @@ const SettingPanel: FC<{
         <h2 className="text-[1.9rem] leading-[1.1] text-(--w-deep)">
           {asked.title}
         </h2>
-        {asked.sub && <p className="leading-snug text-(--w-soft)">{asked.sub}</p>}
+        {asked.sub && (
+          <p className="leading-snug text-(--w-soft)">{asked.sub}</p>
+        )}
       </div>
       {form}
       <div className="flex gap-2 justify-end">
@@ -385,8 +386,8 @@ const Settings: FC<{ list: WishList }> = ({ list }) => {
   const confirm = useConfirm();
   const myId = useAuth().user?.id ?? '';
   const wide = useWide();
-  const [open, setOpen] = useState<Setting | null>(null);
-  const close = useCallback(() => setOpen(null), []);
+  // On a phone, the setting open in its drawer is ?sheet=setting-<name>: back closes it
+  const drawer = useSheetParam((sheet) => sheet.startsWith(SETTING_SHEET));
   // On a wide screen one tab is always picked, its setting beside the tabs
   const [tab, setTab] = useState<Setting>('kind');
   const unsaved = useRef(false);
@@ -445,6 +446,17 @@ const Settings: FC<{ list: WishList }> = ({ list }) => {
       value: saved.title,
       detail: saved.description || undefined,
     },
+    // Picking a picture of its own is hidden for now (CUSTOM_COVERS)
+    ...(CUSTOM_COVERS
+      ? [
+          {
+            setting: 'cover' as const,
+            icon: faImage,
+            label: 'cover picture',
+            value: list.cover ? 'a picture of your own' : 'the drawn one',
+          },
+        ]
+      : []),
     {
       setting: 'date',
       icon: saved.date ? faCalendarDay : faInfinity,
@@ -485,26 +497,10 @@ const Settings: FC<{ list: WishList }> = ({ list }) => {
           },
         ]
       : []),
-    {
-      setting: 'suggestions',
-      icon: saved.noSuggestions ? faXmark : faLightbulb,
-      label: "friends' ideas",
-      value: saved.noSuggestions
-        ? "just what's on the list"
-        : 'friends can suggest things',
-    },
   ];
 
   const header = (
     <div className="flex flex-col gap-2">
-      <Link
-        to="/wish/$id"
-        params={{ id: list.id }}
-        className="flex items-center gap-2 text-sm text-(--w-soft) hover:text-(--w-ink)"
-      >
-        <FontAwesomeIcon icon={faArrowLeft} className="text-xs" />
-        back to the list
-      </Link>
       <h1 className="text-[2.4rem] leading-[1.05] text-(--w-deep)">
         list settings
       </h1>
@@ -533,7 +529,7 @@ const Settings: FC<{ list: WishList }> = ({ list }) => {
                 onSuccess: () => {
                   sound.removed();
                   note(`deleted “${list.title}”`);
-                  void navigate({ to: '/wish' });
+                  void navigate({ to: '/wish', replace: true });
                 },
               }),
           )
@@ -544,6 +540,11 @@ const Settings: FC<{ list: WishList }> = ({ list }) => {
       {remove.isError && <Message error>{remove.error.message}</Message>}
     </section>
   );
+
+  // The drawer's setting, if it's one this list has (a link could name any)
+  const opened = cards.find(
+    (c) => SETTING_SHEET + c.setting === drawer.shown,
+  )?.setting;
 
   // A setting that's gone (the surprise, once nothing asks it) falls back to the first
   const picked = cards.some((c) => c.setting === tab) ? tab : cards[0].setting;
@@ -602,14 +603,25 @@ const Settings: FC<{ list: WishList }> = ({ list }) => {
               isFresh(`setting:${setting}`, 2500) && 'wish-touched',
             )}
           >
-            <SettingCard {...card} onOpen={() => setOpen(setting)} />
+            <SettingCard
+              {...card}
+              onOpen={() => drawer.open(SETTING_SHEET + setting)}
+            />
           </li>
         ))}
       </ul>
 
       {deleting}
 
-      {open && <SettingDrawer list={list} setting={open} onClose={close} />}
+      {opened && (
+        <SettingDrawer
+          key={opened}
+          list={list}
+          setting={opened}
+          gone={drawer.gone}
+          onClose={drawer.closed}
+        />
+      )}
     </div>
   );
 };

@@ -1,14 +1,19 @@
-// Going through every open question on a list in one sitting, like a chat: one thing's
-// question at a time, answered with a tap or a few words, or skipped. Givers' own
-// questions come first; a skip leaves one of those for later. The app's questions (a
-// sweater's size) are settled either way (a skip is saved as a blank answer, which givers
-// never see). Each answer saves as it's given, so closing halfway keeps what's done.
+// Going through every open question on a list in one sitting, one at a time like the
+// walkthrough that makes a list: a bar of how many there are, the question asked like a
+// message, then an answer (a tap or a few words) or a skip, and on to the next. Back goes
+// back to any of them to change what was said. Givers' own questions come first; a skip
+// leaves one of those for later. The app's questions (a sweater's size) are settled either
+// way (a skip is saved as a blank answer, which givers never see). Each answer saves as
+// it's given, so closing halfway keeps what's done.
 import { useEffect, useRef, useState } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faPaperPlane } from '@fortawesome/free-solid-svg-icons';
+import {
+  faCheck,
+  faChevronLeft,
+  faChevronRight,
+} from '@fortawesome/free-solid-svg-icons';
 import { useAnswerQuestion, useEditItem } from './api';
 import { CategoryArt } from './CategoryArt';
-import { calm } from './motion';
 import { openQuestions, promptOf } from './questions';
 import {
   Avatar,
@@ -21,7 +26,8 @@ import {
 } from './ui';
 import type { Question } from './questions';
 import type { AskedQuestion, Item, ItemInput, WishList } from './types';
-import type { FC } from 'react';
+import type { CSSProperties, FC } from 'react';
+import type { IconDefinition } from '@fortawesome/fontawesome-svg-core';
 import { cn } from '@/utils';
 
 const MAX_ANSWER = 60;
@@ -81,29 +87,27 @@ const Thumb: FC<{ item: Item }> = ({ item }) =>
       src={item.image}
       alt=""
       referrerPolicy="no-referrer"
-      className="size-10 shrink-0 object-cover bg-white rounded-xl"
+      className="size-12 shrink-0 object-cover bg-white rounded-xl"
     />
   ) : (
-    <span className="grid place-items-center size-10 shrink-0 rounded-xl bg-(--w-plate)">
-      <CategoryArt category={item.category} className="size-7" />
+    <span className="grid place-items-center size-12 shrink-0 rounded-xl bg-(--w-plate)">
+      <CategoryArt category={item.category} className="size-8" />
     </span>
   );
 
-const Asked: FC<{ step: Step; first: boolean }> = ({ step, first }) => (
-  <div className="flex flex-col gap-2 animate-rise">
-    {/* A new thing: what it is, then its first question */}
-    {first && (
-      <div className="flex items-center gap-2.5 pt-3">
-        <Thumb item={step.item} />
-        <span className="leading-snug line-clamp-2 text-(--w-deep)">
-          {step.item.name}
-        </span>
-      </div>
-    )}
+/** The thing, then its question, asked like a message */
+const Asked: FC<{ step: Step }> = ({ step }) => (
+  <div className="flex flex-col gap-4">
+    <div className="flex items-center gap-3">
+      <Thumb item={step.item} />
+      <span className="text-lg leading-snug line-clamp-2 text-(--w-deep)">
+        {step.item.name}
+      </span>
+    </div>
     {step.kind === 'asked' ? (
-      <div className="self-start flex items-end gap-2 max-w-[85%]">
+      <div className="self-start flex items-end gap-2 max-w-[90%]">
         {step.asked.askedBy && <Avatar user={step.asked.askedBy} size="xs" />}
-        <p className="flex flex-col gap-0.5 px-4 py-2.5 rounded-2xl rounded-bl-md bg-(--w-banner) leading-snug break-words">
+        <p className="flex flex-col gap-0.5 px-4 py-3 rounded-2xl rounded-bl-md bg-(--w-banner) text-lg leading-snug break-words">
           <span className="text-xs italic text-(--w-soft)">
             {step.asked.askedBy ? firstName(step.asked.askedBy) : 'a friend'}{' '}
             asks
@@ -112,38 +116,168 @@ const Asked: FC<{ step: Step; first: boolean }> = ({ step, first }) => (
         </p>
       </div>
     ) : (
-      <p className="self-start max-w-[85%] px-4 py-2.5 rounded-2xl rounded-bl-md bg-(--w-card) leading-snug">
+      <p className="self-start max-w-[90%] px-4 py-3 rounded-2xl rounded-bl-md bg-(--w-card) text-lg leading-snug">
         {promptOf(step.question)}
       </p>
     )}
   </div>
 );
 
-const Replied: FC<{ reply: Reply; later?: boolean }> = ({ reply, later }) =>
-  reply === null ? (
-    <p className="self-end px-4 py-2 rounded-2xl rounded-br-md border-[1.5px] border-dashed border-(--w-line) text-sm italic text-(--w-soft) animate-rise">
-      {later ? 'for later' : 'skipped'}
+/** How many there are, one segment each: answered ones inked, skipped ones faint */
+const Progress: FC<{
+  steps: Array<Step>;
+  replies: Array<Reply | undefined>;
+  at: number;
+  /** Any it's been to can be gone back to */
+  furthest: number;
+  goTo: (i: number) => void;
+}> = ({ steps, replies, at, furthest, goTo }) => (
+  <div className="flex flex-col gap-1.5">
+    <p className="text-sm italic text-(--w-soft)">
+      {at < steps.length ? `${at + 1} of ${steps.length}` : 'all done'}
     </p>
-  ) : (
-    <p className="self-end max-w-[85%] px-4 py-2.5 rounded-2xl rounded-br-md bg-(--w-ink) text-(--w-cream) leading-snug break-words animate-rise">
-      {reply}
+    <div
+      role="progressbar"
+      aria-valuemin={1}
+      aria-valuemax={steps.length}
+      aria-valuenow={Math.min(at + 1, steps.length)}
+      className="flex gap-1"
+    >
+      {steps.map((s, i) => (
+        <button
+          key={i}
+          type="button"
+          tabIndex={-1}
+          aria-hidden
+          disabled={i > furthest}
+          onClick={() => goTo(i)}
+          className="flex-1 py-1.5 cursor-pointer disabled:cursor-default"
+          title={promptFor(s)}
+        >
+          <span className="block h-1.5 rounded-full overflow-hidden bg-(--w-card)">
+            <span
+              className={cn(
+                'block h-full rounded-full transition-[width,background-color] duration-500 ease-[cubic-bezier(0.3,0.7,0.2,1)]',
+                i === at
+                  ? 'bg-(--w-deep)/50'
+                  : typeof replies[i] === 'string'
+                    ? 'bg-(--w-ink)'
+                    : 'bg-(--w-chip)',
+              )}
+              style={{ width: i <= furthest ? '100%' : '0%' }}
+            />
+          </span>
+        </button>
+      ))}
+    </div>
+  </div>
+);
+
+/** The end: every question and what was said, each tapped to go back and change it */
+const Summary: FC<{
+  steps: Array<Step>;
+  replies: Array<Reply | undefined>;
+  goTo: (i: number) => void;
+}> = ({ steps, replies, goTo }) => (
+  <div className="flex flex-col gap-4">
+    <p className="text-2xl leading-tight text-balance">
+      {steps.length === 0
+        ? 'nothing to ask: every thing is settled.'
+        : "that's everything. givers will see your answers on each thing."}
     </p>
-  );
+    {steps.length > 0 && (
+      <ul className="flex flex-col rounded-3xl bg-(--w-card) divide-y divide-(--w-chip) overflow-hidden">
+        {steps.map((s, i) => {
+          const reply = replies[i];
+          return (
+            <li key={i}>
+              <button
+                type="button"
+                onClick={() => goTo(i)}
+                className="flex items-start gap-3 w-full px-4 py-3 text-left cursor-pointer hover:bg-(--w-banner)"
+              >
+                <span className="flex-1 min-w-0 flex flex-col gap-0.5">
+                  <span className="text-sm italic leading-snug text-(--w-soft) truncate">
+                    {s.item.name}
+                  </span>
+                  <span className="leading-snug break-words">
+                    {promptFor(s)}
+                  </span>
+                  <span
+                    className={cn(
+                      'leading-snug break-words',
+                      typeof reply === 'string'
+                        ? 'text-(--w-deep)'
+                        : 'italic text-(--w-soft)',
+                    )}
+                  >
+                    {typeof reply === 'string'
+                      ? reply
+                      : s.kind === 'asked'
+                        ? 'for later'
+                        : 'skipped'}
+                  </span>
+                </span>
+                <span className="pt-0.5 text-sm text-(--w-soft) underline decoration-dotted">
+                  change
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    )}
+  </div>
+);
+
+/** A round arrow in the footer: back, or on; inked when going on saves an answer */
+const Arrow: FC<{
+  icon: IconDefinition;
+  label: string;
+  onClick: () => void;
+  loud?: boolean;
+  className?: string;
+}> = ({ icon, label, onClick, loud, className }) => (
+  <button
+    type="button"
+    aria-label={label}
+    title={label}
+    onClick={onClick}
+    className={cn(
+      'wish-press grid place-items-center shrink-0 size-14 rounded-full cursor-pointer transition-colors duration-200',
+      loud
+        ? 'bg-(--w-ink) text-(--w-cream) hover:bg-[#463d36]'
+        : 'bg-(--w-card) text-(--w-ink) hover:bg-(--w-banner)',
+      className,
+    )}
+  >
+    <FontAwesomeIcon icon={icon} className="text-lg" />
+  </button>
+);
 
 export const AnswerQuestions: FC<{
   list: WishList;
   onClose: () => void;
-}> = ({ list, onClose }) => {
+  /** Taken away from outside (the browser's back button): it slides away */
+  gone?: boolean;
+}> = ({ list, onClose, gone }) => {
   const edit = useEditItem(list.id);
   const answerAsked = useAnswerQuestion(list.id);
   // The questions as they were when it opened: answering doesn't reshuffle them
   const [steps] = useState<Array<Step>>(() => stepsOf(askable(list)));
-  const [replies, setReplies] = useState<Array<Reply>>([]);
-  const [typed, setTyped] = useState('');
-  const [failed, setFailed] = useState(false);
-  const at = replies.length;
+  // What was said to each, by its place; undefined for not got to yet
+  const [replies, setReplies] = useState<Array<Reply | undefined>>([]);
+  const [at, setAt] = useState(0);
+  const [furthest, setFurthest] = useState(0);
+  // Which way it last moved, for the side the next one slides in from
+  const [dir, setDir] = useState<1 | -1>(1);
   const step = steps.at(at);
   const done = !step;
+  const said = replies[at];
+  const [typed, setTyped] = useState('');
+  const [failed, setFailed] = useState(false);
+  // "done" at the end: it slides away like the X does
+  const [finished, setFinished] = useState(false);
 
   // Saves go one after another, each with all of its thing's answers so far, so a
   // quick run of taps lands in order
@@ -167,6 +301,7 @@ export const AnswerQuestions: FC<{
         starred: item.starred,
         quantity: item.quantity,
         details: { ...item.details, ...now },
+        forWhom: item.forWhom,
       };
       try {
         await edit.mutateAsync({ itemId, item: input });
@@ -191,158 +326,163 @@ export const AnswerQuestions: FC<{
     });
   };
 
-  const reply = (answer: Reply) => {
-    if (!step) return;
-    if (step.kind === 'asked') {
-      if (answer !== null) saveAsked(step, answer);
-    } else save(step.item.id, { [step.question.key]: answer ?? '' });
-    setReplies((r) => [...r, answer]);
-    setTyped('');
-  };
-  // The rest of this thing's app questions, skipped at once
-  const rest = step
-    ? steps
-        .slice(at)
-        .filter(
-          (s): s is Extract<Step, { kind: 'detail' }> =>
-            s.kind === 'detail' && s.item.id === step.item.id,
-        )
-    : [];
-  const skipRest = () => {
-    if (!step) return;
-    save(
-      step.item.id,
-      Object.fromEntries(rest.map((s) => [s.question.key, ''])),
-    );
-    setReplies((r) => [...r, ...rest.map(() => null)]);
-    setTyped('');
+  const goTo = (i: number) => {
+    const to = Math.max(0, Math.min(i, steps.length));
+    setDir(to < at ? -1 : 1);
+    setAt(to);
+    setFurthest((f) => Math.max(f, to));
+    // What was typed comes back in its box; a choice shows as its chip, picked
+    const back = replies[to];
+    const there = steps.at(to);
+    const picked =
+      there?.kind === 'detail' && there.question.choices?.includes(back ?? '');
+    setTyped(typeof back === 'string' && !picked ? back : '');
   };
 
-  // The newest message in view, and the typing box ready for it
-  const end = useRef<HTMLDivElement>(null);
+  const reply = (answer: Reply) => {
+    if (!step) return;
+    if (answer !== said) {
+      if (step.kind === 'asked') {
+        // A giver's question, once answered, stays answered: a skip on the way back
+        // through leaves what was said
+        if (answer !== null) saveAsked(step, answer);
+      } else save(step.item.id, { [step.question.key]: answer ?? '' });
+    }
+    const kept = step.kind === 'asked' && answer === null ? said : answer;
+    setReplies((r) => {
+      const next = [...r];
+      next[at] = kept ?? null;
+      return next;
+    });
+    goTo(at + 1);
+  };
+
+  // The typing box ready for each question as it slides in
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    end.current?.scrollIntoView({
-      block: 'end',
-      behavior: calm() ? 'auto' : 'smooth',
-    });
     input.current?.focus({ preventScroll: true });
   }, [at]);
 
-  const left = steps.length - at;
   const question = step?.kind === 'detail' ? step.question : null;
   const choices = question?.choices ?? [];
+  const answer = typed.trim();
+  // What going on says: what's typed, or the choice already picked on the way back
+  // through; with neither it's a skip
+  const ahead: Reply =
+    answer || (said && question?.choices?.includes(said) ? said : null);
 
   return (
     <Drawer
       title="a few questions"
-      sub={
-        done
-          ? 'all settled'
-          : `${left} to go · answer or skip, only answers show`
-      }
+      // One height on a phone, whichever question's up, so it doesn't jump as they go by
+      // (wide, it's the screen's height already)
+      className="h-[80%] sm:h-auto"
       onClose={onClose}
+      done={finished || gone}
       footer={
-        done ? (
-          <Button className="flex-1" onClick={onClose}>
-            done
-          </Button>
-        ) : (
-          <div className="flex flex-col gap-2.5 w-full">
-            {choices.length > 0 && (
-              <div className="flex flex-wrap gap-1.5">
-                {choices.map((choice) => (
-                  <Chip
-                    key={choice}
-                    on={false}
-                    onClick={() => reply(choice)}
-                    className="px-3.5 py-2 text-sm"
-                  >
-                    {choice}
-                  </Chip>
-                ))}
-              </div>
-            )}
-            {!question?.only && (
-              <form
-                className="flex items-center gap-2"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (typed.trim()) reply(typed.trim());
-                }}
-              >
-                <input
-                  ref={input}
-                  aria-label={promptFor(step)}
-                  placeholder={
-                    question
-                      ? (question.placeholder ??
-                        (choices.length ? 'or type it' : 'type it'))
-                      : 'your answer, for every giver to see'
-                  }
-                  maxLength={question ? MAX_ANSWER : MAX_ASKED_ANSWER}
-                  value={typed}
-                  onChange={(e) => setTyped(e.target.value)}
-                  className="wish-field flex-1 py-2.5 text-base"
-                />
-                <button
-                  type="submit"
-                  aria-label="answer"
-                  title="answer"
-                  disabled={!typed.trim()}
-                  className="wish-press grid place-items-center shrink-0 size-11 rounded-full bg-(--w-ink) text-(--w-cream) cursor-pointer disabled:bg-(--w-chip) disabled:text-(--w-soft) disabled:cursor-default"
-                >
-                  <FontAwesomeIcon icon={faPaperPlane} className="text-sm" />
-                </button>
-              </form>
-            )}
-            <div className="flex items-center gap-3">
-              <Button variant="soft" size="sm" onClick={() => reply(null)}>
-                {step.kind === 'asked' ? 'later' : 'skip'}
-              </Button>
-              {step.kind === 'detail' && rest.length > 1 && (
-                <button
-                  type="button"
-                  onClick={skipRest}
-                  className="text-sm text-(--w-soft) underline decoration-dotted hover:text-(--w-ink) cursor-pointer"
-                >
-                  skip the rest for this one
-                </button>
-              )}
-            </div>
-          </div>
-        )
+        // Back on the left, on to the next on the far right: one way forward, which saves
+        // what's typed or, with nothing, skips. A choice tapped moves on by itself.
+        <div className="flex items-center gap-2 w-full">
+          {at > 0 && (
+            <Arrow
+              icon={faChevronLeft}
+              label="back"
+              onClick={() => goTo(at - 1)}
+            />
+          )}
+          {done ? (
+            <Button
+              className="flex-1"
+              icon={faCheck}
+              onClick={() => setFinished(true)}
+            >
+              done
+            </Button>
+          ) : (
+            <Arrow
+              icon={faChevronRight}
+              label={
+                ahead !== null
+                  ? 'next'
+                  : step.kind === 'asked'
+                    ? 'later'
+                    : 'skip'
+              }
+              loud={ahead !== null}
+              onClick={() => reply(ahead)}
+              className="ml-auto"
+            />
+          )}
+        </div>
       }
     >
-      <div aria-live="polite" className="flex flex-col gap-2">
-        {steps.slice(0, at + 1).map((s, i) => (
-          <div key={i} className="flex flex-col gap-2">
-            <Asked
-              step={s}
-              first={i === 0 || steps[i - 1].item.id !== s.item.id}
-            />
-            {i < at && (
-              <Replied reply={replies[i]} later={s.kind === 'asked'} />
-            )}
-          </div>
-        ))}
-        {done && (
-          <p
-            className={cn(
-              'self-start max-w-[85%] mt-3 px-4 py-2.5 rounded-2xl rounded-bl-md bg-(--w-card) leading-snug animate-rise',
-            )}
-          >
-            {steps.length === 0
-              ? 'nothing to ask: every thing is settled.'
-              : "that's everything. givers will see your answers on each thing."}
-          </p>
-        )}
-        {failed && (
-          <Message error>
-            some answers didn't save. open the thing to check it.
-          </Message>
-        )}
-        <div ref={end} />
+      <div className="flex flex-col gap-6">
+        <Progress
+          steps={steps}
+          replies={replies}
+          at={at}
+          furthest={furthest}
+          goTo={goTo}
+        />
+        {/* Keyed by where it's at, so each slides in fresh from the way it's going */}
+        <div
+          key={at}
+          aria-live="polite"
+          className="flex flex-col gap-5 motion-safe:animate-slide"
+          style={{ '--slide-from': dir } as CSSProperties}
+        >
+          {done ? (
+            <Summary steps={steps} replies={replies} goTo={goTo} />
+          ) : (
+            <>
+              <Asked step={step} />
+              {choices.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {choices.map((choice) => (
+                    <Chip
+                      key={choice}
+                      on={said === choice}
+                      aria-pressed={said === choice}
+                      onClick={() => reply(choice)}
+                      className="px-3.5 py-2"
+                    >
+                      {choice}
+                    </Chip>
+                  ))}
+                </div>
+              )}
+              {!question?.only && (
+                <form
+                  id="wish-answer"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    reply(ahead);
+                  }}
+                >
+                  <input
+                    ref={input}
+                    aria-label={promptFor(step)}
+                    placeholder={
+                      question
+                        ? (question.placeholder ??
+                          (choices.length ? 'or type it' : 'type it'))
+                        : 'your answer, for every giver to see'
+                    }
+                    maxLength={question ? MAX_ANSWER : MAX_ASKED_ANSWER}
+                    value={typed}
+                    onChange={(e) => setTyped(e.target.value)}
+                    className="wish-field w-full py-2.5 text-base"
+                  />
+                </form>
+              )}
+            </>
+          )}
+          {failed && (
+            <Message error>
+              some answers didn't save. open the thing to check it.
+            </Message>
+          )}
+        </div>
       </div>
     </Drawer>
   );

@@ -206,7 +206,7 @@ func InitRouter(cfg *config.Config, repo *sql.DB, enabled []apps.App) *gin.Engin
 
 			// Each app's own endpoints, beside the core's
 			for _, app := range enabled {
-				app.Routes(apps.Routers{Authed: authGroup, Admin: adminGroup, Cfg: cfg, DB: repo})
+				app.Routes(apps.Routers{Authed: authGroup, Admin: adminGroup, Public: apiGroup, Cfg: cfg, DB: repo})
 			}
 		}
 	}

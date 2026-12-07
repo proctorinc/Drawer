@@ -256,7 +256,7 @@ CREATE TABLE wishlist_items (
     -- Who's getting it, and once they have it
     claimed_by TEXT,
     claimed_at TIMESTAMP,
-    bought_at TIMESTAMP, quantity INTEGER NOT NULL DEFAULT 1, details TEXT NOT NULL DEFAULT '{}', suggested_by TEXT REFERENCES users (id) ON DELETE SET NULL,
+    bought_at TIMESTAMP, quantity INTEGER NOT NULL DEFAULT 1, details TEXT NOT NULL DEFAULT '{}', suggested_by TEXT REFERENCES users (id) ON DELETE SET NULL, for_whom TEXT,
     FOREIGN KEY (wishlist_id) REFERENCES wishlists (id) ON DELETE CASCADE,
     FOREIGN KEY (added_by) REFERENCES users (id) ON DELETE CASCADE,
     FOREIGN KEY (claimed_by) REFERENCES users (id) ON DELETE SET NULL
@@ -290,3 +290,14 @@ CREATE INDEX idx_wishlist_items_list_added_by ON wishlist_items (wishlist_id, ad
 CREATE INDEX idx_wishlist_items_no_picture ON wishlist_items (id) WHERE image_url = '';
 CREATE TABLE wishlist_item_questions (id INTEGER PRIMARY KEY, item_id INTEGER NOT NULL, asked_by TEXT NOT NULL, question TEXT NOT NULL, answer TEXT NOT NULL DEFAULT '', answered_by TEXT, asked_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, answered_at TIMESTAMP, FOREIGN KEY (item_id) REFERENCES wishlist_items (id) ON DELETE CASCADE, FOREIGN KEY (asked_by) REFERENCES users (id) ON DELETE CASCADE, FOREIGN KEY (answered_by) REFERENCES users (id) ON DELETE SET NULL);
 CREATE INDEX idx_wishlist_item_questions_item ON wishlist_item_questions (item_id, id);
+CREATE TABLE wishlist_covers (
+    wishlist_id TEXT PRIMARY KEY,
+    -- Random: the picture's link, so it loads without signing in
+    key TEXT NOT NULL UNIQUE,
+    image BLOB NOT NULL,
+    content_type TEXT NOT NULL,
+    -- Which part of the picture shows, top (0) to bottom (100)
+    focus_y INTEGER NOT NULL DEFAULT 50,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (wishlist_id) REFERENCES wishlists (id) ON DELETE CASCADE
+);

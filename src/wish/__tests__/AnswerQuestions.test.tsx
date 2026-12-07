@@ -87,15 +87,13 @@ describe('which questions are open', () => {
 });
 
 describe('AnswerQuestions', () => {
-  it('asks one at a time; a tap, typing or a skip each settle one and save it', async () => {
+  it('asks one at a time; a tap, typing or a skip each settle one, save it and move on', async () => {
     const things = [
       item(1, { name: 'wool sweater', category: 'clothing' }),
       item(2, { name: 'mug', category: 'kitchen' }),
     ];
     render(<AnswerQuestions list={list(things)} onClose={vi.fn()} />);
-    expect(
-      screen.getByText('6 to go · answer or skip, only answers show'),
-    ).toBeTruthy();
+    expect(screen.getByText('1 of 6')).toBeTruthy();
     expect(screen.getByText('what size?')).toBeTruthy();
 
     await act(async () => {
@@ -116,13 +114,16 @@ describe('AnswerQuestions', () => {
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'exactly this' }));
     });
+    // The mug's two, skipped
     expect(screen.getByText('mug')).toBeTruthy();
+    expect(screen.getByText('5 of 6')).toBeTruthy();
     await act(async () => {
-      fireEvent.click(
-        screen.getByRole('button', { name: 'skip the rest for this one' }),
-      );
+      fireEvent.click(screen.getByRole('button', { name: 'skip' }));
     });
-    expect(screen.getByText('all settled')).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'skip' }));
+    });
+    expect(screen.getByText('all done')).toBeTruthy();
 
     // Each save carries all of the thing's answers so far
     expect(saves).toEqual([
@@ -133,8 +134,56 @@ describe('AnswerQuestions', () => {
         itemId: 1,
         details: { size: 'M', fit: '', color: 'navy', exact: 'exactly this' },
       },
+      { itemId: 2, details: { color: '' } },
       { itemId: 2, details: { color: '', exact: '' } },
     ]);
+  });
+
+  it('goes back to any of them to change what was said', async () => {
+    const things = [item(1, { name: 'wool sweater', category: 'clothing' })];
+    render(<AnswerQuestions list={list(things)} onClose={vi.fn()} />);
+    const tap = (name: string) =>
+      act(async () => {
+        fireEvent.click(screen.getByRole('button', { name }));
+      });
+    const picked = (name: string) =>
+      screen.getByRole('button', { name }).getAttribute('aria-pressed');
+    // size: tapped; fit: tapped; color: typed
+    await tap('M');
+    await tap('regular');
+    fireEvent.change(screen.getByRole('textbox'), {
+      target: { value: 'navy' },
+    });
+    await act(async () => {
+      fireEvent.submit(screen.getByRole('textbox').closest('form')!);
+    });
+    expect(screen.getByText('4 of 4')).toBeTruthy();
+
+    // Back: the color typed is in its box; back twice: the size picked is picked
+    await tap('back');
+    expect(screen.getByRole('textbox').value).toBe('navy');
+    await tap('back');
+    expect(picked('regular')).toBe('true');
+    await tap('back');
+    expect(picked('M')).toBe('true');
+    expect(screen.getByRole('textbox').value).toBe('');
+
+    // Changed: saved again, and on to the next; the same answer again isn't
+    await tap('L');
+    await tap('regular');
+    expect(screen.getByText('3 of 4')).toBeTruthy();
+    expect(saves).toEqual([
+      { itemId: 1, details: { size: 'M' } },
+      { itemId: 1, details: { size: 'M', fit: 'regular' } },
+      { itemId: 1, details: { size: 'M', fit: 'regular', color: 'navy' } },
+      { itemId: 1, details: { size: 'L', fit: 'regular', color: 'navy' } },
+    ]);
+
+    // Back, then on again past the fit picked: it's kept, not skipped, and not saved again
+    await tap('back');
+    await tap('next');
+    expect(screen.getByText('3 of 4')).toBeTruthy();
+    expect(saves).toHaveLength(4);
   });
 
   it("asks givers' own questions first; later leaves one for another time", async () => {
@@ -185,7 +234,7 @@ describe('AnswerQuestions', () => {
     await act(async () => {
       fireEvent.submit(screen.getByRole('textbox').closest('form')!);
     });
-    expect(screen.getByText('all settled')).toBeTruthy();
+    expect(screen.getByText('all done')).toBeTruthy();
     expect(answers).toEqual([
       { itemId: 1, questionId: 10, answer: 'yes, top rack' },
       { itemId: 2, questionId: 20, answer: 'warm' },

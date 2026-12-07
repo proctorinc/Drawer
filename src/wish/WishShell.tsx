@@ -1,12 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Link, Outlet, useRouterState } from '@tanstack/react-router';
 import { SignIn, useUser } from '@clerk/react';
+import { faChevronLeft } from '@fortawesome/free-solid-svg-icons';
 import { BRAND, MARK } from './brand';
+import { useWishBack } from './back';
+import { COVER_SLOT } from './Cover';
 import {
   Button,
   ConfirmProvider,
   HEADER_ACTIONS,
   HEADER_BELOW,
+  IconButton,
   Kicker,
   Loading,
   Message,
@@ -247,6 +251,40 @@ const Door = () => {
   return <Loading />;
 };
 
+/**
+ * The mark in one color, the text's, for over a cover picture: its center is a gap, so it
+ * reads on any photo. Hidden until a cover shows (styles.css).
+ */
+const MonoMark = () => {
+  const mask = useId();
+  return (
+    <svg
+      viewBox="0 0 32 32"
+      aria-hidden="true"
+      className="wish-mark-mono hidden size-6"
+    >
+      <mask id={mask}>
+        <rect width="32" height="32" fill="white" />
+        <circle cx="16" cy="16" r="3.4" fill="black" />
+        <circle cx="16" cy="16" r="2.1" fill="white" />
+      </mask>
+      <g fill="currentColor" mask={`url(#${CSS.escape(mask)})`}>
+        {[0, 72, 144, 216, 288].map((turn) => (
+          <ellipse
+            key={turn}
+            cx="16"
+            cy="8.4"
+            rx="4.7"
+            ry="6.6"
+            transform={`rotate(${turn} 16 16)`}
+          />
+        ))}
+        <circle cx="16" cy="16" r="3.4" />
+      </g>
+    </svg>
+  );
+};
+
 /** While Wishlist's showing, its own soft tap in place of the Doodle's pencil click */
 const useWishClicks = () =>
   useEffect(() => {
@@ -276,18 +314,34 @@ const WishShell = () => {
   });
   // Each page fades in as you move to it
   const path = useRouterState({ select: (state) => state.location.pathname });
+  // Every page but the home page backs out to its parent, from the top bar
+  const back = useWishBack();
   return (
     <ConfirmProvider>
       <MotionProvider>
-        <div className="wish-theme flex justify-center min-h-svh">
-          <div className="flex flex-col w-full max-w-7xl">
+        <div className="wish-theme relative flex justify-center min-h-svh">
+          {/* A list's cover picture, across the whole window behind the top of the page */}
+          <div id={COVER_SLOT} />
+          <div className="relative flex flex-col w-full max-w-7xl">
             {/* The top bar stays put; a page can hang more under it (the list's name, once
-              it's scrolled past) */}
-            <div className="sticky top-0 z-30 bg-(--w-page)">
-              <header className="flex items-center px-4 sm:px-6 lg:px-8 pt-[max(1rem,env(safe-area-inset-top))] pb-2">
-                <Link to="/wish" className="flex items-center gap-1.5">
-                  <span className="grid place-items-center size-9 rounded-full bg-(--w-card)">
-                    <img src={MARK} alt="" className="size-6" />
+              it's scrolled past). Over a cover it's see-through until the list scrolls up. */}
+            <div className="wish-bar sticky top-0 z-30 bg-(--w-page)">
+              <header className="flex items-center gap-2 px-4 sm:px-6 lg:px-8 pt-[max(1rem,env(safe-area-inset-top))] pb-2">
+                {back && (
+                  <IconButton
+                    icon={faChevronLeft}
+                    label="back"
+                    onClick={back}
+                  />
+                )}
+                <Link
+                  to="/wish"
+                  className="wish-brand flex items-center gap-1.5"
+                >
+                  {/* The mark on its own, no circle: the name sits up beside it */}
+                  <span className="grid place-items-center h-9 ml-1.5">
+                    <img src={MARK} alt="" className="wish-mark-color size-6" />
+                    <MonoMark />
                   </span>
                   <span className="text-xl font-medium">
                     {BRAND.toLowerCase()}

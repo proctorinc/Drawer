@@ -1,19 +1,26 @@
-import { Children, useEffect, useRef, useState } from 'react';
-import { Link, getRouteApi } from '@tanstack/react-router';
+import { Children, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Link, getRouteApi, useRouterState } from '@tanstack/react-router';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
   faArrowDownWideShort,
-  faArrowLeft,
   faBagShopping,
+  faCalendarDay,
   faCheck,
+  faChevronDown,
   faCommentDots,
+  faEye,
+  faEyeSlash,
   faGear,
+  faGift,
   faLightbulb,
-  faPlus,
+  faLink,
+  faListUl,
+  faPen,
   faShareNodes,
   faStar,
   faStore,
 } from '@fortawesome/free-solid-svg-icons';
+import { ListCover, coverFor } from './Cover';
 import { isNotFound, useAddItems, useList, useRemoveItem } from './api';
 import { AddThings, isSearchPicture } from './AddThings';
 import {
@@ -25,10 +32,12 @@ import {
 import { CategoryArt } from './CategoryArt';
 import { detailTags } from './questions';
 import { BOUGHT_BAR, ItemSheet } from './ItemSheet';
+import { useSheetParam } from './sheetParam';
 import { MARK } from './brand';
 import {
   Avatar,
   Avatars,
+  Button,
   Chip,
   FadeImg,
   HEADER_ACTIONS,
@@ -42,12 +51,13 @@ import {
   StoreLogo,
   UnderHeader,
   firstName,
+  forWhomOf,
   listFaces,
   listOwners,
   names,
 } from './ui';
 import { byStore, storeOf } from './stores';
-import { countdown, occasionDay, youAll } from './words';
+import { countdown, countdownShort, occasionDay, youAll } from './words';
 import {
   calm,
   isFresh,
@@ -58,9 +68,15 @@ import {
   useSettled,
 } from './motion';
 import * as sound from './sound';
+import type { SheetSearch } from './sheetParam';
 import type { AdminsSee, Item, ItemInput, WishList } from './types';
 import type { User } from '@/api/Api';
-import type { FC, ReactNode, RefObject } from 'react';
+import type {
+  FC,
+  KeyboardEvent as ReactKeyboardEvent,
+  ReactNode,
+  RefObject,
+} from 'react';
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core';
 import useAuth from '@/auth/hooks/useAuth';
 import { cn } from '@/utils';
@@ -97,6 +113,48 @@ const keptFrom = (list: WishList) =>
 /** Whether everyone running the list sees who's getting what */
 const allSee = (list: WishList) => keptFrom(list).length === 0;
 
+/**
+ * Who sees what friends post as bought off the list, said plainly: it's kept from whoever
+ * running it has the surprise on, and shown to the rest
+ */
+const boughtSeenBy = (list: WishList) => {
+  const kept = keptFrom(list);
+  if (kept.length > 0)
+    return {
+      hidden: true,
+      text: `${names(kept)} can't see these. it's a surprise.`,
+    };
+  // Nothing's a surprise: everyone running it sees what's bought, these included
+  const who =
+    list.kind === 'someone' && !list.forUser
+      ? names(list.admins)
+      : list.kind === 'someone'
+        ? list.forName
+        : recipient(list);
+  return {
+    hidden: false,
+    text: `${who} can see these. this list isn't a surprise.`,
+  };
+};
+
+/** The line saying who sees friends' bought posts, with an eye to match */
+const BoughtSeenBy: FC<{ list: WishList }> = ({ list }) => {
+  const { hidden, text } = boughtSeenBy(list);
+  return (
+    <p
+      className={cn(
+        'flex items-center gap-2 px-3 py-2 rounded-xl text-sm',
+        hidden
+          ? 'bg-(--w-plate) text-(--w-soft)'
+          : 'bg-[#f6e3b4] text-(--w-ink)',
+      )}
+    >
+      <FontAwesomeIcon icon={hidden ? faEyeSlash : faEye} className="text-xs" />
+      {text}
+    </p>
+  );
+};
+
 /** The site's address for the list, to send to people */
 const shareURL = (id: string) => `${window.location.origin}/wish/${id}`;
 
@@ -115,7 +173,11 @@ const Title: FC<{ title: string }> = ({ title }) => {
  * Whether the page has scrolled the list's name up under the top bar, so the bar can
  * carry it instead
  */
-const useScrolledPast = (ref: RefObject<HTMLElement | null>) => {
+const useScrolledPast = (
+  ref: RefObject<HTMLElement | null>,
+  /** Past once this edge of it is up under the bar: its bottom (all of it), or its top */
+  edge: 'top' | 'bottom' = 'bottom',
+) => {
   const [past, setPast] = useState(false);
   useEffect(() => {
     const check = () => {
@@ -123,7 +185,7 @@ const useScrolledPast = (ref: RefObject<HTMLElement | null>) => {
       const bar = document.getElementById(HEADER_ACTIONS)?.closest('header');
       if (!el || !bar) return;
       setPast(
-        el.getBoundingClientRect().bottom < bar.getBoundingClientRect().bottom,
+        el.getBoundingClientRect()[edge] < bar.getBoundingClientRect().bottom,
       );
     };
     check();
@@ -133,7 +195,7 @@ const useScrolledPast = (ref: RefObject<HTMLElement | null>) => {
       window.removeEventListener('scroll', check);
       window.removeEventListener('resize', check);
     };
-  }, [ref]);
+  }, [ref, edge]);
   return past;
 };
 
@@ -146,6 +208,8 @@ const StuckTitle: FC<{
   <UnderHeader>
     <div
       aria-hidden={!shown}
+      // Tucked away, its countdown can't be tabbed to
+      inert={!shown}
       className={cn(
         'grid transition-[grid-template-rows] duration-200 ease-out',
         shown ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]',
@@ -159,13 +223,17 @@ const StuckTitle: FC<{
           )}
         >
           <Avatars users={listFaces(list)} />
-          <span className="flex flex-col min-w-0">
+          <span className="flex flex-col flex-1 min-w-0">
             <span className="text-lg leading-tight text-(--w-deep) truncate">
               <Title title={list.title} />
             </span>
             <span className="text-sm leading-tight text-(--w-soft) truncate">
               {byline}
             </span>
+          </span>
+          {/* How long's left, on the right, so it's still in sight scrolled down */}
+          <span className="shrink-0">
+            <Countdown date={list.date} ended={list.ended} short />
           </span>
         </div>
       </div>
@@ -316,7 +384,8 @@ const searchShape = (shape: number) => Math.min(4 / 3, Math.max(4 / 5, shape));
 
 const ItemCard: FC<{ list: WishList; item: Item }> = ({ list, item }) => {
   // Tapped, it opens up: a drawer on a phone, a sheet on a wide screen
-  const [opened, setOpened] = useState(false);
+  // Opened up, it's ?sheet=item-<id>: back closes it, and a link opens it
+  const opened = useSheetParam(`item-${item.id}`);
   const [noPicture, setNoPicture] = useState(false);
   // A searched-for picture's own shape (width over height), once it's in
   const [shape, setShape] = useState<number | null>(null);
@@ -395,6 +464,8 @@ const ItemCard: FC<{ list: WishList; item: Item }> = ({ list, item }) => {
     </div>
   );
 
+  // On a list for more than one person, which of them it's for
+  const forWhom = forWhomOf(list, item);
   // Still a friend's idea, or one the list took on: either way, it's their credit
   const ideaOf = item.ideaFrom ?? (item.extra ? null : item.suggestedBy);
 
@@ -427,7 +498,7 @@ const ItemCard: FC<{ list: WishList; item: Item }> = ({ list, item }) => {
           aria-label={`open “${item.name}”`}
           aria-haspopup="dialog"
           className="wish-hit absolute inset-0 z-[1] rounded-[1.4rem] cursor-pointer"
-          onClick={() => setOpened(true)}
+          onClick={() => opened.open()}
         />
         {plate}
         <div className="flex flex-col gap-1 px-1.5 pt-2.5 pb-1">
@@ -452,6 +523,12 @@ const ItemCard: FC<{ list: WishList; item: Item }> = ({ list, item }) => {
               </span>
             )}
           </p>
+          {forWhom && (
+            <p className="flex items-center gap-1.5 min-w-0 text-sm text-(--w-soft)">
+              <Avatar user={forWhom} size="xs" />
+              <span className="truncate">for {firstName(forWhom)}</span>
+            </p>
+          )}
           {(item.price || item.url) && (
             <p className="flex items-center gap-2 min-w-0 text-sm">
               {item.price && <span className="shrink-0">{item.price}</span>}
@@ -478,7 +555,7 @@ const ItemCard: FC<{ list: WishList; item: Item }> = ({ list, item }) => {
           )}
           {item.note && (
             <p className="text-sm leading-snug italic text-(--w-soft) break-words">
-              “{item.note}”
+              {item.note}
             </p>
           )}
           {ideaOf && (
@@ -491,12 +568,13 @@ const ItemCard: FC<{ list: WishList; item: Item }> = ({ list, item }) => {
           {remove.isError && <Message error>{remove.error.message}</Message>}
         </div>
       </div>
-      {opened && (
+      {opened.shown && (
         <ItemSheet
           list={list}
           item={item}
+          gone={opened.gone}
           onClose={(then) => {
-            setOpened(false);
+            opened.closed();
             if (then === 'remove') takeOff();
           }}
         />
@@ -557,69 +635,121 @@ const Masonry: FC<{ children: ReactNode; label?: string }> = ({
   );
 };
 
-type AddMode = 'item' | 'idea' | 'gift';
+type AddMode = 'item' | 'gift';
+
+/** Each way in's sheet, in the URL as ?sheet=… so back closes it */
+const ADD_SHEETS: Record<AddMode, string> = {
+  item: 'add',
+  gift: 'gift',
+};
 
 const ADD_MODES: Record<
   AddMode,
   {
     icon: IconDefinition;
+    /** A small plus before the icon: + present, adding to the list */
+    plus?: boolean;
     open: string;
     heading: string;
     placeholder: string;
-    submit: (n: number, bought: boolean) => string;
-    /** Offers "I already bought it", which posts them as gifts got off the list */
-    bought?: string;
+    submit: (n: number) => string;
   }
 > = {
   item: {
-    icon: faPlus,
+    icon: faGift,
+    plus: true,
     open: 'add things',
     heading: 'add things',
     placeholder: 'type or paste a list',
     submit: (n) => (n === 1 ? 'add it' : `add ${n} things`),
   },
-  idea: {
-    icon: faLightbulb,
-    open: 'suggest something',
-    heading: 'suggest something',
-    placeholder: 'an idea or a link',
-    submit: (n, bought) =>
-      bought
-        ? n === 1
-          ? 'post it as bought'
-          : `post ${n} as bought`
-        : n === 1
-          ? 'suggest it'
-          : `suggest ${n} things`,
-    bought: 'I already bought it',
-  },
-  // A list that isn't taking ideas: a giver can still post what they got off it
+  // A giver's way to say they already got something that isn't on the list, so nobody
+  // doubles up. Not an idea for the list: it's bought.
   gift: {
     icon: faBagShopping,
-    open: 'got something not on the list?',
-    heading: 'something you got',
+    open: 'bought something not on the list?',
+    heading: 'something you bought',
     placeholder: 'what you got, or a link',
     submit: (n) => (n === 1 ? 'post it as bought' : `post ${n} as bought`),
   },
 };
 
+/** The names of a few things, said in a line: "socks, a book & tickets", "socks, a book & 4 more" */
+const namesOf = (said: Array<string>) => {
+  if (said.length <= 1) return said[0] ?? '';
+  if (said.length <= 3)
+    return `${said.slice(0, -1).join(', ')} & ${said.at(-1)}`;
+  return `${said.slice(0, 2).join(', ')} & ${said.length - 2} more`;
+};
+
+/** Things just added, gone through one at a time in their sheet to set them up */
+type SetUpRun = { ids: Array<number>; at: number; dir: 1 | -1 };
+
 /**
- * Things to put on the list (an admin's), or a giver's ideas for it: ones they've already
- * bought post as gifts got off the list, so nobody else gets them too. Opens a sheet you can paste a whole list into.
+ * Things to put on the list (an admin's), or what a giver already bought that isn't on it,
+ * posted so nobody else gets it too. Opens a sheet you can paste a whole list into. Added
+ * to the list, a moment says so, then the first one opens up to set up, with arrows on
+ * to the rest.
  */
-const AddItem: FC<{ list: WishList; mode: AddMode; floating?: string }> = ({
-  list,
-  mode,
-  floating,
-}) => {
+const AddItem: FC<{
+  list: WishList;
+  mode: AddMode;
+  floating?: boolean;
+  buttonless?: boolean;
+}> = ({ list, mode, floating, buttonless }) => {
   const add = useAddItems(list.id);
   const play = useMoment();
   const note = useNote();
-  const { icon, open, heading, placeholder, submit, bought } = ADD_MODES[mode];
-  const post = async (items: Array<ItemInput>, alreadyGot: boolean) => {
-    const got = alreadyGot || mode === 'gift';
+  const { icon, plus, open, heading, placeholder, submit } = ADD_MODES[mode];
+  const got = mode === 'gift';
+  const remove = useRemoveItem(list.id);
+
+  // Setting up what was just added: its own sheet (?sheet=setup), stepping through them
+  // (The bought-something way in has none: it's posted as bought, nothing to set up)
+  const setUp = useSheetParam(got ? () => false : 'setup');
+  const [run, setRun] = useState<SetUpRun | null>(null);
+  // Waits for the add sheet to be out of the URL, so its closing doesn't take this with it
+  const [queued, setQueued] = useState<Array<number> | null>(null);
+  const urlSheet = useRouterState({
+    select: (s) => (s.location.search as SheetSearch).sheet,
+  });
+  useEffect(() => {
+    if (!queued || urlSheet) return;
+    setRun({ ids: queued, at: 0, dir: 1 });
+    setQueued(null);
+    setUp.open();
+  }, [queued, urlSheet]);
+  const ids =
+    run?.ids.filter((id) => list.items.some((i) => i.id === id)) ?? [];
+  const at = Math.min(run?.at ?? 0, ids.length - 1);
+  const current = list.items.find((i) => i.id === ids[at]);
+  // Nothing to set up (a reload, or they were all taken off meanwhile): it just goes
+  useEffect(() => {
+    if (setUp.shown && !setUp.gone && !current) {
+      setUp.closed();
+      setRun(null);
+    }
+  }, [setUp.shown, setUp.gone, current]);
+
+  const post = async (items: Array<ItemInput>) => {
     const before = new Set(list.items.map((i) => i.id));
     const done = add.mutateAsync(items.map((i) => ({ ...i, extra: got })));
+    // On the list: a moment says so, and as it goes the first one opens up
+    let gone = () => {};
+    const left = new Promise<void>((r) => (gone = r));
+    if (!got) {
+      done.catch(() => {});
+      play({
+        tone: 'cream',
+        kind: 'add',
+        title: items.length === 1 ? 'added' : `added ${items.length} things`,
+        name: namesOf(items.map((i) => i.name)),
+        sub:
+          items.length === 1 ? "now let's set it up" : "now let's set them up",
+        until: done,
+        then: gone,
+      });
+    }
     // Already bought is still buying: the same moment as tapping "I'll get it"
     if (got) {
       done.catch(() => {});
@@ -633,33 +763,106 @@ const AddItem: FC<{ list: WishList; mode: AddMode; floating?: string }> = ({
     }
     const now = await done;
     // The new cards settle in with a ring, so they're easy to find
-    now.items
-      .filter((i) => !before.has(i.id))
-      .forEach((i) => mark(`added:${i.id}`));
-    if (!got) sound.added();
-    if (!got)
-      note(
-        mode === 'idea'
-          ? items.length === 1
-            ? 'suggested it'
-            : `suggested ${items.length} things`
-          : items.length === 1
-            ? 'added it'
-            : `added ${items.length} things`,
-      );
+    const fresh = now.items.filter((i) => !before.has(i.id));
+    fresh.forEach((i) => mark(`added:${i.id}`));
+    if (!got && fresh.length > 0)
+      void left.then(() => setQueued(fresh.map((i) => i.id)));
   };
   return (
-    <AddThings
-      floating={floating}
-      icon={icon}
-      label={open}
-      heading={heading}
-      placeholder={placeholder}
-      submitLabel={submit}
-      boughtLabel={bought}
-      variant={mode === 'item' ? 'primary' : 'soft'}
-      onAdd={post}
-    />
+    <>
+      <AddThings
+        sheet={ADD_SHEETS[mode]}
+        floating={floating}
+        buttonless={buttonless}
+        icon={icon}
+        plus={plus}
+        label={open}
+        heading={heading}
+        placeholder={placeholder}
+        submitLabel={submit}
+        notice={got ? <BoughtSeenBy list={list} /> : undefined}
+        emptyLabel={got ? 'post as bought' : undefined}
+        variant={mode === 'item' ? 'primary' : 'soft'}
+        onAdd={post}
+      />
+      {setUp.shown && run && current && (
+        <ItemSheet
+          list={list}
+          item={current}
+          gone={setUp.gone}
+          steps={
+            ids.length > 1
+              ? {
+                  at,
+                  count: ids.length,
+                  dir: run.dir,
+                  go: (to) =>
+                    setRun((r) => r && { ...r, at: to, dir: to > at ? 1 : -1 }),
+                }
+              : undefined
+          }
+          onClose={(then) => {
+            setUp.closed();
+            setRun(null);
+            if (then === 'remove')
+              remove.mutate(current.id, {
+                onSuccess: () => {
+                  sound.removed();
+                  note('taken off the list');
+                },
+              });
+          }}
+        />
+      )}
+    </>
+  );
+};
+
+/** The ways to fill a list, shown on an empty one */
+const WAYS_IN: Array<{ icon: IconDefinition; text: string }> = [
+  { icon: faPen, text: 'type a few things, one to a line' },
+  { icon: faLink, text: 'paste a link from any shop' },
+  { icon: faListUl, text: 'paste a whole list you already have' },
+];
+
+/**
+ * A list with nothing on it yet, to its runners: what to do next, not a blank page. Friends
+ * don't see it until there's something on it.
+ */
+const StartList: FC<{ justMade: boolean }> = ({ justMade }) => {
+  // The one add sheet, kept up across the list filling in: this only opens it
+  const sheet = useSheetParam(ADD_SHEETS.item);
+  return (
+    <section className="flex flex-col gap-4 px-5 py-6 rounded-2xl bg-(--w-card) animate-pop">
+      <div className="flex flex-col gap-1">
+        <Kicker>{justMade ? 'your list is made' : 'nothing on it yet'}</Kicker>
+        <h2 className="text-3xl leading-tight text-balance">
+          what are you wishing for?
+        </h2>
+      </div>
+      <ul className="flex flex-col gap-2.5">
+        {WAYS_IN.map(({ icon, text }) => (
+          <li
+            key={text}
+            className="flex items-center gap-3 text-lg leading-snug"
+          >
+            <span className="flex items-center justify-center w-8 h-8 shrink-0 rounded-full bg-(--w-chip) text-sm text-(--w-soft)">
+              <FontAwesomeIcon icon={icon} />
+            </span>
+            {text}
+          </li>
+        ))}
+      </ul>
+      <Button
+        icon={faGift}
+        plus
+        onClick={() => sheet.open()}
+        className="w-full sm:w-auto sm:self-start sm:px-10"
+      >
+        {ADD_MODES.item.open}
+      </Button>
+      <Message>friends won't see it until there's something on it.</Message>
+    </section>
   );
 };
 
@@ -721,19 +924,30 @@ const mustHavesFirst = (items: Array<Item>, sort: Sort) => [
 ];
 
 /** How long until the list's day; tap it to see the day itself */
-const Countdown: FC<{ date: string }> = ({ date }) => {
+const Countdown: FC<{
+  date: string;
+  ended: boolean;
+  /** "45d" instead of "45 days to go", for the bar over a scrolled page */
+  short?: boolean;
+}> = ({ date, ended, short }) => {
   const [showDay, setShowDay] = useState(false);
   const left = countdown(date);
-  if (!left) return null;
+  // An ended list says so in its own banner
+  if (!left || ended) return null;
+  // A small pill beside who it's for, so it wraps whole under a long name
   return (
     <button
       type="button"
       onClick={() => setShowDay((s) => !s)}
       aria-label={`${left}, ${occasionDay(date)}`}
-      className="self-start text-sm italic text-(--w-soft) underline decoration-dotted underline-offset-4 cursor-pointer"
+      className="wish-press inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-(--w-chip)/60 text-sm leading-none text-(--w-deep) whitespace-nowrap cursor-pointer hover:bg-(--w-chip)"
     >
+      <FontAwesomeIcon
+        icon={faCalendarDay}
+        className="text-[0.8em] text-(--w-soft)"
+      />
       <span key={String(showDay)} className="wish-swap inline-block">
-        {showDay ? occasionDay(date) : left}
+        {showDay ? occasionDay(date) : short ? countdownShort(date) : left}
       </span>
     </button>
   );
@@ -790,36 +1004,124 @@ const BoughtBar: FC<{ items: Array<Item> }> = ({ items }) => {
   );
 };
 
-/** A small menu for the order things show in */
+/**
+ * A small menu for the order things show in: a pill showing the order it's in, opening
+ * the app's own list of orders (not the phone's picker) under it, at the right edge
+ */
 const SortMenu: FC<{
   sort: Sort;
   onChange: (sort: Sort) => void;
   canSeeClaims: boolean;
-}> = ({ sort, onChange, canSeeClaims }) => (
-  // A pill the stores chip's size, its icon inside, so the two sit as one row
-  <label className="wish-press flex items-center gap-1.5 pl-3 pr-1.5 py-1.5 rounded-full bg-(--w-card) hover:bg-(--w-banner) text-sm leading-none text-(--w-ink) cursor-pointer has-focus-visible:outline-2 has-focus-visible:outline-(--w-ink)">
-    <FontAwesomeIcon
-      icon={faArrowDownWideShort}
-      className="text-xs text-(--w-soft)"
-    />
-    <span className="sr-only">sort</span>
-    <select
-      value={sort}
-      onChange={(e) => onChange(e.target.value as Sort)}
-      // As wide as the picked order, not the longest one
-      className="field-sizing-content bg-transparent cursor-pointer outline-none"
-    >
-      {(Object.keys(SORTS) as Array<Sort>)
-        // Only someone who sees claims can sort by them
-        .filter((s) => s !== 'open' || canSeeClaims)
-        .map((s) => (
-          <option key={s} value={s}>
-            {SORTS[s]}
-          </option>
-        ))}
-    </select>
-  </label>
-);
+}> = ({ sort, onChange, canSeeClaims }) => {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  // Only someone who sees claims can sort by them
+  const sorts = (Object.keys(SORTS) as Array<Sort>).filter(
+    (s) => s !== 'open' || canSeeClaims,
+  );
+
+  // Open: the picked order takes focus; a tap outside or Escape puts it away
+  useEffect(() => {
+    if (!open) return;
+    menu.current
+      ?.querySelector<HTMLElement>('[aria-checked="true"]')
+      ?.focus({ preventScroll: true });
+    const away = (e: PointerEvent) => {
+      if (!box.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      setOpen(false);
+      button.current?.focus();
+    };
+    document.addEventListener('pointerdown', away);
+    document.addEventListener('keydown', key);
+    return () => {
+      document.removeEventListener('pointerdown', away);
+      document.removeEventListener('keydown', key);
+    };
+  }, [open]);
+
+  // Up and down move between the orders, round and round
+  const step = (e: ReactKeyboardEvent) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    e.preventDefault();
+    const items = [
+      ...(menu.current?.querySelectorAll<HTMLElement>(
+        '[role="menuitemradio"]',
+      ) ?? []),
+    ];
+    const at = items.indexOf(document.activeElement as HTMLElement);
+    const to =
+      (at + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+    items[to]?.focus();
+  };
+
+  return (
+    <div ref={box} className="relative shrink-0">
+      {/* A pill the stores chip's size, its icon inside */}
+      <button
+        ref={button}
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={`sort: ${SORTS[sort]}`}
+        onClick={() => setOpen(!open)}
+        className={cn(
+          'wish-press flex items-center gap-1.5 pl-3 pr-2.5 py-1.5 rounded-full text-sm leading-none text-(--w-ink) cursor-pointer transition-colors',
+          open ? 'bg-(--w-banner)' : 'bg-(--w-card) hover:bg-(--w-banner)',
+        )}
+      >
+        <FontAwesomeIcon
+          icon={faArrowDownWideShort}
+          className="text-xs text-(--w-soft)"
+        />
+        {SORTS[sort]}
+        <FontAwesomeIcon
+          icon={faChevronDown}
+          className={cn(
+            'text-[0.6rem] text-(--w-soft) transition-transform duration-200',
+            open && 'rotate-180',
+          )}
+        />
+      </button>
+      {open && (
+        <div
+          ref={menu}
+          role="menu"
+          aria-label="sort"
+          onKeyDown={step}
+          className="wish-drop absolute right-0 top-full mt-2 z-30 flex flex-col min-w-52 p-1.5 rounded-2xl bg-(--w-card) shadow-lg"
+        >
+          {sorts.map((s) => (
+            <button
+              key={s}
+              type="button"
+              role="menuitemradio"
+              aria-checked={s === sort}
+              onClick={() => {
+                onChange(s);
+                setOpen(false);
+                button.current?.focus();
+              }}
+              className={cn(
+                'flex items-center justify-between gap-4 px-3 py-2.5 rounded-xl text-left whitespace-nowrap cursor-pointer outline-none hover:bg-(--w-banner) focus-visible:bg-(--w-banner)',
+                s === sort && 'text-(--w-deep)',
+              )}
+            >
+              {SORTS[s]}
+              {s === sort && (
+                <FontAwesomeIcon icon={faCheck} className="text-xs" />
+              )}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
 
 /** Whether a list's things come from more than one shop, worth sorting out by store */
 const severalStores = (items: Array<Item>) => byStore(items).length > 1;
@@ -861,86 +1163,41 @@ const StoreFilter: FC<{
   );
 };
 
-/** A small pill with an icon and a count, tapped for more; its label says what it counts */
-const Tally: FC<{
-  icon: IconDefinition;
+/**
+ * Its runners' open questions, a round button in the top bar beside sharing and settings,
+ * with how many on a badge. A giver asking is someone waiting, so then it's gold.
+ */
+const QuestionsButton: FC<{
   count: number;
-  label: string;
-  loud?: boolean;
-  pressed?: boolean;
+  fromGivers: number;
   onClick: () => void;
-}> = ({ icon, count, label, loud, pressed, onClick }) => (
-  <button
-    type="button"
-    aria-label={label}
-    title={label}
-    aria-expanded={pressed}
-    onClick={onClick}
-    className={cn(
-      'wish-press wish-in flex items-center gap-1.5 h-8 pl-2.5 pr-3 rounded-full text-sm leading-none cursor-pointer',
-      loud
-        ? 'bg-(--w-gold) text-(--w-ink)'
-        : 'bg-(--w-card) text-(--w-ink) hover:bg-(--w-banner)',
-      pressed && 'bg-(--w-banner)',
-    )}
-  >
-    <FontAwesomeIcon icon={icon} className="text-xs opacity-70" />
-    <span key={count} className="wish-swap tabular-nums">
-      {count}
-    </span>
-  </button>
-);
-
-/** What you're getting off the list: a tally, tapped open to the things themselves */
-const YouGot: FC<{ items: Array<Item>; count: number }> = ({
-  items,
-  count,
-}) => {
-  const [open, setOpen] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const away = (e: PointerEvent) =>
-      !box.current?.contains(e.target as Node) && setOpen(false);
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
-    document.addEventListener('pointerdown', away);
-    window.addEventListener('keydown', esc);
-    return () => {
-      document.removeEventListener('pointerdown', away);
-      window.removeEventListener('keydown', esc);
-    };
-  }, [open]);
+}> = ({ count, fromGivers, onClick }) => {
+  const label =
+    fromGivers > 0
+      ? `${count} to answer, ${fromGivers} from givers`
+      : `${count} ${count === 1 ? 'question' : 'questions'} to help givers`;
+  const loud = fromGivers > 0;
   return (
-    <div ref={box} className="relative">
-      <Tally
-        icon={faCheck}
-        count={count}
-        label={`you got ${count} ${count === 1 ? 'thing' : 'things'}`}
-        pressed={open}
-        onClick={() => setOpen((o) => !o)}
-      />
-      {open && (
-        <div className="wish-pop-in absolute left-0 top-full mt-2 z-30 w-64 max-w-[calc(100vw-2rem)] p-3 rounded-2xl bg-(--w-card) shadow-lg">
-          <p className="pb-1.5 text-sm text-(--w-soft)">
-            you got {count} {count === 1 ? 'thing' : 'things'}
-          </p>
-          <ul className="flex flex-col gap-1">
-            {items.map((i) => (
-              <li
-                key={i.id}
-                className="flex items-start gap-2 leading-snug break-words"
-              >
-                <FontAwesomeIcon
-                  icon={faCheck}
-                  className="shrink-0 pt-1 text-[0.6rem] text-(--w-soft)"
-                />
-                {i.name}
-              </li>
-            ))}
-          </ul>
-        </div>
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      onClick={onClick}
+      className={cn(
+        'wish-press wish-in relative grid place-items-center shrink-0 size-9 rounded-full cursor-pointer text-sm',
+        loud
+          ? 'bg-(--w-gold) text-(--w-ink)'
+          : 'bg-(--w-card) text-(--w-ink) hover:bg-(--w-banner)',
       )}
-    </div>
+    >
+      <FontAwesomeIcon icon={faCommentDots} />
+      <span
+        key={count}
+        className="wish-swap absolute -top-1 -right-1 grid place-items-center min-w-[1.15rem] h-[1.15rem] px-1 rounded-full bg-(--w-ink) text-(--w-cream) text-[0.7rem] leading-none tabular-nums"
+      >
+        {count}
+      </span>
+    </button>
   );
 };
 
@@ -962,8 +1219,14 @@ const ListView: FC<{ list: WishList; justMade: boolean }> = ({
     list.items.some((i) => storeOf(i.url).key === picked)
       ? picked
       : null;
+  // What you're getting, picked as a filter: just those, till there are none
+  const mine = list.items.filter((i) => i.claim?.mine);
+  const [mineOn, setMineOn] = useState(false);
+  const onlyMine = mineOn && mine.length > 0;
   const shown = list.items.filter(
-    (i) => store === null || storeOf(i.url).key === store,
+    (i) =>
+      (store === null || storeOf(i.url).key === store) &&
+      (!onlyMine || i.claim?.mine),
   );
   const own = shown.filter((i) => !i.suggestedBy);
   const musts = sorted(own.filter(stillMust), sort);
@@ -977,20 +1240,15 @@ const ListView: FC<{ list: WishList; justMade: boolean }> = ({
   );
   const extras = shown.filter((i) => i.extra);
   const canSort = list.items.filter((i) => !i.suggestedBy).length > 2;
+  // Nothing of its own on it yet: its runners get a nudge to fill it in place of the list
+  const empty = isAdmin && !list.items.some((i) => !i.suggestedBy && !i.extra);
   // Givers can't add or claim once it's over; its runners still can
   const open = isAdmin || !list.ended;
-  const mine = list.items.filter((i) => i.claim?.mine);
   // Held while a purchase's moment is up, so it ticks over as the page comes back
   const mineCount = useSettled(mine.length);
   // Only for whoever sees what's taken: a surprise stays one
   const seesBought = !isAdmin || list.youSee !== 'nothing';
   const them = recipient(list);
-  // Who givers' ideas and extras are kept from, unless everyone running it sees them
-  const owner =
-    list.kind === 'someone' || keptFrom(list).length < list.admins.length
-      ? names(keptFrom(list))
-      : them;
-  const shownToAll = allSee(list);
   const myId = useAuth().user?.id;
   const facts = listFacts(list);
   // On a list for someone, who runs it besides you and who it's for
@@ -1010,11 +1268,34 @@ const ListView: FC<{ list: WishList; justMade: boolean }> = ({
           : `${them}'s list`;
   const titleRef = useRef<HTMLHeadingElement>(null);
   const scrolledPast = useScrolledPast(titleRef);
+  // The cover gives the top bar its color back once the header slides up under it
+  const headerRef = useRef<HTMLElement>(null);
+  // Its own picture, or the drawn background its words pick
+  const cover = coverFor(list);
+  // The list's name overlaps the bottom of its cover a little
+  const [scene, setScene] = useState<number | null>(null);
+  const [coverPad, setCoverPad] = useState<number | null>(null);
+  const hasCover = cover !== null;
+  useLayoutEffect(() => {
+    const header = headerRef.current;
+    if (!hasCover || scene === null || !header) return;
+    const place = () =>
+      setCoverPad(
+        Math.max(
+          8,
+          scene - (header.getBoundingClientRect().top + window.scrollY),
+        ),
+      );
+    place();
+    window.addEventListener('resize', place);
+    return () => window.removeEventListener('resize', place);
+  }, [hasCover, scene]);
+  const underBar = useScrolledPast(headerRef, 'top');
   // Its runners' open questions (a sweater's size), gone through one at a time
   const questionsOpen = openCount(askable(list));
   // How many of those a giver asked, waiting on an answer
   const fromGivers = askedCount(askable(list));
-  const [answering, setAnswering] = useState(false);
+  const answering = useSheetParam('questions');
 
   return (
     // Fades in as the loader gives way
@@ -1027,29 +1308,42 @@ const ListView: FC<{ list: WishList; justMade: boolean }> = ({
       <StuckTitle list={list} byline={byline} shown={scrolledPast} />
       {isAdmin && (
         <HeaderActions>
+          {questionsOpen > 0 && (
+            <QuestionsButton
+              count={questionsOpen}
+              fromGivers={fromGivers}
+              onClick={() => answering.open()}
+            />
+          )}
           <ListTools list={list} />
         </HeaderActions>
       )}
-      <header className="flex flex-col gap-2.5 pt-2">
-        <Link
-          to="/wish"
-          className="self-start flex items-center gap-2 text-sm text-(--w-soft) hover:text-(--w-ink)"
-        >
-          <FontAwesomeIcon icon={faArrowLeft} className="text-xs" />
-          back to your lists
-        </Link>
-        <Countdown date={list.date} />
+      {cover && <ListCover {...cover} past={underBar} onTitleLine={setScene} />}
+      {/* Over a cover, the name sits low, where the picture has faded into the page */}
+      <header
+        ref={headerRef}
+        className={cn(
+          'flex flex-col gap-2 pt-2',
+          cover && coverPad === null && 'pt-[10rem] sm:pt-[12.5rem]',
+        )}
+        style={
+          cover && coverPad !== null ? { paddingTop: coverPad } : undefined
+        }
+      >
         <h1
           ref={titleRef}
-          className="text-[2.6rem] leading-[1.02] tracking-[-0.01em] text-(--w-deep) break-words"
+          className="text-[2.6rem] leading-[1.02] tracking-[-0.01em] text-(--w-deep) text-balance break-words"
         >
           <Title title={list.title} />
         </h1>
-        <p className="flex items-center gap-2 text-(--w-deep)">
-          {/* Who it's for, not who made it */}
-          <Avatars users={listFaces(list)} />
-          {byline}
-        </p>
+        {/* Who it's for (not who made it) and how long's left, in one row */}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-(--w-deep)">
+          <p className="flex items-center gap-2 min-w-0">
+            <Avatars users={listFaces(list)} />
+            {byline}
+          </p>
+          <Countdown date={list.date} ended={list.ended} />
+        </div>
         {facts && (
           <p className="text-sm italic leading-snug text-(--w-soft)">{facts}</p>
         )}
@@ -1062,32 +1356,21 @@ const ListView: FC<{ list: WishList; justMade: boolean }> = ({
 
       {seesBought && <BoughtBar items={list.items} />}
 
-      {(questionsOpen > 0 || mineCount > 0) && (
-        <div className="flex flex-wrap items-center gap-2 -mt-2">
-          {questionsOpen > 0 && (
-            <Tally
-              icon={faCommentDots}
-              count={questionsOpen}
-              // A giver asked something: it's someone waiting, so it stands out
-              loud={fromGivers > 0}
-              label={
-                fromGivers > 0
-                  ? `${questionsOpen} to answer, ${fromGivers} from givers`
-                  : `${questionsOpen} ${questionsOpen === 1 ? 'question' : 'questions'} to help givers`
-              }
-              onClick={() => setAnswering(true)}
-            />
-          )}
-          {mineCount > 0 && <YouGot items={mine} count={mineCount} />}
-        </div>
-      )}
-      {answering && (
-        <AnswerQuestions list={list} onClose={() => setAnswering(false)} />
+      {answering.shown && (
+        <AnswerQuestions
+          list={list}
+          gone={answering.gone}
+          onClose={answering.closed}
+        />
       )}
 
       {/* Adding things is what its runners come back for: it floats in the corner, in
           thumb's reach */}
-      {isAdmin && <AddItem list={list} mode="item" floating="add" />}
+      {/* One for the whole page, so its sheet stays up as the first things land and the
+          empty page's nudge gives way to the list; the nudge has the way in till then */}
+      {isAdmin && (
+        <AddItem list={list} mode="item" floating buttonless={empty} />
+      )}
 
       {list.ended && (
         <p className="px-4 py-3 rounded-2xl bg-(--w-banner) leading-snug">
@@ -1096,34 +1379,17 @@ const ListView: FC<{ list: WishList; justMade: boolean }> = ({
             : 'this list has ended.'}
         </p>
       )}
-      {isAdmin && justMade && (
-        <p className="px-4 py-3 rounded-2xl bg-(--w-card) text-xl leading-tight animate-pop">
-          your list is ready
-        </p>
-      )}
-
-      <section className="flex flex-col gap-3 pt-3">
-        <SectionHead count={own.length}>
-          {isAdmin ? 'on the list' : `${them} would love`}
-        </SectionHead>
-        {/* The ways to look through it get their own row, so a long name above has room */}
-        {(canGroup || canSort) && (
-          <div className="flex flex-wrap items-center gap-2 -mt-1">
-            {canGroup && (
-              <Chip
-                on={grouped}
-                aria-pressed={grouped}
-                icon={faStore}
-                title="group things by the store they're from"
-                className="py-1.5 px-3 text-sm"
-                onClick={() => {
-                  setStoresOn(!grouped);
-                  setStore(null);
-                }}
-              >
-                stores
-              </Chip>
-            )}
+      {empty ? (
+        <StartList justMade={justMade} />
+      ) : (
+        <section className="flex flex-col gap-3 pt-3">
+          {/* Its heading, the order it's in at the far side */}
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <SectionHead count={own.length}>
+                {isAdmin ? 'on the list' : `${them} would love`}
+              </SectionHead>
+            </div>
             {canSort && (
               <SortMenu
                 sort={sort}
@@ -1132,92 +1398,129 @@ const ListView: FC<{ list: WishList; justMade: boolean }> = ({
               />
             )}
           </div>
-        )}
-        {grouped && (
-          <StoreFilter items={list.items} store={store} onChange={setStore} />
-        )}
-        {own.length === 0 && (
-          <Message>
-            {store !== null
-              ? 'none of those on the list itself.'
-              : isAdmin
-                ? 'nothing yet.'
-                : 'nothing on it yet.'}
-          </Message>
-        )}
-        {/* Stores on: each shop's things together, must haves first in each */}
-        {grouped &&
-          byStore(own).map(({ store: s, items }) => (
-            <div key={s.key} className="flex flex-col gap-1 pt-2">
-              <h3 className="flex items-center gap-2 text-lg">
-                <StoreLogo store={s} size="md" />
-                {s.name}
-                <span className="text-sm text-(--w-soft)">{items.length}</span>
-              </h3>
-              <Masonry label={s.name}>
-                {mustHavesFirst(items, sort).map((item) => (
-                  <ItemCard key={item.id} list={list} item={item} />
-                ))}
-              </Masonry>
+          {/* The other ways to look through it get their own row, so a long name has room */}
+          {(canGroup || mineCount > 0) && (
+            <div className="flex flex-wrap items-center gap-2 -mt-1">
+              {mineCount > 0 && (
+                <Chip
+                  on={onlyMine}
+                  aria-pressed={onlyMine}
+                  icon={faCheck}
+                  title="show just what you're getting"
+                  className="py-1.5 px-3 text-sm"
+                  onClick={() => setMineOn(!onlyMine)}
+                >
+                  you got {mineCount}
+                </Chip>
+              )}
+              {canGroup && (
+                <Chip
+                  on={grouped}
+                  aria-pressed={grouped}
+                  icon={faStore}
+                  title="group things by the store they're from"
+                  className="py-1.5 px-3 text-sm"
+                  onClick={() => {
+                    setStoresOn(!grouped);
+                    setStore(null);
+                  }}
+                >
+                  stores
+                </Chip>
+              )}
             </div>
-          ))}
-        {/* Must haves on top, then everything else, each in the order picked */}
-        {!grouped && musts.length > 0 && (
-          <Masonry label="must haves">
-            {musts.map((item) => (
-              <ItemCard key={item.id} list={list} item={item} />
+          )}
+          {grouped && (
+            <StoreFilter items={list.items} store={store} onChange={setStore} />
+          )}
+          {own.length === 0 && (
+            <Message>
+              {store !== null || onlyMine
+                ? 'none of those on the list itself.'
+                : isAdmin
+                  ? 'nothing yet.'
+                  : 'nothing on it yet.'}
+            </Message>
+          )}
+          {/* Stores on: each shop's things together, must haves first in each */}
+          {grouped &&
+            byStore(own).map(({ store: s, items }) => (
+              <div key={s.key} className="flex flex-col gap-1 pt-2">
+                <h3 className="flex items-center gap-2 text-lg">
+                  <StoreLogo store={s} size="md" />
+                  {s.name}
+                  <span className="text-sm text-(--w-soft)">
+                    {items.length}
+                  </span>
+                </h3>
+                <Masonry label={s.name}>
+                  {mustHavesFirst(items, sort).map((item) => (
+                    <ItemCard key={item.id} list={list} item={item} />
+                  ))}
+                </Masonry>
+              </div>
             ))}
-          </Masonry>
-        )}
-        {!grouped && musts.length > 0 && rest.length > 0 && (
-          <Kicker className="pt-2">everything else</Kicker>
-        )}
-        {!grouped && rest.length > 0 && (
-          <Masonry>
-            {rest.map((item) => (
-              <ItemCard key={item.id} list={list} item={item} />
-            ))}
-          </Masonry>
-        )}
-      </section>
-
-      {/* Givers' ideas, and gifts they got off the list (posted so nobody doubles up):
-          for the other givers, and the admins only when nothing's a surprise */}
-      {((!isAdmin && open) || ideas.length > 0 || extras.length > 0) && (
-        <section className="flex flex-col gap-3 pt-4">
-          <SectionHead>
-            {list.noSuggestions && ideas.length === 0
-              ? 'from friends'
-              : 'ideas from friends'}
-          </SectionHead>
-          <Message>
-            {isAdmin
-              ? 'add one to the list to make it yours, or leave it for friends to claim.'
-              : `${
-                  list.noSuggestions
-                    ? "this list isn't taking ideas, but post anything you got that's not on it."
-                    : 'add an idea, or something you already got.'
-                }${shownToAll ? '' : ` only friends see these, not ${owner}.`}`}
-          </Message>
-          {ideas.length > 0 && (
-            <Masonry>
-              {ideas.map((item) => (
+          {/* Must haves on top, then everything else, each in the order picked */}
+          {!grouped && musts.length > 0 && (
+            <Masonry label="must haves">
+              {musts.map((item) => (
                 <ItemCard key={item.id} list={list} item={item} />
               ))}
             </Masonry>
           )}
-          {extras.length > 0 && (
+          {!grouped && musts.length > 0 && rest.length > 0 && (
+            <Kicker className="pt-2">everything else</Kicker>
+          )}
+          {!grouped && rest.length > 0 && (
+            <Masonry>
+              {rest.map((item) => (
+                <ItemCard key={item.id} list={list} item={item} />
+              ))}
+            </Masonry>
+          )}
+        </section>
+      )}
+
+      {/* Things givers already bought that weren't on the list, posted so nobody doubles
+          up: for the other givers, and the admins only when nothing's a surprise. Ideas
+          friends suggested before this was only for bought things still show, so they
+          can be taken on or cleared. */}
+      {((!isAdmin && open) || ideas.length > 0 || extras.length > 0) && (
+        <section className="flex flex-col gap-3 pt-4">
+          {(!isAdmin || extras.length > 0) && (
             <>
-              <Kicker className="pt-2">got off the list</Kicker>
-              <Masonry label="got off the list">
-                {extras.map((item) => (
+              <SectionHead>not on the list</SectionHead>
+              <Message>
+                {isAdmin
+                  ? "friends got these, and they weren't on the list."
+                  : "got something that isn't on the list? post it here so nobody else gets it too."}
+              </Message>
+              {!isAdmin && <BoughtSeenBy list={list} />}
+              {extras.length > 0 && (
+                <Masonry label="not on the list">
+                  {extras.map((item) => (
+                    <ItemCard key={item.id} list={list} item={item} />
+                  ))}
+                </Masonry>
+              )}
+              {!isAdmin && open && <AddItem list={list} mode="gift" />}
+            </>
+          )}
+          {ideas.length > 0 && (
+            <>
+              <SectionHead>ideas from friends</SectionHead>
+              {isAdmin && (
+                <Message>
+                  add one to the list to make it yours, or leave it for friends
+                  to claim.
+                </Message>
+              )}
+              <Masonry>
+                {ideas.map((item) => (
                   <ItemCard key={item.id} list={list} item={item} />
                 ))}
               </Masonry>
             </>
-          )}
-          {!isAdmin && open && (
-            <AddItem list={list} mode={list.noSuggestions ? 'gift' : 'idea'} />
           )}
         </section>
       )}

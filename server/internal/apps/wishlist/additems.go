@@ -27,16 +27,16 @@ func AddItems(ctx context.Context, db *sql.DB, listID, userID string, items []It
 		return errEnded
 	}
 	for i := range items {
-		if a.admin {
-			items[i].Extra = false
-		} else if a.settings.NoSuggestions && !items[i].Extra {
-			return errNoSuggestions
-		}
+		// A giver's are always things they already bought off the list, never ideas
+		items[i].Extra = !a.admin
 		if err := items[i].clean(); err != nil {
 			if len(items) == 1 {
 				return err
 			}
 			return invalid("Thing %d: %s", i+1, err.Error())
+		}
+		if err := checkForWhom(ctx, db, listID, a.settings, items[i].ForWhom); err != nil {
+			return err
 		}
 	}
 

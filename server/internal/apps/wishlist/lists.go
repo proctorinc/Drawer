@@ -57,7 +57,7 @@ const (
 
 // Limits on what people type
 const (
-	maxTitle       = 80
+	maxTitle       = 50
 	maxForName     = 40
 	maxDescription = 600
 	maxName        = 120
@@ -91,9 +91,6 @@ func ended(date string) bool { return date != "" && date < today() }
 // errEnded is a change a list that's over no longer takes
 var errEnded = InvalidError{"This list has ended"}
 
-// errNoSuggestions is a giver's idea for a list whose admins have turned suggestions off
-var errNoSuggestions = InvalidError{"This list isn't taking suggestions"}
-
 // InvalidError is a request that asks for something that doesn't make sense, with what to
 // say about it
 type InvalidError struct{ Message string }
@@ -123,8 +120,8 @@ type Settings struct {
 	// The list is kept from ForUserID altogether: they don't run it, and can't open it even
 	// with its link or as a friend of its admins. Only for a list for someone on here.
 	HiddenFromThem bool `json:"hiddenFromThem"`
-	// Givers can't suggest things: they only get what's on it (and can still post a gift
-	// they already got off it, so nobody doubles up). Off, the default: suggestions are on.
+	// No longer used: givers only ever post what they already bought off the list. Kept
+	// so older pages and the column still round-trip.
 	NoSuggestions bool `json:"noSuggestions"`
 }
 
@@ -271,6 +268,9 @@ type ItemInput struct {
 	// From the add sheet: its picture (or none) was picked from pictures already looked
 	// for, so the backfill doesn't search for one again. Ignored on changes.
 	PictureChosen bool `json:"pictureChosen"`
+	// On a list for "us", which of its people it's for (Item.ForWhom); "" for no one in
+	// particular
+	ForWhom string `json:"forWhom"`
 }
 
 func (in *ItemInput) clean() error {
@@ -343,6 +343,24 @@ func detailsJSON(details map[string]string) string {
 	return string(b)
 }
 
+// ownSizes are the kinds of thing that ask their own size (src/wish/questions.ts)
+var ownSizes = map[Category]string{
+	CategoryShoes:   "shoe_size",
+	CategoryJewelry: "ring_size",
+	CategoryBaby:    "baby_size",
+}
+
+// sizeFor moves a plain "size" (read off a pasted line: "slippers - size 8") onto the size
+// its kind asks, so it answers that question rather than sitting beside it
+func sizeFor(category Category, details map[string]string) {
+	own, ok := ownSizes[category]
+	if !ok || details["size"] == "" || details[own] != "" {
+		return
+	}
+	details[own] = details["size"]
+	delete(details, "size")
+}
+
 // parseDetails reads details as stored; anything unreadable is none
 func parseDetails(stored string) map[string]string {
 	details := map[string]string{}
@@ -408,6 +426,9 @@ type Item struct {
 	IdeaFrom *models.User `json:"ideaFrom"`
 	// A gift SuggestedBy already got that wasn't on the list
 	Extra bool `json:"extra"`
+	// On a list for "us", which of its people it's for: one of its admins' ids, or
+	// ForNamed for the other half named but not on here. "" for no one in particular.
+	ForWhom string `json:"forWhom"`
 	// The person asking may change or remove it
 	CanEdit bool `json:"canEdit"`
 	// Someone's getting it; nil when it's open, or when the asker isn't to know
@@ -438,13 +459,18 @@ type List struct {
 	// Its day has passed: nothing new can be claimed or added by givers
 	Ended bool   `json:"ended"`
 	Items []Item `json:"items"`
+	// Its own cover picture, behind the top of the list; nil when it has none
+	Cover *Cover `json:"cover"`
 }
 
 // idAlphabet leaves out look-alikes (0/o, 1/l/i), since people read links aloud
 const idAlphabet = "abcdefghjkmnpqrstuvwxyz23456789"
 
-func newID() (string, error) {
-	b := make([]byte, 8)
+func newID() (string, error) { return newKey(8) }
+
+// newKey is n random characters from idAlphabet
+func newKey(n int) (string, error) {
+	b := make([]byte, n)
 	if _, err := rand.Read(b); err != nil {
 		return "", err
 	}
@@ -536,6 +562,8 @@ func Create(ctx context.Context, db *sql.DB, userID string, in NewList) (string,
 			return "", err
 		}
 		item.Extra = false
+		// The walkthrough doesn't ask whose each thing is; that's for once it's made
+		item.ForWhom = ""
 		items = append(items, item)
 	}
 	// The friend it's for runs it with its maker, unless it's hidden from them
@@ -611,6 +639,7 @@ func nullable(s string) any {
 	return s
 }
 
+// insertItem puts item on the list as it is: its ForWhom already checked (checkForWhom)
 func insertItem(ctx context.Context, q querier, listID, userID string, item ItemInput) error {
 	// An extra comes already claimed and bought by whoever got it
 	var claimedBy any
@@ -618,11 +647,11 @@ func insertItem(ctx context.Context, q querier, listID, userID string, item Item
 		claimedBy = userID
 	}
 	res, err := q.ExecContext(ctx, `
-		INSERT INTO wishlist_items (wishlist_id, name, url, image_url, price, note, starred, quantity, details, added_by, extra,
+		INSERT INTO wishlist_items (wishlist_id, name, url, image_url, price, note, starred, quantity, details, added_by, extra, for_whom,
 			claimed_by, claimed_at, bought_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
 			CASE WHEN ? THEN CURRENT_TIMESTAMP END, CASE WHEN ? THEN CURRENT_TIMESTAMP END)`,
-		listID, item.Name, item.URL, item.Image, item.Price, item.Note, item.Starred, item.Quantity, detailsJSON(item.Details), userID, item.Extra,
+		listID, item.Name, item.URL, item.Image, item.Price, item.Note, item.Starred, item.Quantity, detailsJSON(item.Details), userID, item.Extra, nullable(item.ForWhom),
 		claimedBy, item.Extra, item.Extra)
 	if err != nil || !item.PictureChosen {
 		return err
@@ -745,6 +774,9 @@ func Get(ctx context.Context, db *sql.DB, listID, userID string) (List, error) {
 	if list.ForUser, err = userByID(ctx, db, a.settings.ForUserID); err != nil {
 		return List{}, err
 	}
+	if list.Cover, err = coverOf(ctx, db, listID); err != nil {
+		return List{}, err
+	}
 	if a.admin && a.settings.Visibility == VisibleChosen {
 		if list.Viewers, err = queryUsers(ctx, db, `
 			SELECT `+userColumns+` FROM wishlist_viewers v JOIN users u ON u.id = v.user_id
@@ -756,9 +788,10 @@ func Get(ctx context.Context, db *sql.DB, listID, userID string) (List, error) {
 	for _, admin := range list.Admins {
 		isAdmin[admin.ID] = true
 	}
+	forWhoms := forWhomsOf(a.settings, list.Admins)
 
 	rows, err := db.QueryContext(ctx, `
-		SELECT i.id, i.name, i.url, i.image_url, i.price, i.note, i.starred, i.quantity, i.details, i.extra, i.suggested_by,
+		SELECT i.id, i.name, i.url, i.image_url, i.price, i.note, i.starred, i.quantity, i.details, i.extra, i.suggested_by, COALESCE(i.for_whom, ''),
 			`+userColumns+`,
 			c.id, c.username, c.full_name, c.created_at, c.avatar_type, c.avatar_url, c.decoration, c.color_hue
 		FROM wishlist_items i
@@ -782,13 +815,18 @@ func Get(ctx context.Context, db *sql.DB, listID, userID string) (List, error) {
 			CreatedAt                                                 sql.NullTime
 			ColorHue                                                  sql.NullInt64
 		}
-		if err := rows.Scan(append(append([]any{&item.ID, &item.Name, &item.URL, &item.Image, &item.Price, &item.Note, &item.Starred, &item.Quantity, &details, &item.Extra, &ideaFrom},
+		if err := rows.Scan(append(append([]any{&item.ID, &item.Name, &item.URL, &item.Image, &item.Price, &item.Note, &item.Starred, &item.Quantity, &details, &item.Extra, &ideaFrom, &item.ForWhom},
 			userFields(&adder)...),
 			&claimer.ID, &claimer.Username, &claimer.FullName, &claimer.CreatedAt, &claimer.AvatarType, &claimer.AvatarURL, &claimer.Decoration, &claimer.ColorHue)...); err != nil {
 			return List{}, err
 		}
 		item.Details = parseDetails(details)
 		item.Category = CategoryOf(item.Name, item.URL)
+		sizeFor(item.Category, item.Details)
+		// Someone who's left the list, or a list no longer for "us": for no one in particular
+		if !forWhoms[item.ForWhom] {
+			item.ForWhom = ""
+		}
 		suggestion := !isAdmin[adder.ID]
 		if !suggestion && ideaFrom.Valid {
 			// Looked up once the rows are read, as a query can't run while they're open
@@ -889,7 +927,8 @@ func Mine(ctx context.Context, db *sql.DB, userID string) ([]Summary, error) {
 
 func Shared(ctx context.Context, db *sql.DB, userID string) ([]Summary, error) {
 	// Lists they can see that are their friends', picked for them, or opened from a
-	// link; and not over
+	// link; not over, and with something on them from whoever runs them: a list just made
+	// and still empty waits until it's filled (its link still opens it)
 	// The first IN only narrows: it finds the few lists that could pass from userID's side
 	// (their friends' lists, their chosen ones, their saved ones) through indexes, so
 	// the rest isn't checked against every list there is
@@ -901,6 +940,8 @@ func Shared(ctx context.Context, db *sql.DB, userID string) ([]Summary, error) {
 		AND w.id NOT IN (SELECT wishlist_id FROM wishlist_admins WHERE user_id = ?)
 		AND NOT (w.hidden_from_them = 1 AND COALESCE(w.for_user, '') = ?)
 		AND (w.occasion_date IS NULL OR w.occasion_date >= ?)
+		AND EXISTS (SELECT 1 FROM wishlist_items i WHERE i.wishlist_id = w.id AND i.added_by IN (
+			SELECT a.user_id FROM wishlist_admins a WHERE a.wishlist_id = w.id))
 		AND (
 			(w.visibility IN ('link', 'friends') AND EXISTS (
 				SELECT 1 FROM wishlist_admins a WHERE a.wishlist_id = w.id AND a.user_id IN (`+friendsOf+`)))
@@ -1080,7 +1121,7 @@ func Delete(ctx context.Context, db *sql.DB, listID, userID string) error {
 	}
 	defer tx.Rollback()
 	// Children first: production's connection may not cascade
-	for _, table := range []string{"wishlist_items", "wishlist_viewers", "wishlist_admins", "wishlist_saved"} {
+	for _, table := range []string{"wishlist_items", "wishlist_viewers", "wishlist_admins", "wishlist_saved", "wishlist_covers"} {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE wishlist_id = ?`, listID); err != nil {
 			return err
 		}
@@ -1092,20 +1133,22 @@ func Delete(ctx context.Context, db *sql.DB, listID, userID string) error {
 }
 
 // AddItem puts a thing on a list: from an admin, one of the list's own; from anyone else
-// who can see it, a suggestion
+// who can see it, a gift they already got off the list
 func AddItem(ctx context.Context, db *sql.DB, listID, userID string, in ItemInput) error {
 	a, err := load(ctx, db, listID, userID)
 	if err != nil {
 		return err
 	}
-	if a.admin {
-		in.Extra = false
-	} else if ended(a.settings.Date) {
+	// A giver only posts what they already bought that isn't on the list, so nobody
+	// doubles up: never an idea for it
+	in.Extra = !a.admin
+	if !a.admin && ended(a.settings.Date) {
 		return errEnded
-	} else if a.settings.NoSuggestions && !in.Extra {
-		return errNoSuggestions
 	}
 	if err := in.clean(); err != nil {
+		return err
+	}
+	if err := checkForWhom(ctx, db, listID, a.settings, in.ForWhom); err != nil {
 		return err
 	}
 	var count int
@@ -1116,6 +1159,45 @@ func AddItem(ctx context.Context, db *sql.DB, listID, userID string, in ItemInpu
 		return invalid("This list is full")
 	}
 	return insertItem(ctx, db, listID, userID, in)
+}
+
+// ForNamed is Item.ForWhom for the other half of a list for "us" who's named but isn't
+// on here (Settings.ForName)
+const ForNamed = "named"
+
+// forWhomsOf is who a list's things can be for, as Item.ForWhom: the people a list for
+// "us" is for, when there's more than one of them. None for any other list.
+func forWhomsOf(s Settings, admins []models.User) map[string]bool {
+	whoms := map[string]bool{}
+	if s.Kind != KindUs {
+		return whoms
+	}
+	for _, admin := range admins {
+		whoms[admin.ID] = true
+	}
+	if s.ForUserID == "" && s.ForName != "" {
+		whoms[ForNamed] = true
+	}
+	if len(whoms) < 2 {
+		return map[string]bool{}
+	}
+	return whoms
+}
+
+// checkForWhom is an error unless forWhom ("" for no one in particular) is one of the
+// people the list's things can be for
+func checkForWhom(ctx context.Context, q querier, listID string, s Settings, forWhom string) error {
+	if forWhom == "" {
+		return nil
+	}
+	people, err := admins(ctx, q, listID)
+	if err != nil {
+		return err
+	}
+	if !forWhomsOf(s, people)[forWhom] {
+		return invalid("Pick who it's for from the people the list is for")
+	}
+	return nil
 }
 
 // item is one thing on a list, and what userID may do with it
@@ -1169,12 +1251,15 @@ func EditItem(ctx context.Context, db *sql.DB, listID string, itemID int64, user
 	if err := in.clean(); err != nil {
 		return err
 	}
+	if err := checkForWhom(ctx, db, listID, it.settings, in.ForWhom); err != nil {
+		return err
+	}
 	if err := pictureOnEdit(ctx, db, editSearcher(), itemID, &in); err != nil {
 		return err
 	}
 	_, err = db.ExecContext(ctx, `
-		UPDATE wishlist_items SET name = ?, url = ?, image_url = ?, price = ?, note = ?, starred = ?, quantity = ?, details = ? WHERE id = ?`,
-		in.Name, in.URL, in.Image, in.Price, in.Note, in.Starred, in.Quantity, detailsJSON(in.Details), itemID)
+		UPDATE wishlist_items SET name = ?, url = ?, image_url = ?, price = ?, note = ?, starred = ?, quantity = ?, details = ?, for_whom = ? WHERE id = ?`,
+		in.Name, in.URL, in.Image, in.Price, in.Note, in.Starred, in.Quantity, detailsJSON(in.Details), nullable(in.ForWhom), itemID)
 	return err
 }
 

@@ -7,6 +7,7 @@ import {
   screen,
   waitFor,
 } from '@testing-library/react';
+import { useState } from 'react';
 import { ItemSheet as Sheet } from '../ItemSheet';
 import { ConfirmProvider } from '../ui';
 import type { ComponentProps } from 'react';
@@ -88,6 +89,7 @@ const item = (changes: Partial<Item>): Item => ({
   suggestedBy: null,
   ideaFrom: null,
   extra: false,
+  forWhom: '',
   canEdit: false,
   claim: null,
   questions: [],
@@ -228,6 +230,49 @@ describe('ItemSheet', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalledWith('remove'));
   });
 
+  it('steps through things just added, saving changes on the way, done on the last', async () => {
+    const things = [
+      item({ id: 1, name: 'socks', canEdit: true }),
+      item({ id: 2, name: 'a book', canEdit: true }),
+    ];
+    const onClose = vi.fn();
+    const Run = () => {
+      const [at, setAt] = useState(0);
+      return (
+        <ItemSheet
+          list={adminList}
+          item={things[at]}
+          onClose={onClose}
+          steps={{ at, count: 2, dir: 1, go: setAt }}
+        />
+      );
+    };
+    render(<Run />);
+    const name = () =>
+      screen.getByRole('textbox', { name: 'what is it?' });
+    expect(name().value).toBe('socks');
+    expect(screen.getByText('1 of 2')).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: 'the one before' }),
+    ).toHaveProperty('disabled', true);
+    // Changed, then on to the next: it saves, and the next one's its own
+    fireEvent.change(name(), { target: { value: 'wool socks' } });
+    fireEvent.click(screen.getByRole('button', { name: 'next' }));
+    expect(edits).toEqual([
+      expect.objectContaining({ itemId: 1, item: expect.objectContaining({ name: 'wool socks' }) }),
+    ]);
+    expect(name().value).toBe('a book');
+    expect(screen.getByText('2 of 2')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'next' })).toBeNull();
+    // The arrow keys step too
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
+    expect(name().value).toBe('socks');
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    fireEvent.click(screen.getByRole('button', { name: 'done' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(edits).toHaveLength(1);
+  });
+
   it("a giver sees what's been asked and answered, and asks their own", async () => {
     const robin = {
       id: 'r',
@@ -269,5 +314,51 @@ describe('ItemSheet', () => {
       );
     });
     expect(asks).toEqual([{ itemId: 7, question: 'does it run small?' }]);
+  });
+
+  const ann = { id: 'ann', username: 'ann', fullName: 'Ann Lee' };
+  const dee = { id: 'dee', username: 'dee', fullName: 'Dee Park' };
+  const usList = {
+    ...adminList,
+    kind: 'us',
+    forName: '',
+    forUser: null,
+    admins: [ann, dee],
+  } as unknown as WishList;
+
+  it("on a list for two, picks which of them it's for, and givers see it", () => {
+    render(
+      <ItemSheet
+        list={usList}
+        item={item({ canEdit: true, forWhom: '' })}
+        onClose={vi.fn()}
+      />,
+    );
+    const picker = screen.getByRole('group', { name: "who's it for?" });
+    expect(picker.textContent).toContain('both of you');
+    fireEvent.click(screen.getByRole('button', { name: /Dee/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'save' }));
+    expect(edits[0]).toMatchObject({ itemId: 7, item: { forWhom: 'dee' } });
+    cleanup();
+
+    render(
+      <ItemSheet
+        list={{ ...usList, role: 'giver' } as WishList}
+        item={item({ forWhom: 'dee' })}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole('dialog').textContent).toContain('for Dee');
+  });
+
+  it('a list for one person has no one to pick', () => {
+    render(
+      <ItemSheet
+        list={{ ...usList, kind: 'me' } as WishList}
+        item={item({ canEdit: true })}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole('group', { name: "who's it for?" })).toBeNull();
   });
 });

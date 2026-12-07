@@ -26,6 +26,8 @@ type Routers struct {
 	Authed *gin.RouterGroup
 	// Admin is /api/v1/admin, for admins only
 	Admin *gin.RouterGroup
+	// Public is /api/v1 with no sign-in, for what a browser loads on its own (pictures)
+	Public *gin.RouterGroup
 	Cfg   *config.Config
 	DB    *sql.DB
 }

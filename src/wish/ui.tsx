@@ -6,6 +6,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
@@ -15,6 +16,7 @@ import {
   faCheck,
   faChevronRight,
   faLinkSlash,
+  faPlus,
   faSpinner,
   faTriangleExclamation,
   faXmark,
@@ -32,6 +34,7 @@ import type {
   ImgHTMLAttributes,
   InputHTMLAttributes,
   ReactNode,
+  PointerEvent as ReactPointerEvent,
   Ref,
 } from 'react';
 import type { User } from '@/api/Api';
@@ -159,6 +162,34 @@ export const listOwners = (list: {
     ? [...list.admins, namedPerson(list.forName.trim())]
     : list.admins;
 
+/** Item.forWhom for the other half of a list for "us" who's named but isn't on here */
+const FOR_NAMED = 'named';
+
+/**
+ * Who a list's things can each be for, as Item.forWhom and the person: the people a list
+ * for "us" is for, when there's more than one. None on any other list.
+ */
+export const forWhoms = (list: {
+  kind: string;
+  forName: string;
+  forUser: Person | null;
+  admins: Array<Person>;
+}): Array<{ key: string; person: Person }> => {
+  if (list.kind !== 'us') return [];
+  const people = listOwners(list).map((person) => ({
+    key: list.admins.some((a) => a.id === person.id) ? person.id : FOR_NAMED,
+    person,
+  }));
+  return people.length > 1 ? people : [];
+};
+
+/** Who a thing on the list is for, or null for no one in particular */
+export const forWhomOf = (
+  list: Parameters<typeof forWhoms>[0],
+  item: { forWhom: string },
+): Person | null =>
+  forWhoms(list).find((w) => w.key === item.forWhom)?.person ?? null;
+
 /**
  * A list's face: its owner, or two of its owners stacked corner to corner when it
  * has more, set far enough apart that both sets of initials show. Either way it
@@ -206,32 +237,118 @@ export const UnderHeader: FC<{ children: ReactNode }> = ({ children }) => {
 
 /** One turn of the loading flower, in ms */
 const SPIN_MS = 1600;
+/** The mark's petal color, which floods the screen as the loader leaves */
+const PETAL = '#cf7f6a';
+
+/** How many loaders are showing right now; the one overlay stays while any are */
+let loaders = 0;
+let overlay: HTMLDivElement | null = null;
+let revealing: Array<Animation> = [];
+let leaveTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** The one overlay: a flower turning in the middle of the page, a petal disc under it */
+const showOverlay = () => {
+  clearTimeout(leaveTimer);
+  // Caught mid-reveal: back to loading
+  revealing.forEach((a) => a.cancel());
+  revealing = [];
+  if (overlay) return;
+  overlay = document.createElement('div');
+  overlay.setAttribute('role', 'status');
+  overlay.setAttribute('aria-label', 'loading');
+  overlay.className =
+    'wish-theme fixed inset-0 z-50 grid place-items-center overflow-hidden bg-(--w-page)';
+  const disc = document.createElement('div');
+  disc.className = 'wish-loader-disc absolute size-20 rounded-full';
+  disc.style.background = PETAL;
+  disc.style.transform = 'scale(0)';
+  const img = document.createElement('img');
+  img.src = MARK;
+  img.alt = '';
+  img.className = 'wish-loader-mark relative size-20 animate-spin';
+  img.style.animationDuration = `${SPIN_MS}ms`;
+  overlay.append(disc, img);
+  document.body.append(overlay);
+};
+
+/**
+ * The last loader's gone: the petal color blooms out from the flower to fill the page,
+ * then fades quickly to show the app.
+ */
+const revealApp = () => {
+  const el = overlay;
+  if (!el) return;
+  const done = () => {
+    el.remove();
+    if (overlay === el) overlay = null;
+    revealing = [];
+  };
+  el.setAttribute('aria-hidden', 'true');
+  el.removeAttribute('role');
+  if (calm()) {
+    const fade = el.animate([{ opacity: 1 }, { opacity: 0 }], {
+      duration: 150,
+      fill: 'forwards',
+    });
+    revealing = [fade];
+    fade.onfinish = done;
+    return;
+  }
+  const disc = el.querySelector<HTMLElement>('.wish-loader-disc')!;
+  const mark = el.querySelector<HTMLElement>('.wish-loader-mark')!;
+  // Far enough to cover the farthest corner from the middle
+  const scale =
+    (2 * Math.hypot(window.innerWidth, window.innerHeight)) /
+    2 /
+    disc.offsetWidth;
+  const bloom = disc.animate(
+    [{ transform: 'scale(0)' }, { transform: `scale(${scale * 1.05})` }],
+    {
+      duration: 520,
+      easing: 'cubic-bezier(0.55, 0, 0.35, 1)',
+      fill: 'forwards',
+    },
+  );
+  // Added onto its spin, so it keeps turning as it grows away
+  const grow = mark.animate(
+    [{ transform: 'scale(1)' }, { transform: 'scale(1.6)' }],
+    { duration: 320, easing: 'ease-in', fill: 'forwards', composite: 'add' },
+  );
+  const vanish = mark.animate([{ opacity: 1 }, { opacity: 0 }], {
+    duration: 260,
+    easing: 'ease-in',
+    fill: 'forwards',
+  });
+  const fade = el.animate([{ opacity: 1 }, { opacity: 0 }], {
+    duration: 220,
+    delay: 500,
+    easing: 'ease-out',
+    fill: 'forwards',
+  });
+  revealing = [bloom, grow, vanish, fade];
+  fade.onfinish = done;
+};
 
 /**
  * The one loader: the flower, alone in the middle of the screen over the whole page,
- * until everything the page needs is in. It's set on the clock, so when one hands off to
- * another (signing in, then a page's data) the flower keeps turning instead of jumping.
+ * until everything the page needs is in. Every loader shares one overlay, so when one
+ * hands off to another (signing in, then a page's data) the flower keeps turning; only
+ * when the last one goes does the petal color bloom out and fade to show the app.
  */
 export const Loading: FC = () => {
-  const [delay] = useState(() => -(performance.now() % SPIN_MS));
-  return createPortal(
-    <div
-      role="status"
-      aria-label="loading"
-      className="wish-theme fixed inset-0 z-50 grid place-items-center bg-(--w-page)"
-    >
-      <img
-        src={MARK}
-        alt=""
-        className="size-10 animate-spin"
-        style={{
-          animationDuration: `${SPIN_MS}ms`,
-          animationDelay: `${delay}ms`,
-        }}
-      />
-    </div>,
-    document.body,
-  );
+  useLayoutEffect(() => {
+    loaders++;
+    showOverlay();
+    return () => {
+      loaders--;
+      // Wait a beat, so a loader handing off to the next doesn't reveal in between
+      clearTimeout(leaveTimer);
+      leaveTimer = setTimeout(() => {
+        if (loaders === 0) revealApp();
+      }, 80);
+    };
+  }, []);
+  return null;
 };
 
 export const Message: FC<{ children: ReactNode; error?: boolean }> = ({
@@ -290,11 +407,24 @@ const BUTTON_SIZES = {
   md: 'px-6 py-3 text-lg',
 } as const;
 
+/** "Add one of these": a small plus leading the thing's own icon (+ list, + present) */
+export const PlusIcon: FC<{ icon: IconDefinition; className?: string }> = ({
+  icon,
+  className,
+}) => (
+  <span className={cn('inline-flex items-center gap-[0.4em]', className)}>
+    <FontAwesomeIcon icon={faPlus} className="text-[0.7em]" />
+    <FontAwesomeIcon icon={icon} />
+  </span>
+);
+
 export const Button: FC<
   ButtonHTMLAttributes<HTMLButtonElement> & {
     variant?: keyof typeof BUTTON_VARIANTS;
     size?: keyof typeof BUTTON_SIZES;
     icon?: IconDefinition;
+    /** A small plus before the icon: adding one of these */
+    plus?: boolean;
     busy?: boolean;
     ref?: Ref<HTMLButtonElement>;
   }
@@ -302,6 +432,7 @@ export const Button: FC<
   variant = 'primary',
   size = 'md',
   icon,
+  plus,
   busy,
   className,
   children,
@@ -326,7 +457,11 @@ export const Button: FC<
     ) : (
       icon && (
         <span key={icon.iconName} className="wish-swap inline-flex">
-          <FontAwesomeIcon icon={icon} className="text-[0.85em]" />
+          {plus ? (
+            <PlusIcon icon={icon} className="text-[0.85em]" />
+          ) : (
+            <FontAwesomeIcon icon={icon} className="text-[0.85em]" />
+          )}
         </span>
       )
     )}
@@ -547,6 +682,192 @@ export const useKeyboardSafeArea = (): CSSProperties | undefined => {
     : undefined;
 };
 
+/** How a sheet goes: `then` is handed to its onClose; quiet skips the breath of air */
+export type SheetLeave<T> = { then?: T; quiet?: boolean };
+
+/**
+ * What every sheet over the page does, whatever's in it: a breath of air as it comes up
+ * and as it goes, sliding back out before it's gone, Escape and the backdrop and the X
+ * asking to close (`canLeave` gets a say first: changes not saved yet), the page behind
+ * held still, and on a phone a handle to pull it down by. `done` sends it away without
+ * asking: it's done its job, or the browser's back button already took it.
+ */
+export const useSheet = <T = never,>({
+  onClose,
+  canLeave,
+  done,
+}: {
+  onClose: (then?: T) => void;
+  canLeave?: () => boolean | Promise<boolean>;
+  done?: boolean;
+}) => {
+  const ref = useRef<HTMLDivElement>(null);
+  const [leaving, setLeaving] = useState<SheetLeave<T> | null>(null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  const canLeaveRef = useRef(canLeave);
+  canLeaveRef.current = canLeave;
+  const leave = useCallback(
+    (how: SheetLeave<T> = {}) => setLeaving((l) => l ?? how),
+    [],
+  );
+  const requestClose = useCallback(async () => {
+    const ask = canLeaveRef.current;
+    if (ask && !(await ask())) return false;
+    leave();
+    return true;
+  }, [leave]);
+
+  useEffect(() => sound.open(), []);
+  useEffect(() => {
+    if (!leaving) return;
+    if (!leaving.quiet) sound.close();
+    const t = window.setTimeout(
+      () => closeRef.current(leaving.then),
+      calm() ? 0 : 220,
+    );
+    return () => window.clearTimeout(t);
+  }, [leaving]);
+  useEffect(() => {
+    if (done) leave();
+  }, [done, leave]);
+
+  // The page behind stays put; Escape closes (unless an "are you sure?" is up)
+  useEffect(() => {
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKey = (e: KeyboardEvent) =>
+      e.key === 'Escape' &&
+      !document.querySelector('[role=alertdialog]') &&
+      void requestClose();
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = overflow;
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [requestClose]);
+
+  // On a phone it's a drawer: pulled down by its handle far enough, it goes
+  const dragFrom = useRef<number | null>(null);
+  const dragTo = (dy: number, settle?: boolean) => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.transition = settle
+      ? 'translate 0.3s cubic-bezier(0.34, 1.56, 0.64, 1)'
+      : 'none';
+    el.style.translate = `0 ${dy}px`;
+  };
+  const handle = {
+    onPointerDown: (e: ReactPointerEvent) => {
+      if (!window.matchMedia('(width < 40rem)').matches) return;
+      dragFrom.current = e.clientY;
+      e.currentTarget.setPointerCapture(e.pointerId);
+    },
+    onPointerMove: (e: ReactPointerEvent) => {
+      if (dragFrom.current === null) return;
+      dragTo(Math.max(0, e.clientY - dragFrom.current));
+    },
+    onPointerUp: (e: ReactPointerEvent) => {
+      if (dragFrom.current === null) return;
+      const dy = e.clientY - dragFrom.current;
+      dragFrom.current = null;
+      // A tap on the handle puts it away too, like the backdrop does
+      if (dy < 6) {
+        dragTo(0);
+        void requestClose();
+        return;
+      }
+      if (dy < 90) return dragTo(0, true);
+      void requestClose().then((closed) => !closed && dragTo(0, true));
+    },
+    onPointerCancel: () => {
+      dragFrom.current = null;
+      dragTo(0, true);
+    },
+  };
+
+  return { ref, leaving: !!leaving, leave, requestClose, handle };
+};
+
+export type SheetControls = Pick<
+  ReturnType<typeof useSheet>,
+  'ref' | 'leaving' | 'requestClose' | 'handle'
+>;
+
+/**
+ * A sheet over the page, every one of them dressed alike: a handle centered at the top
+ * on a phone (where it's a drawer up from the bottom) and an X in the top right corner.
+ * On a wide screen it rises in the middle, or with `side` comes in from the right.
+ * What's inside leaves room for both: some air at the top, and its heading clear of the X.
+ */
+export const Sheet: FC<{
+  sheet: SheetControls;
+  side?: boolean;
+  /** The id of its heading, or failing that, words for it */
+  labelledBy?: string;
+  label?: string;
+  className?: string;
+  children: ReactNode;
+}> = ({ sheet, side, labelledBy, label, className, children }) => {
+  const keyboardSafe = useKeyboardSafeArea();
+  const close = () => void sheet.requestClose();
+  return createPortal(
+    // wish-theme paints the page color; here the page should show through the backdrop
+    <div
+      className={cn(
+        'wish-theme fixed inset-0 z-40 flex items-end',
+        side
+          ? 'sm:items-stretch sm:justify-end'
+          : 'sm:items-center justify-center sm:p-6',
+      )}
+      style={{ backgroundColor: 'transparent', ...keyboardSafe }}
+    >
+      <div
+        className={cn(
+          'wish-backdrop absolute inset-0',
+          sheet.leaving && 'is-leaving',
+        )}
+        style={{ backgroundColor: 'rgb(43 37 32 / 0.4)' }}
+        onClick={close}
+      />
+      <div
+        ref={sheet.ref}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={labelledBy}
+        aria-label={labelledBy ? undefined : label}
+        className={cn(
+          'relative flex flex-col w-full max-h-[92%] rounded-t-3xl bg-(--w-page) text-(--w-ink) shadow-2xl',
+          side
+            ? 'wish-drawer sm:max-w-md sm:max-h-none sm:rounded-none sm:rounded-l-3xl'
+            : 'wish-item-sheet sm:max-w-xl sm:rounded-3xl',
+          className,
+          sheet.leaving && 'is-leaving',
+        )}
+      >
+        {/* The drawer's handle, on a phone: pull it down (or tap it) to put it away */}
+        <div
+          {...sheet.handle}
+          aria-hidden="true"
+          className="sm:hidden absolute top-0 inset-x-0 z-[5] grid place-items-center h-9 touch-none cursor-grab"
+        >
+          <span className="w-10 h-1.5 rounded-full bg-(--w-line)" />
+        </div>
+        <div
+          className={cn(
+            'absolute top-3 right-3 z-10',
+            side && 'sm:top-[max(1rem,env(safe-area-inset-top))]',
+          )}
+        >
+          <IconButton icon={faXmark} label="close" onClick={close} />
+        </div>
+        {children}
+      </div>
+    </div>,
+    document.body,
+  );
+};
+
 /**
  * A drawer over the page for changing one thing: up from the bottom on a phone, in from
  * the right on a wide screen. Its buttons stay put at the bottom while the middle scrolls.
@@ -555,87 +876,37 @@ export const Drawer: FC<{
   title: ReactNode;
   sub?: ReactNode;
   onClose: () => void;
-  /** It's done its job (saved, say): it slides away, then closes */
+  /** It's done its job (saved, say), or was taken away: it slides away, then closes */
   done?: boolean;
   children: ReactNode;
   footer: ReactNode;
-}> = ({ title, sub, onClose, done, children, footer }) => {
-  // Closing slides it back out the way it came before it goes
-  const [leaving, setLeaving] = useState(false);
-  const closeRef = useRef(onClose);
-  closeRef.current = onClose;
-  const leave = useCallback(() => setLeaving(true), []);
-  // A breath of air as it comes up, and as it goes
-  useEffect(() => sound.open(), []);
-  useEffect(() => {
-    if (!leaving) return;
-    sound.close();
-    const t = window.setTimeout(() => closeRef.current(), calm() ? 0 : 220);
-    return () => window.clearTimeout(t);
-  }, [leaving]);
-  useEffect(() => {
-    if (done) leave();
-  }, [done, leave]);
-  const keyboardSafe = useKeyboardSafeArea();
-
-  useEffect(() => {
-    const overflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    const onKey = (e: KeyboardEvent) =>
-      e.key === 'Escape' &&
-      !document.querySelector('[role=alertdialog]') &&
-      leave();
-    window.addEventListener('keydown', onKey);
-    return () => {
-      document.body.style.overflow = overflow;
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [leave]);
-
-  return createPortal(
-    // wish-theme paints the page color; here the page should show through the backdrop
-    <div
-      className="wish-theme fixed inset-0 z-40 flex items-end sm:items-stretch sm:justify-end"
-      style={{ backgroundColor: 'transparent', ...keyboardSafe }}
+  /** Its own size, say a set height so it doesn't jump as what's in it changes */
+  className?: string;
+}> = ({ title, sub, onClose, done, children, footer, className }) => {
+  const sheet = useSheet({ onClose, done });
+  return (
+    <Sheet
+      sheet={sheet}
+      side
+      labelledBy="wish-drawer-title"
+      className={className}
     >
-      <div
-        className={cn(
-          'wish-backdrop absolute inset-0',
-          leaving && 'is-leaving',
-        )}
-        style={{ backgroundColor: 'rgb(43 37 32 / 0.4)' }}
-        onClick={leave}
-      />
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="wish-drawer-title"
-        className={cn(
-          'wish-drawer relative flex flex-col w-full sm:max-w-md max-h-[92%] sm:max-h-none rounded-t-3xl sm:rounded-none sm:rounded-l-3xl bg-(--w-page) text-(--w-ink) shadow-2xl',
-          leaving && 'is-leaving',
-        )}
-      >
-        <div className="flex items-start gap-2 pl-5 pr-3 pt-5 sm:pt-[max(1.25rem,env(safe-area-inset-top))]">
-          <div className="flex flex-col gap-1 flex-1 pt-1">
-            <h2
-              id="wish-drawer-title"
-              className="text-[1.7rem] leading-[1.1] text-(--w-deep)"
-            >
-              {title}
-            </h2>
-            {sub && <p className="leading-snug text-(--w-soft)">{sub}</p>}
-          </div>
-          <IconButton icon={faXmark} label="close" onClick={leave} />
-        </div>
-        <div className="flex-1 min-h-0 overflow-y-auto px-5 pt-4 pb-4">
-          {children}
-        </div>
-        <div className="flex gap-2 px-5 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
-          {footer}
-        </div>
+      <div className="flex flex-col gap-1 pl-5 pr-14 pt-8 sm:pt-[max(1.5rem,calc(env(safe-area-inset-top)+0.25rem))]">
+        <h2
+          id="wish-drawer-title"
+          className="text-[1.7rem] leading-[1.1] text-(--w-deep)"
+        >
+          {title}
+        </h2>
+        {sub && <p className="leading-snug text-(--w-soft)">{sub}</p>}
       </div>
-    </div>,
-    document.body,
+      <div className="flex-1 min-h-0 overflow-y-auto px-5 pt-4 pb-4">
+        {children}
+      </div>
+      <div className="flex gap-2 px-5 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+        {footer}
+      </div>
+    </Sheet>
   );
 };
 

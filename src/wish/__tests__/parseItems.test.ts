@@ -93,11 +93,12 @@ describe('parseItems', () => {
     expect(
       pick('⭐ Rain boots $45 (size 10, yellow)\nheadphones 120 dollars !!'),
     ).toEqual([
+      // Its size and color are answers to its questions, not a note
       {
         name: 'Rain boots',
         url: '',
         price: '$45',
-        note: 'size 10, yellow',
+        note: '',
         starred: true,
       },
       { name: 'headphones', url: '', price: '$120', note: '', starred: true },
@@ -110,9 +111,12 @@ describe('parseItems', () => {
       'a book',
       'tickets',
     ]);
-    expect(parseItems('socks, wool\nbook').map((i) => i.name)).toEqual([
-      'socks, wool',
-      'book',
+    // Across lines, a comma says something about the thing
+    expect(
+      parseItems('socks, wool\nbook').map((i) => [i.name, i.note]),
+    ).toEqual([
+      ['socks', 'wool'],
+      ['book', ''],
     ]);
   });
 
@@ -150,6 +154,130 @@ describe('parseItems', () => {
       ['bath towels', 4],
       ['2x4 lumber', 1],
       ['book', 1],
+    ]);
+  });
+});
+
+describe('a list someone wrote', () => {
+  const read = (text: string) =>
+    parseItems(text).map(
+      ({ name, note, quantity, price, starred, details }) => ({
+        name,
+        note,
+        quantity,
+        price,
+        starred,
+        details,
+      }),
+    );
+
+  it('reads each line into a name, a note, how many, a price and its answers', () => {
+    expect(
+      read(`Mom's Christmas list 🎄
+1. Cozy slippers - size 8, something warm (Ugg or similar)
+2. 2 bath towels, white
+3. Kindle Paperwhite — would LOVE this
+- Le Creuset dutch oven in blue, 5.5 qt
+Jake: lego set (star wars)
+* AirPods Pro – around $250
+- Three pairs of running socks
+- size M hoodie, navy or grey
+- Rain boots in women's 9, yellow please
+- Mugs (2)`),
+    ).toEqual([
+      {
+        name: 'Cozy slippers',
+        note: 'something warm, Ugg or similar',
+        quantity: 1,
+        price: '',
+        starred: false,
+        details: { size: '8', exact: 'anything like it' },
+      },
+      {
+        name: 'bath towels',
+        note: '',
+        quantity: 2,
+        price: '',
+        starred: false,
+        details: { color: 'white' },
+      },
+      {
+        name: 'Kindle Paperwhite',
+        note: '',
+        quantity: 1,
+        price: '',
+        starred: true,
+        details: {},
+      },
+      {
+        name: 'Le Creuset dutch oven',
+        note: '5.5 qt',
+        quantity: 1,
+        price: '',
+        starred: false,
+        details: { color: 'blue' },
+      },
+      {
+        name: 'lego set',
+        note: 'star wars, for Jake',
+        quantity: 1,
+        price: '',
+        starred: false,
+        details: {},
+      },
+      {
+        name: 'AirPods Pro',
+        note: '',
+        quantity: 1,
+        price: '~$250',
+        starred: false,
+        details: {},
+      },
+      {
+        name: 'running socks',
+        note: '',
+        quantity: 3,
+        price: '',
+        starred: false,
+        details: {},
+      },
+      {
+        name: 'hoodie',
+        note: '',
+        quantity: 1,
+        price: '',
+        starred: false,
+        details: { size: 'M', color: 'navy or grey' },
+      },
+      {
+        name: 'Rain boots',
+        note: '',
+        quantity: 1,
+        price: '',
+        starred: false,
+        details: { size: "women's 9", color: 'yellow' },
+      },
+      {
+        name: 'Mugs',
+        note: '',
+        quantity: 2,
+        price: '',
+        starred: false,
+        details: {},
+      },
+    ]);
+  });
+
+  it("leaves a title's number alone, and reads hedged prices", () => {
+    expect(
+      read(
+        '3 Body Problem\n7 Wonders Duel\nwatch $100-200\ncandle under $30',
+      ).map((i) => [i.name, i.quantity, i.price]),
+    ).toEqual([
+      ['3 Body Problem', 1, ''],
+      ['7 Wonders Duel', 1, ''],
+      ['watch', 1, '$100–200'],
+      ['candle', 1, 'under $30'],
     ]);
   });
 });

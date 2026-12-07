@@ -126,6 +126,11 @@ export type Item = {
   ideaFrom: User | null;
   /** A gift suggestedBy already got that wasn't on the list */
   extra: boolean;
+  /**
+   * On a list for "us", which of its people it's for: one of its admins' ids, or 'named'
+   * for the other half named but not on here. '' for no one in particular.
+   */
+  forWhom: string;
   canEdit: boolean;
   /** Someone's getting it; null when it's open, or when you aren't to know */
   claim: Claim | null;
@@ -153,6 +158,16 @@ export type WishList = ListSettings & {
   /** Its day has passed: givers can't claim or add any more */
   ended: boolean;
   items: Array<Item>;
+  /** Its own cover picture, in place of its drawn background; null when it has none */
+  cover: Cover | null;
+};
+
+/** A list's own cover picture (server/internal/apps/wishlist/covers.go Cover) */
+export type Cover = {
+  /** Where it's served, under the API: /wishlist/covers/<key> */
+  url: string;
+  /** Which part of the picture shows, top (0) to bottom (100) */
+  y: number;
 };
 
 export type ItemInput = {
@@ -168,6 +183,8 @@ export type ItemInput = {
   details?: Partial<Record<string, string>>;
   /** Adding, as a giver: something you already got that wasn't on the list */
   extra?: boolean;
+  /** On a list for "us", which of its people it's for (Item.forWhom); left out is no one */
+  forWhom?: string;
   /**
    * Adding from the sheet: its picture (or none) is settled, from pictures already
    * looked for, so the server doesn't search for one again

@@ -59,6 +59,10 @@ export type MomentSpec = {
   sub?: ReactNode;
   /** The check waits on this; if it fails, the moment just leaves */
   until?: Promise<unknown>;
+  /** Things put on a list, not bought: the adding sound, not the till */
+  kind?: 'buy' | 'add';
+  /** As it starts to go, so what comes next can rise as it fades */
+  then?: () => void;
 };
 
 type MomentApi = {
@@ -174,6 +178,7 @@ const Moment: FC<{
     left.current = true;
     setPhase('leave');
     onLeaving();
+    spec.then?.();
     const target = spec.into?.() ?? null;
     if (!still && target && onScreen(target)) {
       const { x, y } = centerOf(target);
@@ -197,7 +202,7 @@ const Moment: FC<{
     const grow = window.setTimeout(() => setGrown(true), still ? 160 : GROW_MS);
     // Air under the color as it fills; a list made gets its whole arpeggio here
     if (spec.glyph === 'flower') sound.made();
-    else sound.buying();
+    else if (spec.kind !== 'add') sound.buying();
     let live = true;
     spec.until?.then(
       () => live && setReady(true),
@@ -217,7 +222,9 @@ const Moment: FC<{
     if (phase === 'grow' && grown && ready) {
       setPhase('show');
       // The check draws: the chord that says it's done
-      if ((spec.glyph ?? 'check') === 'check') sound.bought();
+      if ((spec.glyph ?? 'check') === 'check')
+        if (spec.kind === 'add') sound.added();
+        else sound.bought();
     }
   }, [phase, grown, ready, spec.glyph]);
 
@@ -260,7 +267,7 @@ const Moment: FC<{
           )}
         >
           <Glyph glyph={spec.glyph ?? 'check'} />
-          <p className="wish-moment-line pt-2 text-[2.6rem] leading-[1.02]">
+          <p className="wish-moment-line pt-2 text-[2.6rem] leading-[1.02] text-balance">
             {spec.title}
           </p>
           {spec.name && (

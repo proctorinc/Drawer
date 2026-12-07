@@ -5,11 +5,8 @@
 // searches. Tap a link's picture to leave it off; tap the star for a must have; then add
 // them all.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
-  faBagShopping,
-  faCheck,
   faGift,
   faPlus,
   faSpinner,
@@ -18,20 +15,20 @@ import {
 } from '@fortawesome/free-solid-svg-icons';
 import { faStar as faStarOutline } from '@fortawesome/free-regular-svg-icons';
 import { fetchPreview } from './api';
+import { useSheetParam } from './sheetParam';
 import { parseItems } from './parseItems';
 import {
   Button,
-  Chip,
   FadeImg,
   IconButton,
+  PlusIcon,
+  Sheet,
   useConfirm,
-  useKeyboardSafeArea,
+  useSheet,
 } from './ui';
-import { calm } from './motion';
-import * as sound from './sound';
 import type { ParsedItem } from './parseItems';
 import type { ItemInput } from './types';
-import type { FC } from 'react';
+import type { FC, ReactNode } from 'react';
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core';
 import { cn } from '@/utils';
 
@@ -207,6 +204,11 @@ const Row: FC<{
   const looking = found?.looking ?? !!item.url;
   const host = item.url ? hostOf(found?.url || item.url) : '';
   const [broken, setBroken] = useState<Set<string>>(new Set());
+  // Its answers read off the line, as a giver would see them
+  const said = (['size', 'color', 'exact'] as const).flatMap((key) => {
+    const answer = item.details[key];
+    return answer ? [key === 'size' ? `size ${answer}` : answer] : [];
+  });
 
   // The link's picture, or none
   const nextPicture = () => {
@@ -258,9 +260,19 @@ const Row: FC<{
           onChange={(e) => onEdit({ name: e.target.value })}
           className="w-full bg-transparent text-lg leading-tight outline-none placeholder:text-(--w-soft)/70 focus:underline decoration-(--w-line) underline-offset-4"
         />
-        {(host || price || item.note || item.quantity > 1) && (
+        {(host ||
+          price ||
+          item.note ||
+          item.quantity > 1 ||
+          said.length > 0) && (
           <p className="truncate text-sm text-(--w-soft)">
-            {[item.quantity > 1 && `×${item.quantity}`, host, price, item.note]
+            {[
+              item.quantity > 1 && `×${item.quantity}`,
+              host,
+              price,
+              ...said,
+              item.note,
+            ]
               .filter(Boolean)
               .join(' · ')}
           </p>
@@ -294,21 +306,29 @@ const Row: FC<{
 const AddThingsSheet: FC<{
   heading: string;
   placeholder: string;
-  /** "add 3 things", for the button; `bought` when the bought toggle's on */
-  submitLabel: (count: number, bought: boolean) => string;
-  /** A toggle under the box for "I already bought it", off to start */
-  boughtLabel?: string;
+  /** "add 3 things", for the button */
+  submitLabel: (count: number) => string;
+  /** A line under the heading: who'll see what's added, say */
+  notice?: ReactNode;
+  /** The button before anything's typed */
+  emptyLabel: string;
+  /** The submit button's icon, once something's typed */
+  icon: IconDefinition;
+  plus?: boolean;
   busy?: boolean;
   error?: string;
   /** Added: it slides away, then closes */
   done?: boolean;
-  onAdd: (items: Array<ItemInput>, bought: boolean) => void;
+  onAdd: (items: Array<ItemInput>) => void;
   onClose: () => void;
 }> = ({
   heading,
   placeholder,
   submitLabel,
-  boughtLabel,
+  notice,
+  emptyLabel,
+  icon,
+  plus,
   busy,
   error,
   done,
@@ -316,28 +336,15 @@ const AddThingsSheet: FC<{
   onClose,
 }) => {
   const confirm = useConfirm();
-  // Closing slides it down and fades the page back in before it goes, with a breath
-  // of air each way
-  const [leaving, setLeaving] = useState(false);
-  const closeRef = useRef(onClose);
-  closeRef.current = onClose;
-  useEffect(() => sound.open(), []);
-  useEffect(() => {
-    if (done) setLeaving(true);
-  }, [done]);
-  useEffect(() => {
-    if (!leaving) return;
-    sound.close();
-    const t = window.setTimeout(() => closeRef.current(), calm() ? 0 : 220);
-    return () => window.clearTimeout(t);
-  }, [leaving]);
   const [text, setText] = useState('');
-  const [bought, setBought] = useState(false);
   const [edits, setEdits] = useState<Partial<Record<string, Edit>>>({});
   const [finishing, setFinishing] = useState(false);
   const parsed = useMemo(() => parseItems(text), [text]);
   const found = useLookups(parsed);
   const rows = parsed.filter((item) => !edits[item.key]?.removed);
+  // A row is the line it came from, not its words: typing on a line changes its words
+  // (and its key) every letter, and the row should stay put, not rise in again
+  const slot = new Map(parsed.map((item, i) => [item.key, i]));
   const pending = rows.filter(
     (item) => found[item.key]?.looking ?? !!item.url,
   ).length;
@@ -366,6 +373,8 @@ const AddThingsSheet: FC<{
         note: item.note.slice(0, 300),
         starred: e.starred ?? item.starred,
         quantity: item.quantity,
+        // Its size, color, and that very one or not, read off the line
+        details: item.details,
         // Its link had a picture, and the one picked (or none) is the choice. Anything
         // else gets one from the server's backfill once it's added
         pictureChosen: images.length > 0,
@@ -380,43 +389,26 @@ const AddThingsSheet: FC<{
       return;
     }
     setFinishing(false);
-    onAdd(
-      items().filter((i) => i.name),
-      bought,
-    );
+    onAdd(items().filter((i) => i.name));
   };
 
   useEffect(() => {
     if (finishing && pending === 0) add();
   }, [finishing, pending]);
 
-  const close = useCallback(async () => {
-    if (
-      parseItems(box.current?.value ?? '').length > 0 &&
-      !(await confirm({
+  // Things typed and not added yet are asked about before they're dropped; added (or
+  // taken away by the browser's back button), it just goes
+  const sheet = useSheet({
+    onClose,
+    done,
+    canLeave: () =>
+      parseItems(box.current?.value ?? '').length === 0 ||
+      confirm({
         title: 'leave without adding these?',
         confirmLabel: 'leave',
         cancelLabel: 'keep adding',
-      }))
-    )
-      return;
-    setLeaving(true);
-  }, [confirm]);
-
-  // The page behind stays put; Escape closes
-  useEffect(() => {
-    const overflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !document.querySelector('[role=alertdialog]'))
-        void close();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => {
-      document.body.style.overflow = overflow;
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [close]);
+      }),
+  });
 
   // The box grows with what's in it, up to a point, then the list below gets the room
   useEffect(() => {
@@ -426,102 +418,73 @@ const AddThingsSheet: FC<{
     el.style.height = `${Math.min(el.scrollHeight, rows.length > 0 ? 160 : 280)}px`;
   }, [text, rows.length]);
 
-  const keyboardSafe = useKeyboardSafeArea();
   const count = rows.length;
-  return createPortal(
-    <div
-      className={cn(
-        'wish-backdrop fixed inset-0 z-40 flex items-end sm:items-center justify-center sm:p-4',
-        leaving && 'is-leaving',
-      )}
-      style={{ backgroundColor: 'rgb(43 37 32 / 0.4)', ...keyboardSafe }}
-      onClick={() => void close()}
+  return (
+    <Sheet
+      sheet={sheet}
+      labelledBy="wish-add-title"
+      className="sm:max-w-lg bg-(--w-card)"
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={heading}
-        onClick={(e) => e.stopPropagation()}
-        className={cn(
-          'wish-sheet flex flex-col w-full sm:max-w-lg max-h-[92%] rounded-t-3xl sm:rounded-3xl bg-(--w-card) text-(--w-ink) shadow-2xl',
-          leaving && 'is-leaving',
-        )}
-      >
-        <div className="flex items-center gap-2 pl-5 pr-3 pt-4 pb-0">
-          <h2 className="flex-1 text-2xl leading-tight">{heading}</h2>
-          <IconButton
-            icon={faXmark}
-            label="close"
-            onClick={() => void close()}
-          />
-        </div>
-
-        <div className="flex-1 min-h-0 overflow-y-auto px-5 pt-1 pb-2">
-          <textarea
-            ref={box}
-            autoFocus
-            rows={3}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-                e.preventDefault();
-                add();
-              }
-            }}
-            placeholder={placeholder}
-            className="w-full px-4 py-3 rounded-2xl bg-(--w-plate) text-lg leading-snug outline-none resize-none placeholder:text-(--w-soft)/80 focus:ring-2 focus:ring-(--w-line)"
-          />
-          {count === 0 ? (
-            <p className="px-1 pt-2 text-sm text-(--w-soft)">
-              one per line, or paste a list.
-            </p>
-          ) : (
-            <ul className="flex flex-col divide-y divide-(--w-plate) pt-1">
-              {rows.map((item) => (
-                <Row
-                  key={item.key}
-                  item={item}
-                  found={found[item.key]}
-                  edit={edits[item.key] ?? {}}
-                  onEdit={(e) => edit(item.key, e)}
-                />
-              ))}
-            </ul>
-          )}
-        </div>
-
-        <div className="flex flex-col gap-2 px-5 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))]">
-          {error && <p className="px-1 text-sm text-[#a33]">{error}</p>}
-          {boughtLabel && (
-            <Chip
-              on={bought}
-              dashed
-              aria-pressed={bought}
-              icon={bought ? faCheck : faBagShopping}
-              onClick={() => setBought((b) => !b)}
-              className="self-start"
-            >
-              {boughtLabel}
-            </Chip>
-          )}
-          <Button
-            className="w-full"
-            disabled={count === 0 || busy}
-            busy={busy || finishing}
-            onClick={add}
-            icon={count > 0 ? faPlus : undefined}
-          >
-            {finishing
-              ? 'finishing up…'
-              : count === 0
-                ? 'add things'
-                : submitLabel(count, bought)}
-          </Button>
-        </div>
+      <div className="flex items-center gap-2 pl-5 pr-14 pt-8 sm:pt-4 pb-0">
+        <h2 id="wish-add-title" className="flex-1 text-2xl leading-tight">
+          {heading}
+        </h2>
       </div>
-    </div>,
-    document.querySelector('.wish-theme') ?? document.body,
+      {notice && <div className="px-5 pt-2">{notice}</div>}
+
+      <div className="flex-1 min-h-0 overflow-y-auto px-5 pt-1 pb-2">
+        <textarea
+          ref={box}
+          autoFocus
+          rows={3}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+              e.preventDefault();
+              add();
+            }
+          }}
+          placeholder={placeholder}
+          className="w-full px-4 py-3 rounded-2xl bg-(--w-plate) text-lg leading-snug outline-none resize-none placeholder:text-(--w-soft)/80 focus:ring-2 focus:ring-(--w-line)"
+        />
+        {count === 0 ? (
+          <p className="px-1 pt-2 text-sm text-(--w-soft)">
+            one per line, or paste a list.
+          </p>
+        ) : (
+          <ul className="flex flex-col divide-y divide-(--w-plate) pt-1">
+            {rows.map((item) => (
+              <Row
+                key={slot.get(item.key)}
+                item={item}
+                found={found[item.key]}
+                edit={edits[item.key] ?? {}}
+                onEdit={(e) => edit(item.key, e)}
+              />
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <div className="flex flex-col gap-2 px-5 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))]">
+        {error && <p className="px-1 text-sm text-[#a33]">{error}</p>}
+        <Button
+          className="w-full"
+          disabled={count === 0 || busy}
+          busy={busy || finishing}
+          onClick={add}
+          icon={count > 0 ? icon : undefined}
+          plus={plus}
+        >
+          {finishing
+            ? 'finishing up…'
+            : count === 0
+              ? emptyLabel
+              : submitLabel(count)}
+        </Button>
+      </div>
+    </Sheet>
   );
 };
 
@@ -530,59 +493,75 @@ const AddThingsSheet: FC<{
  * throwing keeps it open with the error.
  */
 export const AddThings: FC<{
+  /** Its sheet's key in the URL (?sheet=…), so the back button closes it */
+  sheet: string;
   label: string;
   icon?: IconDefinition;
+  /** A small plus before the icon (+ present): adding one of these */
+  plus?: boolean;
   heading?: string;
   placeholder?: string;
-  submitLabel?: (count: number, bought: boolean) => string;
-  /** Offers "I already bought it" in the sheet, off to start; passed to onAdd */
-  boughtLabel?: string;
-  onAdd: (items: Array<ItemInput>, bought: boolean) => Promise<unknown> | void;
+  submitLabel?: (count: number) => string;
+  /** A line under the sheet's heading: who'll see what's added, say */
+  notice?: ReactNode;
+  /** The sheet's button before anything's typed */
+  emptyLabel?: string;
+  onAdd: (items: Array<ItemInput>) => Promise<unknown> | void;
   /** Ink for the page's main thing to do; soft for a side one */
   variant?: 'primary' | 'soft';
   /**
-   * A small pill floating in the corner instead (with this short label), like the home
+   * A small round button floating in the corner instead, just its icon, like the home
    * page's "new": in thumb's reach on a phone, out of the way on a wide screen
    */
-  floating?: string;
+  floating?: boolean;
+  /** No way in of its own, for now: something else opens its sheet (by its URL key) */
+  buttonless?: boolean;
   className?: string;
 }> = ({
+  sheet,
   floating,
+  buttonless,
   label,
   heading = 'add things',
   placeholder = 'cozy socks\na good cookbook $30\nhttps://…',
   submitLabel = (n) => (n === 1 ? 'add it' : `add ${n} things`),
-  boughtLabel,
+  notice,
+  emptyLabel = 'add things',
   onAdd,
   icon = faPlus,
+  plus,
   variant = 'soft',
   className,
 }) => {
-  const [open, setOpen] = useState(false);
+  const open = useSheetParam(sheet);
   const [done, setDone] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const start = () => {
     setError(undefined);
     setDone(false);
-    setOpen(true);
+    open.open();
   };
   return (
     <>
-      {floating ? (
+      {buttonless ? null : floating ? (
         <button
           type="button"
           aria-label={label}
           onClick={start}
-          className="wish-fab wish-press fixed right-4 bottom-[max(1.25rem,env(safe-area-inset-bottom))] z-20 flex items-center gap-2 pl-5 pr-6 py-3.5 rounded-full bg-(--w-ink) text-(--w-cream) text-lg shadow-lg transition-colors duration-200 hover:bg-[#463d36]"
+          className="wish-fab wish-press fixed right-4 bottom-[max(1.25rem,env(safe-area-inset-bottom))] z-20 flex items-center justify-center h-15 px-5 rounded-full bg-(--w-ink) text-(--w-cream) text-lg shadow-lg transition-colors duration-200 hover:bg-[#463d36]"
         >
-          <FontAwesomeIcon icon={icon} className="text-sm" />
-          {floating}
+          {plus ? (
+            <PlusIcon icon={icon} className="text-xl" />
+          ) : (
+            <FontAwesomeIcon icon={icon} className="text-xl" />
+          )}
         </button>
       ) : (
         <Button
           variant={variant}
           icon={icon}
+          plus={plus}
           onClick={start}
           // Across a phone; on a wide screen, just as big as it needs
           className={cn('w-full sm:w-auto sm:self-start sm:px-10', className)}
@@ -590,21 +569,29 @@ export const AddThings: FC<{
           {label}
         </Button>
       )}
-      {open && (
+      {open.shown && (
         <AddThingsSheet
           heading={heading}
           placeholder={placeholder}
           submitLabel={submitLabel}
-          boughtLabel={boughtLabel}
+          notice={notice}
+          emptyLabel={emptyLabel}
+          icon={plus ? icon : faPlus}
+          plus={plus}
           busy={busy}
           error={error}
-          done={done}
-          onClose={() => setOpen(false)}
-          onAdd={async (items, bought) => {
+          done={done || open.gone}
+          onClose={() => {
+            open.closed();
+            // Ready to start fresh, however it comes back (the forward button, say)
+            setError(undefined);
+            setDone(false);
+          }}
+          onAdd={async (items) => {
             setBusy(true);
             setError(undefined);
             try {
-              await onAdd(items, bought);
+              await onAdd(items);
               setDone(true);
             } catch (e) {
               setError((e as Error).message);

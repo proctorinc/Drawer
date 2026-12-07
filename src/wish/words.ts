@@ -143,6 +143,13 @@ export const countdown = (date: string) => {
         : 'ended';
 };
 
+/** The countdown, short, for a tight spot: "45d", "today", "1d"; "" with no date */
+export const countdownShort = (date: string) => {
+  if (!date) return '';
+  const days = differenceInCalendarDays(parseISO(date), new Date());
+  return days === 0 ? 'today' : days > 0 ? `${days}d` : 'ended';
+};
+
 /** "sat, dec 25 · in 21 days", or "" with no date */
 export const occasionDate = (date: string) => {
   if (!date) return '';

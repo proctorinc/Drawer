@@ -52,9 +52,10 @@ func mustGet(t *testing.T, db *sql.DB, id, userID string) List {
 func TestWhoCanSee(t *testing.T) {
 	ctx := context.Background()
 	db := newDB(t)
-	friends := mustCreate(t, db, NewList{Settings: settings(KindMe, VisibleFriends)})
-	chosen := mustCreate(t, db, NewList{Settings: settings(KindMe, VisibleChosen), Viewers: []string{"dee"}})
-	link := mustCreate(t, db, NewList{Settings: settings(KindMe, VisibleLink)})
+	book := []ItemInput{{Name: "book"}}
+	friends := mustCreate(t, db, NewList{Settings: settings(KindMe, VisibleFriends), Items: book})
+	chosen := mustCreate(t, db, NewList{Settings: settings(KindMe, VisibleChosen), Viewers: []string{"dee"}, Items: book})
+	link := mustCreate(t, db, NewList{Settings: settings(KindMe, VisibleLink), Items: book})
 
 	cases := []struct {
 		list, user string
@@ -479,7 +480,7 @@ func TestEnded(t *testing.T) {
 	s := settings(KindMe, VisibleFriends)
 	s.Date = "2026-12-25"
 	id := mustCreate(t, db, NewList{Settings: s, Items: []ItemInput{{Name: "book"}}})
-	forever := mustCreate(t, db, NewList{Settings: settings(KindMe, VisibleFriends)})
+	forever := mustCreate(t, db, NewList{Settings: settings(KindMe, VisibleFriends), Items: []ItemInput{{Name: "lamp"}}})
 	if err := ClaimItem(ctx, db, id, mustGet(t, db, id, "bo").Items[0].ID, "bo"); err != nil {
 		t.Fatal(err)
 	}
@@ -690,15 +691,22 @@ func TestDetails(t *testing.T) {
 	}
 }
 
+// addIdea puts in a giver's idea for the list, as givers could before they only posted
+// what they'd bought: those ideas are still there to take on or clear
+func addIdea(t *testing.T, db *sql.DB, listID, userID, name string) {
+	t.Helper()
+	if err := insertItem(context.Background(), db, listID, userID, ItemInput{Name: name, Quantity: 1}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // An admin who sees givers' ideas can take one on as the list's own; nobody else can, and
 // an extra or a hidden idea can't be taken on
 func TestAcceptSuggestion(t *testing.T) {
 	ctx := context.Background()
 	db := newDB(t)
 	id := mustCreate(t, db, NewList{Settings: settings(KindMe, VisibleLink), AdminSees: AdminSees{"ann": SeeEverything}})
-	if err := AddItem(ctx, db, id, "bo", ItemInput{Name: "a kite"}); err != nil {
-		t.Fatal(err)
-	}
+	addIdea(t, db, id, "bo", "a kite")
 	if err := AddItem(ctx, db, id, "cy", ItemInput{Name: "a scarf", Extra: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -733,50 +741,144 @@ func TestAcceptSuggestion(t *testing.T) {
 
 	// In a surprise list the admins don't see ideas, so there's none to take on
 	hidden := mustCreate(t, db, NewList{Settings: settings(KindMe, VisibleLink)})
-	if err := AddItem(ctx, db, hidden, "bo", ItemInput{Name: "a drum"}); err != nil {
-		t.Fatal(err)
-	}
+	addIdea(t, db, hidden, "bo", "a drum")
 	drum := mustGet(t, db, hidden, "bo").Items[0].ID
 	if err := AcceptSuggestion(ctx, db, hidden, drum, "ann"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("ann taking on an idea kept from her: %v", err)
 	}
 }
 
-// Suggestions are on until ann turns them off: then bo can't suggest things, one at a time
-// or pasted, but can still post a gift he already got off it, and ann can still add
-func TestNoSuggestions(t *testing.T) {
+// Whatever a giver adds, one at a time or pasted, is a gift they already got off the
+// list, claimed by them: never an idea. Ann's own adds are never extras. A surprise keeps
+// them from ann; with nothing a surprise, she sees them.
+func TestGiversPostBought(t *testing.T) {
 	ctx := context.Background()
 	db := newDB(t)
-	s := settings(KindMe, VisibleFriends)
-	id := mustCreate(t, db, NewList{Settings: s})
-	if mustGet(t, db, id, "bo").NoSuggestions {
-		t.Fatal("a new list starts with suggestions off")
-	}
+	id := mustCreate(t, db, NewList{Settings: settings(KindMe, VisibleFriends)})
 	if err := AddItem(ctx, db, id, "bo", ItemInput{Name: "a kite"}); err != nil {
-		t.Fatalf("suggesting with suggestions on: %v", err)
-	}
-
-	s.NoSuggestions = true
-	if err := Change(ctx, db, id, "ann", Update{Settings: s}); err != nil {
 		t.Fatal(err)
 	}
-	if !mustGet(t, db, id, "bo").NoSuggestions {
-		t.Fatal("suggestions didn't turn off")
+	if err := AddItems(ctx, db, id, "bo", []ItemInput{{Name: "a drum", Extra: true}, {Name: "a hat"}}); err != nil {
+		t.Fatal(err)
 	}
-	if err := AddItem(ctx, db, id, "bo", ItemInput{Name: "a drum"}); !errors.Is(err, errNoSuggestions) {
-		t.Errorf("suggesting with suggestions off: %v", err)
+	if err := AddItem(ctx, db, id, "ann", ItemInput{Name: "socks", Extra: true}); err != nil {
+		t.Fatal(err)
 	}
-	if err := AddItems(ctx, db, id, "bo", []ItemInput{{Name: "a drum", Extra: true}, {Name: "a hat"}}); !errors.Is(err, errNoSuggestions) {
-		t.Errorf("pasting suggestions with suggestions off: %v", err)
+	items := mustGet(t, db, id, "bo").Items
+	if len(items) != 4 {
+		t.Fatalf("bo sees %d things, not 4", len(items))
 	}
-	if err := AddItem(ctx, db, id, "bo", ItemInput{Name: "a drum", Extra: true}); err != nil {
-		t.Errorf("posting a gift got off the list: %v", err)
+	for _, it := range items {
+		mine := it.Name != "socks"
+		if it.Extra != mine {
+			t.Errorf("%s: extra %v", it.Name, it.Extra)
+		}
+		if mine && (it.Claim == nil || !it.Claim.Mine) {
+			t.Errorf("%s isn't claimed by bo: %+v", it.Name, it.Claim)
+		}
+	}
+	if n := len(mustGet(t, db, id, "ann").Items); n != 1 {
+		t.Errorf("ann, with it a surprise, sees %d things, not just her socks", n)
+	}
+
+	open := mustCreate(t, db, NewList{Settings: settings(KindMe, VisibleFriends), AdminSees: AdminSees{"ann": SeeEverything}})
+	if err := AddItem(ctx, db, open, "bo", ItemInput{Name: "a kite"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := mustGet(t, db, open, "ann").Items; len(got) != 1 || !got[0].Extra {
+		t.Errorf("ann, with nothing a surprise, sees %+v", got)
+	}
+}
+
+// A list just made, with nothing on it yet, isn't on friends' home pages until whoever runs
+// it adds something: not a friend's idea, and not a gift got off the list
+func TestEmptyListWaits(t *testing.T) {
+	ctx := context.Background()
+	db := newDB(t)
+	id := mustCreate(t, db, NewList{Settings: settings(KindMe, VisibleFriends)})
+	sharedWithBo := func() int {
+		t.Helper()
+		shared, err := Shared(ctx, db, "bo")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(shared)
+	}
+	if n := sharedWithBo(); n != 0 {
+		t.Errorf("bo sees ann's empty list: %d shared", n)
+	}
+	// Its link still opens it
+	mustGet(t, db, id, "bo")
+	if err := AddItem(ctx, db, id, "bo", ItemInput{Name: "an idea"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := AddItem(ctx, db, id, "bo", ItemInput{Name: "a gift", Extra: true}); err != nil {
+		t.Fatal(err)
+	}
+	if n := sharedWithBo(); n != 0 {
+		t.Errorf("a friend's idea and gift put ann's list on bo's home: %d shared", n)
 	}
 	if err := AddItem(ctx, db, id, "ann", ItemInput{Name: "socks"}); err != nil {
-		t.Errorf("ann adding to her own list: %v", err)
+		t.Fatal(err)
 	}
-	// What bo suggested before stays
-	if n := len(mustGet(t, db, id, "bo").Items); n != 3 {
-		t.Errorf("the list has %d things, not 3", n)
+	if n := sharedWithBo(); n != 1 {
+		t.Errorf("bo's shared lists once ann adds something: %d, want 1", n)
+	}
+}
+
+func TestForWhom(t *testing.T) {
+	ctx := context.Background()
+	db := newDB(t)
+	us := mustCreate(t, db, NewList{Settings: settings(KindUs, VisibleLink), Admins: []string{"dee"},
+		Items: []ItemInput{{Name: "tent", ForWhom: "dee"}}})
+	// The walkthrough doesn't ask whose each thing is
+	if got := mustGet(t, db, us, "bo").Items[0].ForWhom; got != "" {
+		t.Errorf("tent from the walkthrough is for %q; want no one in particular", got)
+	}
+	if err := AddItem(ctx, db, us, "ann", ItemInput{Name: "ring", ForWhom: "dee"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := AddItems(ctx, db, us, "ann", []ItemInput{{Name: "watch", ForWhom: "ann"}}); err != nil {
+		t.Fatal(err)
+	}
+	items := mustGet(t, db, us, "bo").Items
+	if items[1].ForWhom != "dee" || items[2].ForWhom != "ann" {
+		t.Errorf("ring for %q, watch for %q; want dee, ann", items[1].ForWhom, items[2].ForWhom)
+	}
+	if err := EditItem(ctx, db, us, items[1].ID, "dee", ItemInput{Name: "ring"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := mustGet(t, db, us, "bo").Items[1].ForWhom; got != "" {
+		t.Errorf("after clearing it, ring for %q", got)
+	}
+	// Only the people the list is for
+	for _, bad := range []string{"bo", ForNamed} {
+		if err := AddItem(ctx, db, us, "ann", ItemInput{Name: "lamp", ForWhom: bad}); err == nil {
+			t.Errorf("a thing for %q went through", bad)
+		}
+	}
+
+	// The other half named but not on here
+	s := settings(KindUs, VisibleLink)
+	s.ForName = "Sam"
+	named := mustCreate(t, db, NewList{Settings: s})
+	if err := AddItem(ctx, db, named, "ann", ItemInput{Name: "kite", ForWhom: ForNamed}); err != nil {
+		t.Fatal(err)
+	}
+	if got := mustGet(t, db, named, "bo").Items[0].ForWhom; got != ForNamed {
+		t.Errorf("kite for %q; want %q", got, ForNamed)
+	}
+
+	// A list for one person has no one to pick
+	me := mustCreate(t, db, NewList{Settings: settings(KindMe, VisibleLink), Admins: []string{"dee"}})
+	if err := AddItem(ctx, db, me, "ann", ItemInput{Name: "lamp", ForWhom: "ann"}); err == nil {
+		t.Error("a thing for someone on a list for me went through")
+	}
+
+	// Once they've left, it's for no one in particular
+	dbtest.Exec(t, db, `DELETE FROM wishlist_admins WHERE wishlist_id = ? AND user_id = 'dee'`, us)
+	dbtest.Exec(t, db, `UPDATE wishlist_items SET for_whom = 'dee' WHERE wishlist_id = ?`, us)
+	if got := mustGet(t, db, us, "bo").Items[0].ForWhom; got != "" {
+		t.Errorf("a thing for someone who left is for %q", got)
 	}
 }

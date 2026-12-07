@@ -1,11 +1,12 @@
 import { Link } from '@tanstack/react-router';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faChevronRight, faPlus } from '@fortawesome/free-solid-svg-icons';
+import { faChevronRight, faListUl } from '@fortawesome/free-solid-svg-icons';
 import { useHome } from './api';
 import {
   ListFace,
   Loading,
   Message,
+  PlusIcon,
   SectionHead,
   listFaces,
   listOwners,
@@ -39,7 +40,7 @@ const ListCard: FC<{ list: ListSummary; index: number }> = ({
   return (
     // The lists come in one after another
     <li
-      className="wish-in"
+      className="wish-in min-w-0"
       style={{ animationDelay: `${Math.min(index, 10) * 40}ms` }}
     >
       <Link
@@ -109,17 +110,16 @@ const HomePage = () => {
       <Link
         to="/wish/new"
         aria-label="make a new list"
-        className="wish-fab sm:hidden fixed right-4 bottom-[max(1.25rem,env(safe-area-inset-bottom))] z-20 flex items-center gap-2 pl-5 pr-6 py-3.5 rounded-full bg-(--w-ink) text-(--w-cream) text-lg shadow-lg wish-press hover:bg-[#463d36]"
+        className="wish-fab sm:hidden fixed right-4 bottom-[max(1.25rem,env(safe-area-inset-bottom))] z-20 flex items-center justify-center h-15 px-5 rounded-full bg-(--w-ink) text-(--w-cream) text-lg shadow-lg wish-press hover:bg-[#463d36]"
       >
-        <FontAwesomeIcon icon={faPlus} className="text-sm" />
-        new
+        <PlusIcon icon={faListUl} className="text-xl" />
       </Link>
       <Link
         to="/wish/new"
-        className="hidden sm:flex items-center justify-center gap-2.5 px-10 py-4 self-start rounded-full bg-(--w-ink) text-(--w-cream) text-lg wish-press [--press:0.98] hover:bg-[#463d36]"
+        aria-label="make a new list"
+        className="hidden sm:flex items-center justify-center h-15 px-7 self-start rounded-full bg-(--w-ink) text-(--w-cream) text-lg wish-press [--press:0.98] hover:bg-[#463d36]"
       >
-        <FontAwesomeIcon icon={faPlus} className="text-sm" />
-        make a new list
+        <PlusIcon icon={faListUl} className="text-xl" />
       </Link>
 
       {home.isError && <Message error>{home.error.message}</Message>}
@@ -129,7 +129,7 @@ const HomePage = () => {
           {current.length > 0 && (
             <section className="flex flex-col gap-3">
               <SectionHead>your lists</SectionHead>
-              <ul className="grid gap-2.5 md:grid-cols-2 xl:grid-cols-3">
+              <ul className="grid grid-cols-1 gap-2.5 md:grid-cols-2 xl:grid-cols-3">
                 {current.map((list, i) => (
                   <ListCard key={list.id} list={list} index={i} />
                 ))}
@@ -141,7 +141,7 @@ const HomePage = () => {
             {home.data.shared.length === 0 ? (
               <Message>no friends' lists yet.</Message>
             ) : (
-              <ul className="grid gap-2.5 md:grid-cols-2 xl:grid-cols-3">
+              <ul className="grid grid-cols-1 gap-2.5 md:grid-cols-2 xl:grid-cols-3">
                 {home.data.shared.map((list, i) => (
                   <ListCard
                     key={list.id}
@@ -155,7 +155,7 @@ const HomePage = () => {
           {past.length > 0 && (
             <section className="flex flex-col gap-3 opacity-70">
               <SectionHead>past lists</SectionHead>
-              <ul className="grid gap-2.5 md:grid-cols-2 xl:grid-cols-3">
+              <ul className="grid grid-cols-1 gap-2.5 md:grid-cols-2 xl:grid-cols-3">
                 {past.map((list, i) => (
                   <ListCard
                     key={list.id}

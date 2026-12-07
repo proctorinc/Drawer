@@ -257,7 +257,7 @@ export const TitleFields: FC<StepProps & { autoFocus?: boolean }> = ({
       placeholder={`${capitalize(whose(draft.kind, draft.forName))} wishlist`}
       autoFocus={autoFocus}
       value={draft.title}
-      maxLength={80}
+      maxLength={50}
       onChange={(e) => change({ title: e.target.value })}
     />
     <label htmlFor="wish-description" className="flex flex-col gap-2">

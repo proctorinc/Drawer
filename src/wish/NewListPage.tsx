@@ -282,6 +282,8 @@ const NewListPage = () => {
             to: '/wish/$id',
             params: { id: list.id },
             search: { made: true },
+            // The walkthrough's done: back from the new list goes to your lists
+            replace: true,
           });
         },
       },

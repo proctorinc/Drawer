@@ -3,16 +3,17 @@
 // getting it, and what you can do about it ("I'll get it", taking a friend's idea on).
 // Whoever can change it changes it right here: the same layout, its words turned into
 // soft fields to tap, and a save button that floats up once something's changed.
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { useEffect, useRef, useState } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
+  faArrowLeft,
+  faArrowRight,
   faArrowUpRightFromSquare,
   faCartShopping,
   faCheck,
+  faGift,
   faLightbulb,
   faLink,
-  faPlus,
   faSpinner,
   faStar,
   faTrash,
@@ -27,25 +28,25 @@ import { Quantity, looksLikeLink, useLinkPreview } from './ItemFields';
 import { ItemQuestions } from './ItemQuestions';
 import { detailAnswers, questionsFor } from './questions';
 import { amazonCartLink, storeOf } from './stores';
-import { calm, mark, useMoment, useNote } from './motion';
+import { mark, useMoment, useNote } from './motion';
 import {
   Avatar,
   Button,
   Chip,
   FadeImg,
-  IconButton,
-  ItemImage,
   Message,
+  Sheet,
   StoreLogo,
   firstName,
+  forWhomOf,
+  forWhoms,
   useConfirm,
-  useKeyboardSafeArea,
+  useSheet,
 } from './ui';
 import * as sound from './sound';
 import type { Item, ItemInput, WishList } from './types';
 import type {
   FC,
-  PointerEvent,
   KeyboardEvent as ReactKeyboardEvent,
   ReactNode,
   TextareaHTMLAttributes,
@@ -58,39 +59,51 @@ export const BOUGHT_BAR = 'wish-bought-bar';
 /** What the sheet hands back as it closes: 'remove' says to take the thing off */
 type Then = 'remove';
 
-/** Its picture, big: the shop's own, a searched-for stand-in, or a drawing of its kind */
+/** Going through things one after another (just added, to set them up): where it's at */
+export type Steps = {
+  at: number;
+  count: number;
+  /** Which way it last went, so the next one slides in from that side */
+  dir: 1 | -1;
+  go: (at: number) => void;
+};
+
+/** A typing field has the arrow keys; anywhere else they step */
+const typingIn = (el: EventTarget | null) =>
+  el instanceof HTMLElement &&
+  (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
+
+/**
+ * Its picture, small beside its name (what it is matters more than how it looks): the
+ * shop's own, a searched-for stand-in, or a drawing of its kind
+ */
 const Picture: FC<{ item: Pick<Item, 'image' | 'category'> }> = ({ item }) => {
   const [missing, setMissing] = useState(false);
-  const guessed = !!item.image && !missing && isSearchPicture(item.image);
-  if (item.image && !missing && !guessed)
-    return (
-      <ItemImage
-        src={item.image}
-        onMissing={() => setMissing(true)}
-        className="max-h-[42svh] sm:max-h-[55svh] object-contain"
-      />
-    );
+  const shown = !!item.image && !missing;
+  const guessed = shown && isSearchPicture(item.image);
   return (
-    <div className="relative grid place-items-center overflow-hidden aspect-[4/3] max-h-[42svh] sm:max-h-none mx-auto w-full rounded-2xl bg-(--w-plate)">
-      {guessed ? (
+    <div className="relative shrink-0 grid place-items-center overflow-hidden size-24 sm:size-28 rounded-2xl bg-(--w-plate)">
+      {shown ? (
         <>
           <FadeImg
             key={item.image}
             src={item.image}
-            alt="a picture of something like it"
+            alt={guessed ? 'a picture of something like it' : ''}
             referrerPolicy="no-referrer"
             onError={() => setMissing(true)}
             className="absolute inset-0 size-full object-contain bg-white"
           />
           {/* The app's flower in the corner: a stand-in, not the very thing */}
-          <img
-            src={MARK}
-            alt=""
-            className="absolute bottom-3 right-3 size-8 opacity-85"
-          />
+          {guessed && (
+            <img
+              src={MARK}
+              alt=""
+              className="absolute bottom-1.5 right-1.5 size-5 opacity-85"
+            />
+          )}
         </>
       ) : (
-        <CategoryArt category={item.category} className="w-2/5 max-w-40" />
+        <CategoryArt category={item.category} className="w-3/5" />
       )}
     </div>
   );
@@ -131,6 +144,7 @@ const draftOf = (item: Item): ItemInput => ({
   starred: item.starred,
   quantity: item.quantity,
   details: item.details,
+  forWhom: item.forWhom,
 });
 
 /** Answers as they'd be saved: blanks dropped, trimmed, in one order */
@@ -151,6 +165,7 @@ const sameDraft = (a: ItemInput, b: ItemInput) =>
   a.note.trim() === b.note.trim() &&
   a.starred === b.starred &&
   (a.quantity ?? 1) === (b.quantity ?? 1) &&
+  (a.forWhom ?? '') === (b.forWhom ?? '') &&
   answered(a.details) === answered(b.details);
 
 /**
@@ -284,15 +299,67 @@ const AnswerRows: FC<{
 };
 
 /**
+ * On a list for more than one person, which of them the thing is for: their faces to
+ * pick, the picked one again for no one in particular
+ */
+const ForWhomPicker: FC<{
+  list: WishList;
+  value: string;
+  onChange: (forWhom: string) => void;
+}> = ({ list, value, onChange }) => {
+  const people = forWhoms(list);
+  if (people.length === 0) return null;
+  return (
+    <div
+      role="group"
+      aria-label="who's it for?"
+      className="flex flex-wrap items-center gap-1.5"
+    >
+      <span className="px-1 text-sm text-(--w-soft)">for</span>
+      {people.map(({ key, person }) => (
+        <Chip
+          key={key}
+          on={value === key}
+          aria-pressed={value === key}
+          onClick={() => onChange(value === key ? '' : key)}
+          className="gap-1.5 pl-1.5 pr-3 py-1 text-sm"
+        >
+          <Avatar user={person} size="xs" />
+          {firstName(person)}
+        </Chip>
+      ))}
+      {!value && (
+        <span className="px-1 text-sm italic text-(--w-soft)">
+          · {people.length === 2 ? 'both' : 'all'} of you
+        </span>
+      )}
+    </div>
+  );
+};
+
+/** Who the thing's for, as a giver sees it: nothing when it's for no one in particular */
+const ForWhomLine: FC<{ list: WishList; item: Item }> = ({ list, item }) => {
+  const person = forWhomOf(list, item);
+  if (!person) return null;
+  return (
+    <p className="self-start flex items-center gap-1.5 pl-1 pr-3 py-1 rounded-full bg-(--w-card) text-sm">
+      <Avatar user={person} size="xs" />
+      for {firstName(person)}
+    </p>
+  );
+};
+
+/**
  * The sheet's middle for whoever can change the thing: the same as a giver's, with its
  * words as fields
  */
 const EditBody: FC<{
+  list: WishList;
   item: Item;
   draft: ItemInput;
   onChange: (draft: ItemInput) => void;
   onSave: () => void;
-}> = ({ item, draft, onChange, onSave }) => {
+}> = ({ list, item, draft, onChange, onSave }) => {
   const lookup = useLinkPreview(draft, onChange);
   const set = (changes: Partial<ItemInput>) =>
     onChange({ ...draft, ...changes });
@@ -308,22 +375,22 @@ const EditBody: FC<{
 
   return (
     <>
-      <div className="relative pt-9 sm:pt-12">
-        <Picture item={{ image: draft.image, category: item.category }} />
-        {draft.image && (
-          <button
-            type="button"
-            aria-label="remove the picture"
-            title="remove the picture"
-            onClick={() => set({ image: '' })}
-            className="wish-press absolute top-12 sm:top-15 right-3 grid place-items-center size-8 rounded-full bg-(--w-ink)/80 text-(--w-cream) text-xs cursor-pointer hover:bg-(--w-ink)"
-          >
-            <FontAwesomeIcon icon={faXmark} />
-          </button>
-        )}
-      </div>
-      <div className="flex flex-col gap-4 pt-5 px-1">
-        <div className="flex flex-col gap-2.5">
+      <div className="flex items-start gap-4 pt-9 sm:pt-12 px-1">
+        <div className="relative shrink-0">
+          <Picture item={{ image: draft.image, category: item.category }} />
+          {draft.image && (
+            <button
+              type="button"
+              aria-label="remove the picture"
+              title="remove the picture"
+              onClick={() => set({ image: '' })}
+              className="wish-press absolute -top-1.5 -right-1.5 grid place-items-center size-7 rounded-full bg-(--w-ink) text-(--w-cream) text-[0.65rem] cursor-pointer hover:bg-[#463d36]"
+            >
+              <FontAwesomeIcon icon={faXmark} />
+            </button>
+          )}
+        </div>
+        <div className="flex-1 min-w-0 flex flex-col gap-2">
           <div className="flex flex-wrap items-center gap-2">
             {/* Must haves go to the top of the list, marked, for everyone */}
             <button
@@ -357,7 +424,16 @@ const EditBody: FC<{
             onChange={(e) => set({ name: e.target.value.replace(/\n/g, ' ') })}
             // Enter saves rather than starting a new line: a name is one line, wrapped
             onKeyDown={enterSaves}
-            className="text-[1.9rem] leading-[1.15] text-(--w-deep)"
+            className="text-[1.6rem] leading-[1.15] text-(--w-deep)"
+          />
+        </div>
+      </div>
+      <div className="flex flex-col gap-4 pt-4 px-1">
+        <div className="flex flex-col gap-2.5">
+          <ForWhomPicker
+            list={list}
+            value={draft.forWhom ?? ''}
+            onChange={(forWhom) => set({ forWhom })}
           />
           <div className="flex flex-wrap items-center gap-2">
             <input
@@ -446,7 +522,11 @@ export const ItemSheet: FC<{
   item: Item;
   /** Closed; 'remove' says to take the thing off once the sheet's out of the way */
   onClose: (then?: Then) => void;
-}> = ({ list, item, onClose }) => {
+  /** Taken away from outside (the browser's back button): it slides away, unasked */
+  gone?: boolean;
+  /** One of a few gone through in turn: arrows to the others, and done on the last */
+  steps?: Steps;
+}> = ({ list, item, onClose, gone, steps }) => {
   const gotIt = useGotIt(list.id);
   const accept = useAcceptIdea(list.id);
   const edit = useEditItem(list.id);
@@ -454,30 +534,35 @@ export const ItemSheet: FC<{
   const note = useNote();
   const confirm = useConfirm();
   const buyButton = useRef<HTMLButtonElement>(null);
-  const sheet = useRef<HTMLDivElement>(null);
-  const keyboardSafe = useKeyboardSafeArea();
 
   // Whoever can change it changes it here; a save waits until something has changed
   const editable = item.canEdit;
   const [draft, setDraft] = useState<ItemInput>(() => draftOf(item));
   const dirty = editable && !sameDraft(draft, draftOf(item));
-  // The thing changed underneath (saved, or changed elsewhere): an untouched draft follows
+  // The thing changed underneath (saved, or changed elsewhere): an untouched draft follows.
+  // Stepped on to another thing, the draft is that one's
   const shown = useRef(item);
   useEffect(() => {
-    const before = draftOf(shown.current);
+    const before = shown.current;
     shown.current = item;
-    setDraft((d) => (sameDraft(d, before) ? draftOf(item) : d));
+    setDraft((d) =>
+      before.id !== item.id || sameDraft(d, draftOf(before))
+        ? draftOf(item)
+        : d,
+    );
   }, [item]);
   const valid = !!draft.name.trim();
   const save = () => {
     if (!dirty || !valid || edit.isPending) return;
+    const id = item.id;
     edit.mutate(
-      { itemId: item.id, item: draft },
+      { itemId: id, item: draft },
       {
         onSuccess: (saved) => {
-          const now = saved.items.find((i) => i.id === item.id);
-          if (now) setDraft(draftOf(now));
-          mark(`changed:${item.id}`);
+          const now = saved.items.find((i) => i.id === id);
+          // Stepped on to the next one while it saved: that one's draft stays
+          if (now && shown.current.id === id) setDraft(draftOf(now));
+          mark(`changed:${id}`);
           sound.saved();
           note('saved');
         },
@@ -485,92 +570,44 @@ export const ItemSheet: FC<{
     );
   };
 
-  // Closing slides it back down before it goes; quietly when a purchase's moment is up
-  const [leaving, setLeaving] = useState<null | {
-    then?: Then;
-    quiet?: boolean;
-  }>(null);
-  const closeRef = useRef(onClose);
-  closeRef.current = onClose;
-  const leave = useCallback(
-    (how: { then?: Then; quiet?: boolean } = {}) => setLeaving((l) => l ?? how),
-    [],
-  );
-  // Changes not saved yet are asked about before they're dropped
-  const dirtyRef = useRef(dirty);
-  dirtyRef.current = dirty;
-  const requestClose = useCallback(async () => {
-    if (
-      dirtyRef.current &&
-      !(await confirm({
+  // Changes not saved yet are asked about before they're dropped. Taken away (the
+  // browser's back button), it just goes
+  const { leave, ...sheet } = useSheet<Then>({
+    onClose,
+    done: gone,
+    canLeave: () =>
+      !dirty ||
+      confirm({
         title: 'drop your changes?',
         confirmLabel: 'drop them',
         cancelLabel: 'keep editing',
-      }))
-    )
-      return false;
+      }),
+  });
+
+  // Stepping on keeps what you changed: it saves as you go
+  const step = (to: number) => {
+    if (!steps || to < 0 || to >= steps.count) return;
+    if (dirty && valid) save();
+    steps.go(to);
+  };
+  const finish = () => {
+    if (dirty && valid) save();
     leave();
-    return true;
-  }, [confirm, leave]);
-
-  useEffect(() => sound.open(), []);
+  };
+  // The arrow keys step too, out of a typing field
+  const by = useRef((_d: number) => {});
+  by.current = (d) => steps && step(steps.at + d);
+  const stepping = !!steps;
   useEffect(() => {
-    if (!leaving) return;
-    if (!leaving.quiet) sound.close();
-    const t = window.setTimeout(
-      () => closeRef.current(leaving.then),
-      calm() ? 0 : 220,
-    );
-    return () => window.clearTimeout(t);
-  }, [leaving]);
-
-  // The page behind stays put; Escape closes
-  useEffect(() => {
-    const overflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    const onKey = (e: KeyboardEvent) =>
-      e.key === 'Escape' &&
-      !document.querySelector('[role=alertdialog]') &&
-      void requestClose();
-    window.addEventListener('keydown', onKey);
-    return () => {
-      document.body.style.overflow = overflow;
-      window.removeEventListener('keydown', onKey);
+    if (!stepping) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (typingIn(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === 'ArrowRight') by.current(1);
+      else if (e.key === 'ArrowLeft') by.current(-1);
     };
-  }, [requestClose]);
-
-  // On a phone it's a drawer: pulled down by its handle far enough, it goes
-  const dragFrom = useRef<number | null>(null);
-  const dragTo = (dy: number, settle?: boolean) => {
-    const el = sheet.current;
-    if (!el) return;
-    el.style.transition = settle
-      ? 'translate 0.3s cubic-bezier(0.34, 1.56, 0.64, 1)'
-      : 'none';
-    el.style.translate = `0 ${dy}px`;
-  };
-  const handle = {
-    onPointerDown: (e: PointerEvent) => {
-      if (!window.matchMedia('(width < 40rem)').matches) return;
-      dragFrom.current = e.clientY;
-      e.currentTarget.setPointerCapture(e.pointerId);
-    },
-    onPointerMove: (e: PointerEvent) => {
-      if (dragFrom.current === null) return;
-      dragTo(Math.max(0, e.clientY - dragFrom.current));
-    },
-    onPointerUp: (e: PointerEvent) => {
-      if (dragFrom.current === null) return;
-      const dy = e.clientY - dragFrom.current;
-      dragFrom.current = null;
-      if (dy < 90) return dragTo(0, true);
-      void requestClose().then((closed) => !closed && dragTo(0, true));
-    },
-    onPointerCancel: () => {
-      dragFrom.current = null;
-      dragTo(0, true);
-    },
-  };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [stepping]);
 
   // Buying fills the screen from the button and draws back into the bought bar on the
   // list, so the sheet gets out of the way underneath it
@@ -629,7 +666,8 @@ export const ItemSheet: FC<{
         // Taking it on has its own sound, not the tap
         data-sound="off"
         variant={claimable ? 'soft' : 'primary'}
-        icon={faPlus}
+        icon={faGift}
+        plus
         className="flex-1"
         disabled={accept.isPending}
         busy={accept.isPending}
@@ -685,20 +723,19 @@ export const ItemSheet: FC<{
 
   const readOnly = (
     <>
-      <div className="pt-9 sm:pt-12">
+      <div className="flex items-center gap-4 pt-9 sm:pt-12 px-1">
         <Picture item={item} />
-      </div>
-      <div className="flex flex-col gap-4 pt-5 px-1">
-        <div className="flex flex-col gap-2">
+        <div className="flex-1 min-w-0 flex flex-col gap-1.5">
           {item.starred && (
             <span className="self-start flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-(--w-gold) text-sm italic">
               <FontAwesomeIcon icon={faStar} className="text-[0.65rem]" />
               must have
             </span>
           )}
+          <ForWhomLine list={list} item={item} />
           <h2
             id="wish-item-title"
-            className="text-[1.9rem] leading-[1.1] text-(--w-deep) break-words"
+            className="text-[1.6rem] leading-[1.15] text-(--w-deep) break-words"
           >
             <span className={cn(bought && 'wish-strike')}>{item.name}</span>
             {item.quantity > 1 && (
@@ -710,33 +747,35 @@ export const ItemSheet: FC<{
               </span>
             )}
           </h2>
-          {(item.price || store) && (
-            <div className="flex flex-wrap items-center gap-3">
-              {item.price && <span className="text-xl">{item.price}</span>}
-              {store && (
-                <a
-                  href={item.url}
-                  target="_blank"
-                  rel="noreferrer noopener"
-                  className="wish-press flex items-center gap-2 min-w-0 pl-2 pr-3.5 py-1.5 rounded-full bg-(--w-card) hover:bg-(--w-banner)"
-                >
-                  <StoreLogo store={store} size="md" />
-                  <span className="truncate">see it at {store.name}</span>
-                  <FontAwesomeIcon
-                    icon={faArrowUpRightFromSquare}
-                    className="shrink-0 text-xs text-(--w-soft)"
-                  />
-                </a>
-              )}
-            </div>
-          )}
         </div>
+      </div>
+      <div className="flex flex-col gap-4 pt-4 px-1">
+        {(item.price || store) && (
+          <div className="flex flex-wrap items-center gap-3">
+            {item.price && <span className="text-xl">{item.price}</span>}
+            {store && (
+              <a
+                href={item.url}
+                target="_blank"
+                rel="noreferrer noopener"
+                className="wish-press flex items-center gap-2 min-w-0 pl-2 pr-3.5 py-1.5 rounded-full bg-(--w-card) hover:bg-(--w-banner)"
+              >
+                <StoreLogo store={store} size="md" />
+                <span className="truncate">see it at {store.name}</span>
+                <FontAwesomeIcon
+                  icon={faArrowUpRightFromSquare}
+                  className="shrink-0 text-xs text-(--w-soft)"
+                />
+              </a>
+            )}
+          </div>
+        )}
 
         <ClaimLine item={item} />
 
         {item.note && (
           <p className="text-lg leading-snug italic break-words whitespace-pre-line">
-            “{item.note}”
+            {item.note}
           </p>
         )}
 
@@ -760,100 +799,147 @@ export const ItemSheet: FC<{
     </>
   );
 
-  return createPortal(
-    <div
-      className="wish-theme fixed inset-0 z-40 flex items-end sm:items-center justify-center sm:p-6"
-      style={{ backgroundColor: 'transparent', ...keyboardSafe }}
-    >
+  return (
+    <Sheet sheet={sheet} labelledBy="wish-item-title">
       <div
+        // Stepped on, the next one slides in from its side, scrolled to its top
+        key={steps ? item.id : undefined}
         className={cn(
-          'wish-backdrop absolute inset-0',
-          leaving && 'is-leaving',
-        )}
-        style={{ backgroundColor: 'rgb(43 37 32 / 0.4)' }}
-        onClick={() => void requestClose()}
-      />
-      <div
-        ref={sheet}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="wish-item-title"
-        className={cn(
-          'wish-item-sheet relative flex flex-col w-full sm:max-w-xl max-h-[92%] rounded-t-3xl sm:rounded-3xl bg-(--w-page) text-(--w-ink) shadow-2xl',
-          leaving && 'is-leaving',
+          'flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-5 pt-3 pb-[max(1.5rem,env(safe-area-inset-bottom))]',
+          steps && (steps.dir > 0 ? 'wish-step-next' : 'wish-step-back'),
         )}
       >
-        {/* The drawer's handle, on a phone: pull it down to put the thing away */}
-        <div
-          {...handle}
-          aria-hidden="true"
-          className="sm:hidden absolute top-0 inset-x-0 z-[5] grid place-items-center h-9 touch-none cursor-grab"
-        >
-          <span className="w-10 h-1.5 rounded-full bg-(--w-line)" />
-        </div>
-        <div className="absolute top-3 right-3 z-10">
-          <IconButton
-            icon={faXmark}
-            label="close"
-            onClick={() => void requestClose()}
+        {editable ? (
+          <EditBody
+            list={list}
+            item={item}
+            draft={draft}
+            onChange={setDraft}
+            onSave={save}
           />
-        </div>
-        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-5 pt-3 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
-          {editable ? (
-            <EditBody
-              item={item}
-              draft={draft}
-              onChange={setDraft}
-              onSave={save}
-            />
-          ) : (
-            readOnly
-          )}
-          <div className="flex flex-col gap-4 pt-4 px-1">
-            <ItemQuestions list={list} item={item} />
+        ) : (
+          readOnly
+        )}
+        <div className="flex flex-col gap-4 pt-4 px-1">
+          <ItemQuestions list={list} item={item} />
 
-            {ideaOf && (
-              <p className="flex items-center gap-1.5 text-sm italic text-(--w-soft)">
-                <FontAwesomeIcon icon={faLightbulb} />
-                {firstName(ideaOf)}'s idea
-              </p>
-            )}
-            {claimError && <Message error>{claimError.message}</Message>}
-            {accept.isError && <Message error>{accept.error.message}</Message>}
-            {edit.isError && <Message error>{edit.error.message}</Message>}
-            {editable && (
-              <button
-                type="button"
-                onClick={() => void takeOff()}
-                className="self-start flex items-center gap-2 px-1 py-1 text-sm text-(--w-soft) hover:text-(--w-ink) cursor-pointer"
-              >
-                <FontAwesomeIcon icon={faTrash} className="text-xs" />
-                take it off the list
-              </button>
-            )}
-          </div>
-          {/* Changed something: save floats up in the corner, in thumb's reach */}
-          {dirty && (
-            <div className="sticky bottom-0 flex justify-end pt-4 -mb-2 pointer-events-none">
-              <Button
-                icon={faCheck}
-                onClick={save}
-                className="wish-pop-in pointer-events-auto shadow-lg"
-                disabled={!valid || edit.isPending}
-                busy={edit.isPending}
-              >
-                {edit.isPending ? 'saving…' : 'save'}
-              </Button>
-            </div>
+          {ideaOf && (
+            <p className="flex items-center gap-1.5 text-sm italic text-(--w-soft)">
+              <FontAwesomeIcon icon={faLightbulb} />
+              {firstName(ideaOf)}'s idea
+            </p>
+          )}
+          {claimError && <Message error>{claimError.message}</Message>}
+          {accept.isError && <Message error>{accept.error.message}</Message>}
+          {edit.isError && <Message error>{edit.error.message}</Message>}
+          {editable && (
+            <button
+              type="button"
+              onClick={() => void takeOff()}
+              className="self-start flex items-center gap-2 px-1 py-1 text-sm text-(--w-soft) hover:text-(--w-ink) cursor-pointer"
+            >
+              <FontAwesomeIcon icon={faTrash} className="text-xs" />
+              take it off the list
+            </button>
           )}
         </div>
-        {actions.length > 0 && (
-          <div className="flex items-stretch gap-2 px-4 sm:px-5 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] border-t border-(--w-line)/40">
-            {actions}
+        {/* Changed something: save floats up in the corner, in thumb's reach */}
+        {dirty && (
+          <div className="sticky bottom-0 flex justify-end pt-4 -mb-2 pointer-events-none">
+            <Button
+              icon={faCheck}
+              onClick={save}
+              className="wish-pop-in pointer-events-auto shadow-lg"
+              disabled={!valid || edit.isPending}
+              busy={edit.isPending}
+            >
+              {edit.isPending ? 'saving…' : 'save'}
+            </Button>
           </div>
         )}
       </div>
-    </div>,
-    document.body,
+      {actions.length > 0 && (
+        <div
+          className={cn(
+            'flex items-stretch gap-2 px-4 sm:px-5 pt-3 border-t border-(--w-line)/40',
+            steps ? 'pb-1' : 'pb-[max(1.25rem,env(safe-area-inset-bottom))]',
+          )}
+        >
+          {actions}
+        </div>
+      )}
+      {steps && (
+        <StepBar
+          at={steps.at}
+          count={steps.count}
+          onStep={step}
+          onDone={finish}
+        />
+      )}
+    </Sheet>
+  );
+};
+
+/** Under things gone through in turn: back, where it's at, and on (done, on the last) */
+const StepBar: FC<{
+  at: number;
+  count: number;
+  onStep: (to: number) => void;
+  onDone: () => void;
+}> = ({ at, count, onStep, onDone }) => {
+  const last = at === count - 1;
+  return (
+    <nav
+      aria-label="things just added"
+      className="flex items-center gap-3 px-4 sm:px-5 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] border-t border-(--w-line)/40"
+    >
+      <Button
+        variant="soft"
+        icon={faArrowLeft}
+        aria-label="the one before"
+        title="the one before"
+        disabled={at === 0}
+        onClick={() => onStep(at - 1)}
+        className="shrink-0 w-[3.1rem] px-0 disabled:opacity-30"
+      />
+      <div className="flex-1 flex flex-col items-center gap-1.5 min-w-0">
+        <p className="text-sm text-(--w-soft)">
+          just added ·{' '}
+          <span key={at} className="wish-swap inline-block text-(--w-ink)">
+            {at + 1} of {count}
+          </span>
+        </p>
+        {count <= 12 && (
+          <div aria-hidden="true" className="flex gap-1.5">
+            {Array.from({ length: count }, (_, i) => (
+              <span
+                key={i}
+                className={cn(
+                  'h-1.5 rounded-full transition-[width,background-color] duration-300',
+                  i === at
+                    ? 'w-4 bg-(--w-ink)'
+                    : i < at
+                      ? 'w-1.5 bg-(--w-soft)'
+                      : 'w-1.5 bg-(--w-line)',
+                )}
+              />
+            ))}
+          </div>
+        )}
+      </div>
+      {last ? (
+        <Button icon={faCheck} onClick={onDone} className="shrink-0 px-6">
+          done
+        </Button>
+      ) : (
+        <Button
+          icon={faArrowRight}
+          onClick={() => onStep(at + 1)}
+          className="shrink-0 px-6"
+        >
+          next
+        </Button>
+      )}
+    </nav>
   );
 };

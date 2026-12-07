@@ -50,6 +50,8 @@
      trap position:fixed children (modals) inside the animated element */
   --animate-drop: drop 0.6s var(--ease-spring) backwards;
   --animate-rise: rise 0.45s var(--ease-spring) backwards;
+  /* In from the side: the right going on, the left (--slide-from: -1) going back */
+  --animate-slide: slide 0.4s var(--ease-spring) backwards;
   --animate-highlight: highlight 0.7s 0.25s ease-out both;
   --animate-scribble: scribble 0.9s 0.2s ease-out both;
   --animate-float: float 3s ease-in-out infinite;
@@ -297,6 +299,16 @@
       translate: calc(var(--hint-dir, 1) * 5px) 0;
     }
   }
+  @keyframes slide {
+    from {
+      opacity: 0;
+      translate: calc(var(--slide-from, 1) * 48px) 0;
+    }
+    to {
+      opacity: 1;
+      translate: 0 0;
+    }
+  }
   @keyframes rise {
     from {
       opacity: 0;
@@ -483,6 +495,18 @@
     translate: 0 10px;
   }
 }
+@keyframes wish-step-next {
+  from {
+    opacity: 0;
+    translate: 28px 0;
+  }
+}
+@keyframes wish-step-back {
+  from {
+    opacity: 0;
+    translate: -28px 0;
+  }
+}
 @keyframes wish-swap {
   from {
     opacity: 0;
@@ -642,7 +666,19 @@
 .wish-pop-in {
   animation: wish-pop-in 0.3s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
 }
-/* The add sheet: up from below, and back down */
+/* A menu dropping from its button */
+@keyframes wish-drop {
+  from {
+    opacity: 0;
+    scale: 0.96;
+    translate: 0 -4px;
+  }
+}
+.wish-drop {
+  transform-origin: top right;
+  animation: wish-drop 0.18s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+/* A sheet's rise in the middle of a wide screen, and back down */
 @keyframes wish-sheet-in {
   from {
     opacity: 0;
@@ -655,15 +691,9 @@
     translate: 0 32px;
   }
 }
-.wish-sheet {
-  animation: wish-sheet-in 0.36s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
-  &.is-leaving {
-    animation: wish-sheet-out 0.2s ease-in forwards;
-  }
-}
 /*
- * A thing opened up: a drawer up from the bottom on a phone, the add sheet's rise in the
- * middle of a wide screen
+ * A sheet (a thing opened up, the add sheet): a drawer up from the bottom on a phone,
+ * rising in the middle of a wide screen
  */
 .wish-item-sheet {
   animation: wish-drawer-up 0.32s var(--ease-spring) both;
@@ -699,6 +729,12 @@
 }
 .wish-swap {
   animation: wish-swap 0.24s ease-out backwards;
+}
+.wish-step-next {
+  animation: wish-step-next 0.32s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+}
+.wish-step-back {
+  animation: wish-step-back 0.32s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
 }
 .wish-tick {
   animation: wish-tick 0.32s var(--ease-spring) backwards;
@@ -785,6 +821,8 @@
   .wish-page,
   .wish-in,
   .wish-swap,
+  .wish-step-next,
+  .wish-step-back,
   .wish-tick,
   .wish-arrive,
   .wish-touched,
@@ -793,6 +831,7 @@
   .wish-strike.is-drawing,
   .wish-note,
   .wish-pop-in,
+  .wish-drop,
   .wish-sheet,
   .wish-sheet.is-leaving,
   .wish-waiting,
@@ -1330,5 +1369,58 @@ body {
   .animate-glint,
   .animate-sparkle {
     animation: none;
+  }
+}
+
+/*
+ * A list's cover picture: it fades from the page's color at the bottom to a light veil at
+ * the top. While it shows, the top bar is see-through and its name sits on cream, until
+ * the list scrolls up under it (.is-past).
+ */
+.wish-cover-fade {
+  background: linear-gradient(
+    to top,
+    var(--w-page) 0%,
+    var(--w-page) 14%,
+    color-mix(in srgb, var(--w-page) 60%, transparent) 52%,
+    color-mix(in srgb, var(--w-page) 15%, transparent) 100%
+  );
+  /* A drawn background fades into the page itself: only its bottom edge is eased */
+  &.is-drawn {
+    background: linear-gradient(
+      to top,
+      var(--w-page) 0%,
+      var(--w-page) 6%,
+      transparent 35%
+    );
+  }
+}
+.wish-bar {
+  transition: background-color 0.25s ease;
+}
+/* Over a cover, the top bar's pieces lose their circles and turn light or dark by what's
+   behind each one (data-behind, set in src/wish/Cover.tsx); the mark goes one color */
+.wish-theme:has(.wish-cover:not(.is-past)) {
+  & .wish-bar {
+    background-color: transparent;
+  }
+  & .wish-bar header {
+    & > :is(button, a),
+    & #wish-header-actions > * {
+      background-color: transparent;
+      transition: color 0.25s ease;
+    }
+    & [data-behind='dark'] {
+      color: var(--w-cream);
+    }
+    & [data-behind='light'] {
+      color: var(--w-ink);
+    }
+    & .wish-mark-color {
+      display: none;
+    }
+    & .wish-mark-mono {
+      display: block;
+    }
   }
 }

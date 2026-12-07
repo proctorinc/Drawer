@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   AdminSees,
+  Cover,
   ItemInput,
   LinkPreview,
   ListSettings,
@@ -9,6 +10,7 @@ import type {
 } from './types';
 import type { User } from '@/api/Api';
 import { fetchAPI } from '@/api/apiClient';
+import { Config } from '@/config/Config';
 
 // Everything lives under 'wish', so invalidating that refreshes it all
 export const wishKeys = {
@@ -136,6 +138,25 @@ export const useCreateList = () => {
 export const useChangeList = (id: string) =>
   useListMutation(id, (settings: NewList) =>
     call<WishList>('PUT', `/wishlist/lists/${id}`, settings),
+  );
+
+/** A list's own cover picture, as a link an <img> can load */
+export const coverSrc = (cover: Cover) => `${Config.API_BASE_URL}${cover.url}`;
+
+/**
+ * Saving a list's own cover: a new picture (a data URL, shrunk already), the one it has
+ * moved (image ''), or none at all
+ */
+export const useSaveCover = (id: string) =>
+  useListMutation(
+    id,
+    (cover: { remove: true } | { remove?: false; image: string; y: number }) =>
+      cover.remove
+        ? call<WishList>('DELETE', `/wishlist/lists/${id}/cover`)
+        : call<WishList>('PUT', `/wishlist/lists/${id}/cover`, {
+            image: cover.image,
+            y: cover.y,
+          }),
   );
 
 export const useDeleteList = (id: string) => {

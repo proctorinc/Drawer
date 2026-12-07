@@ -36,6 +36,11 @@ func routes(r apps.Routers) {
 	g.GET("/lists/:id", h.get)
 	g.PUT("/lists/:id", h.change)
 	g.DELETE("/lists/:id", h.delete)
+	// A list's own cover picture (hidden in the app for now)
+	g.PUT("/lists/:id/cover", h.setCover)
+	g.DELETE("/lists/:id/cover", h.removeCover)
+	// An <img> loads a cover without signing in: its key is the secret
+	r.Public.GET("/wishlist/covers/:key", h.cover)
 	g.POST("/lists/:id/items", h.addItem)
 	// A pasted list's worth at once
 	g.POST("/lists/:id/items/batch", h.addItems)
