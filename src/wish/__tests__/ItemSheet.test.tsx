@@ -175,7 +175,7 @@ describe('ItemSheet', () => {
     canClaim: false,
   } as WishList;
 
-  it('whoever can change it changes it right there, and save shows once changed', () => {
+  it('whoever can change it sees it first, then changes it right there after edit', () => {
     render(
       <ItemSheet
         list={adminList}
@@ -185,6 +185,10 @@ describe('ItemSheet', () => {
     );
     expect(screen.queryByRole('button', { name: "I'll get it" })).toBeNull();
     expect(screen.queryByRole('button', { name: /change it/i })).toBeNull();
+    // Seen as everyone sees it first: no fields, no taking it off
+    expect(screen.queryByRole('textbox', { name: 'what is it?' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /take it off/i })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'edit' }));
     const name = screen.getByRole('textbox', { name: 'what is it?' });
     expect(name).toHaveProperty('value', 'wool sweater');
     expect(screen.getByRole('textbox', { name: 'price' })).toHaveProperty(
@@ -205,6 +209,58 @@ describe('ItemSheet', () => {
     });
   });
 
+  it('done with nothing changed goes back to seeing it; a giver has no edit', () => {
+    render(
+      <ItemSheet
+        list={adminList}
+        item={item({ canEdit: true })}
+        onClose={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'edit' }));
+    expect(screen.getByRole('textbox', { name: 'what is it?' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'done' }));
+    expect(screen.queryByRole('textbox', { name: 'what is it?' })).toBeNull();
+    expect(edits).toHaveLength(0);
+    cleanup();
+
+    render(<ItemSheet list={giverList} item={item()} onClose={vi.fn()} />);
+    expect(screen.queryByRole('button', { name: 'edit' })).toBeNull();
+  });
+
+  it('tapping its picture swaps to the drawing and back, keeping the picture', () => {
+    const pic = 'https://example.com/sweater.jpg';
+    render(
+      <ItemSheet
+        list={adminList}
+        item={item({ canEdit: true, image: pic })}
+        onClose={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'edit' }));
+    const shown = () =>
+      [...screen.getByRole('dialog').querySelectorAll('img')].some(
+        (img) => img.getAttribute('src') === pic,
+      );
+    expect(shown()).toBe(true);
+    fireEvent.click(
+      screen.getByRole('button', { name: 'show the drawing instead' }),
+    );
+    expect(shown()).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'show the picture' }));
+    expect(shown()).toBe(true);
+    // Swapped back: as it was, nothing to save
+    expect(screen.queryByRole('button', { name: 'save' })).toBeNull();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'show the drawing instead' }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'save' }));
+    expect(edits[0]).toMatchObject({
+      itemId: 7,
+      item: { image: pic, drawn: true },
+    });
+  });
+
   it('closing with changes asks first; taking it off hands back remove', async () => {
     const onClose = vi.fn();
     render(
@@ -214,6 +270,7 @@ describe('ItemSheet', () => {
         onClose={onClose}
       />,
     );
+    fireEvent.click(screen.getByRole('button', { name: 'edit' }));
     fireEvent.change(screen.getByRole('textbox', { name: 'note' }), {
       target: { value: 'any color' },
     });
@@ -334,6 +391,7 @@ describe('ItemSheet', () => {
         onClose={vi.fn()}
       />,
     );
+    fireEvent.click(screen.getByRole('button', { name: 'edit' }));
     const picker = screen.getByRole('group', { name: "who's it for?" });
     expect(picker.textContent).toContain('both of you');
     fireEvent.click(screen.getByRole('button', { name: /Dee/ }));
@@ -359,6 +417,7 @@ describe('ItemSheet', () => {
         onClose={vi.fn()}
       />,
     );
+    fireEvent.click(screen.getByRole('button', { name: 'edit' }));
     expect(screen.queryByRole('group', { name: "who's it for?" })).toBeNull();
   });
 });

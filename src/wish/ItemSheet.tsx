@@ -1,23 +1,25 @@
 // A thing on a list opened up: up from the bottom as a drawer on a phone, a sheet in the
 // middle on a wide screen. Its picture big, every answer its runners gave, its note, who's
 // getting it, and what you can do about it ("I'll get it", taking a friend's idea on).
-// Whoever can change it changes it right here: the same layout, its words turned into
-// soft fields to tap, and a save button that floats up once something's changed.
-import { useEffect, useRef, useState } from 'react';
+// Whoever can change it sees it as everyone does first, with an edit button: tapped, the
+// same layout turns its words into soft fields to tap, and a save button floats up once
+// something's changed.
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
   faArrowLeft,
   faArrowRight,
   faArrowUpRightFromSquare,
+  faArrowsRotate,
   faCartShopping,
   faCheck,
   faGift,
   faLightbulb,
   faLink,
+  faPen,
   faSpinner,
   faStar,
   faTrash,
-  faXmark,
 } from '@fortawesome/free-solid-svg-icons';
 import { faStar as faStarOutline } from '@fortawesome/free-regular-svg-icons';
 import { isForbidden, useAcceptIdea, useEditItem, useGotIt } from './api';
@@ -28,7 +30,7 @@ import { Quantity, looksLikeLink, useLinkPreview } from './ItemFields';
 import { ItemQuestions } from './ItemQuestions';
 import { detailAnswers, questionsFor } from './questions';
 import { amazonCartLink, storeOf } from './stores';
-import { mark, useMoment, useNote } from './motion';
+import { calm, mark, useMoment, useNote } from './motion';
 import {
   Avatar,
   Button,
@@ -77,9 +79,11 @@ const typingIn = (el: EventTarget | null) =>
  * Its picture, small beside its name (what it is matters more than how it looks): the
  * shop's own, a searched-for stand-in, or a drawing of its kind
  */
-const Picture: FC<{ item: Pick<Item, 'image' | 'category'> }> = ({ item }) => {
+const Picture: FC<{ item: Pick<Item, 'image' | 'drawn' | 'category'> }> = ({
+  item,
+}) => {
   const [missing, setMissing] = useState(false);
-  const shown = !!item.image && !missing;
+  const shown = !!item.image && !item.drawn && !missing;
   const guessed = shown && isSearchPicture(item.image);
   return (
     <div className="relative shrink-0 grid place-items-center overflow-hidden size-24 sm:size-28 rounded-2xl bg-(--w-plate)">
@@ -139,6 +143,7 @@ const draftOf = (item: Item): ItemInput => ({
   name: item.name,
   url: item.url,
   image: item.image,
+  drawn: item.drawn,
   price: item.price,
   note: item.note,
   starred: item.starred,
@@ -161,6 +166,7 @@ const sameDraft = (a: ItemInput, b: ItemInput) =>
   a.name.trim() === b.name.trim() &&
   a.url.trim() === b.url.trim() &&
   a.image === b.image &&
+  !!a.drawn === !!b.drawn &&
   a.price.trim() === b.price.trim() &&
   a.note.trim() === b.note.trim() &&
   a.starred === b.starred &&
@@ -376,20 +382,35 @@ const EditBody: FC<{
   return (
     <>
       <div className="flex items-start gap-4 pt-9 sm:pt-12 px-1">
-        <div className="relative shrink-0">
-          <Picture item={{ image: draft.image, category: item.category }} />
-          {draft.image && (
-            <button
-              type="button"
-              aria-label="remove the picture"
-              title="remove the picture"
-              onClick={() => set({ image: '' })}
-              className="wish-press absolute -top-1.5 -right-1.5 grid place-items-center size-7 rounded-full bg-(--w-ink) text-(--w-cream) text-[0.65rem] cursor-pointer hover:bg-[#463d36]"
-            >
-              <FontAwesomeIcon icon={faXmark} />
-            </button>
-          )}
-        </div>
+        {/* With a picture, tapping it swaps to the drawing of its kind and back: the
+            picture's kept either way */}
+        {draft.image ? (
+          <button
+            type="button"
+            aria-label={
+              draft.drawn ? 'show the picture' : 'show the drawing instead'
+            }
+            title={draft.drawn ? 'show the picture' : 'show the drawing instead'}
+            onClick={() => set({ drawn: !draft.drawn })}
+            className="group relative shrink-0 cursor-pointer"
+          >
+            <Picture
+              key={draft.drawn ? 'drawn' : 'picture'}
+              item={{
+                image: draft.image,
+                drawn: !!draft.drawn,
+                category: item.category,
+              }}
+            />
+            <span className="wish-press absolute -top-1.5 -right-1.5 grid place-items-center size-7 rounded-full bg-(--w-ink) text-(--w-cream) text-[0.65rem] group-hover:bg-[#463d36]">
+              <FontAwesomeIcon icon={faArrowsRotate} />
+            </span>
+          </button>
+        ) : (
+          <Picture
+            item={{ image: '', drawn: false, category: item.category }}
+          />
+        )}
         <div className="flex-1 min-w-0 flex flex-col gap-2">
           <div className="flex flex-wrap items-center gap-2">
             {/* Must haves go to the top of the list, marked, for everyone */}
@@ -535,8 +556,11 @@ export const ItemSheet: FC<{
   const confirm = useConfirm();
   const buyButton = useRef<HTMLButtonElement>(null);
 
-  // Whoever can change it changes it here; a save waits until something has changed
+  // Whoever can change it sees it first as everyone does, and changes it once they tap
+  // edit. Going through things just added is setting them up, so that starts changing
   const editable = item.canEdit;
+  const [editing, setEditingNow] = useState(() => !!steps);
+  const changing = editable && editing;
   const [draft, setDraft] = useState<ItemInput>(() => draftOf(item));
   const dirty = editable && !sameDraft(draft, draftOf(item));
   // The thing changed underneath (saved, or changed elsewhere): an untouched draft follows.
@@ -552,6 +576,30 @@ export const ItemSheet: FC<{
     );
   }, [item]);
   const valid = !!draft.name.trim();
+
+  // Into changing and back, the sheet grows or shrinks to its new size rather than
+  // jumping, while what's in it fades up in its new form
+  const fromHeight = useRef<number | null>(null);
+  const toggled = useRef(false);
+  const setEditing = (on: boolean) => {
+    if (on === editing) return;
+    toggled.current = true;
+    fromHeight.current = sheet.ref.current?.offsetHeight ?? null;
+    setEditingNow(on);
+  };
+  useLayoutEffect(() => {
+    const el = sheet.ref.current;
+    const from = fromHeight.current;
+    fromHeight.current = null;
+    if (!el || from == null || calm()) return;
+    const to = el.offsetHeight;
+    if (Math.abs(to - from) < 2) return;
+    el.animate([{ height: `${from}px` }, { height: `${to}px` }], {
+      duration: 340,
+      easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)',
+    });
+  }, [editing]);
+
   const save = () => {
     if (!dirty || !valid || edit.isPending) return;
     const id = item.id;
@@ -562,6 +610,8 @@ export const ItemSheet: FC<{
           const now = saved.items.find((i) => i.id === id);
           // Stepped on to the next one while it saved: that one's draft stays
           if (now && shown.current.id === id) setDraft(draftOf(now));
+          // Saved: back to seeing it as everyone does (setting things up keeps going)
+          if (!steps && shown.current.id === id) setEditing(false);
           mark(`changed:${id}`);
           sound.saved();
           note('saved');
@@ -619,11 +669,9 @@ export const ItemSheet: FC<{
       if (e instanceof Error && !isForbidden(e)) note(e.message);
     });
     play({
+      kind: 'buy',
       from: buyButton.current,
       into: () => document.getElementById(BOUGHT_BAR),
-      title: 'bought',
-      name: item.name,
-      sub: 'crossed off for everyone else',
       until: done,
     });
     leave({ quiet: true });
@@ -801,6 +849,30 @@ export const ItemSheet: FC<{
 
   return (
     <Sheet sheet={sheet} labelledBy="wish-item-title">
+      {/* Beside the close button: edit, and done once changing (saving what changed) */}
+      {editable && !steps && (
+        <button
+          type="button"
+          aria-pressed={editing}
+          disabled={editing && dirty && (!valid || edit.isPending)}
+          onClick={() => (editing && dirty ? save() : setEditing(!editing))}
+          className={cn(
+            'wish-press absolute top-3 right-14 z-10 flex items-center gap-1.5 h-9 px-3.5 rounded-full text-sm leading-none cursor-pointer transition-colors duration-200 disabled:opacity-50',
+            editing
+              ? 'bg-(--w-ink) text-(--w-cream)'
+              : 'bg-(--w-card) text-(--w-ink) hover:bg-(--w-banner)',
+          )}
+        >
+          <FontAwesomeIcon
+            key={`icon-${editing}`}
+            icon={editing ? faCheck : faPen}
+            className="wish-swap text-xs"
+          />
+          <span key={`label-${editing}`} className="wish-swap">
+            {editing ? 'done' : 'edit'}
+          </span>
+        </button>
+      )}
       <div
         // Stepped on, the next one slides in from its side, scrolled to its top
         key={steps ? item.id : undefined}
@@ -809,17 +881,22 @@ export const ItemSheet: FC<{
           steps && (steps.dir > 0 ? 'wish-step-next' : 'wish-step-back'),
         )}
       >
-        {editable ? (
-          <EditBody
-            list={list}
-            item={item}
-            draft={draft}
-            onChange={setDraft}
-            onSave={save}
-          />
-        ) : (
-          readOnly
-        )}
+        <div
+          key={changing ? 'changing' : 'seeing'}
+          className={cn(toggled.current && 'wish-edit-swap')}
+        >
+          {changing ? (
+            <EditBody
+              list={list}
+              item={item}
+              draft={draft}
+              onChange={setDraft}
+              onSave={save}
+            />
+          ) : (
+            readOnly
+          )}
+        </div>
         <div className="flex flex-col gap-4 pt-4 px-1">
           <ItemQuestions list={list} item={item} />
 
@@ -832,7 +909,7 @@ export const ItemSheet: FC<{
           {claimError && <Message error>{claimError.message}</Message>}
           {accept.isError && <Message error>{accept.error.message}</Message>}
           {edit.isError && <Message error>{edit.error.message}</Message>}
-          {editable && (
+          {changing && (
             <button
               type="button"
               onClick={() => void takeOff()}

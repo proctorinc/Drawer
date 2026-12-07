@@ -730,6 +730,23 @@
 .wish-swap {
   animation: wish-swap 0.24s ease-out backwards;
 }
+/*
+ * A thing's sheet turning into its fields and back: each part fades up in its new form,
+ * one just after another, while the sheet eases to its new height
+ */
+@keyframes wish-edit-swap {
+  from {
+    opacity: 0;
+    translate: 0 8px;
+    filter: blur(3px);
+  }
+}
+.wish-edit-swap > * {
+  animation: wish-edit-swap 0.34s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+.wish-edit-swap > :nth-child(2) {
+  animation-delay: 0.06s;
+}
 .wish-step-next {
   animation: wish-step-next 0.32s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
 }
@@ -775,42 +792,120 @@
     animation: wish-note-out 0.26s ease-in forwards;
   }
 }
-/* The moment's words and glyph: the ring draws as the color grows, the check once it's done */
-.wish-moment-ring {
-  stroke-dasharray: 1;
-  animation: wish-draw 0.7s 0.15s cubic-bezier(0.4, 0, 0.2, 1) backwards;
+/*
+ * The moments' pictures: wordless, like a phone's tap-to-pay check. Each part waits,
+ * hidden, until the color has filled and the save is in (.is-shown), then plays once.
+ */
+.wish-m
+  :is(
+    .wish-m-pop,
+    .wish-m-lid,
+    .wish-m-badge,
+    .wish-m-drop,
+    .wish-m-row,
+    .wish-m-flower
+  ) {
+  transform-box: fill-box;
+  transform-origin: center;
 }
-.wish-moment-check {
+.wish-m .wish-m-lid {
+  transform-origin: 50% 100%;
+}
+.wish-m-ripple {
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.wish-m-tick {
   stroke-dasharray: 1;
   stroke-dashoffset: 1;
 }
-.wish-moment-flower {
+.wish-moment:not(.is-shown)
+  :is(.wish-m-pop, .wish-m-badge, .wish-m-drop, .wish-m-row, .wish-m-flower) {
   opacity: 0;
 }
-.wish-moment-line {
-  opacity: 0;
-  translate: 0 8px;
-  transition:
-    opacity 0.4s ease-out,
-    translate 0.5s cubic-bezier(0.2, 0.7, 0.2, 1);
+@keyframes wish-m-pop {
+  from {
+    scale: 0.3;
+    opacity: 0;
+  }
+}
+@keyframes wish-m-lid {
+  0%,
+  100% {
+    translate: 0 0;
+    rotate: 0deg;
+  }
+  40% {
+    translate: 0 -9px;
+    rotate: -9deg;
+  }
+  70% {
+    translate: 0 1px;
+    rotate: 2deg;
+  }
+}
+@keyframes wish-m-stamp {
+  0% {
+    scale: 1.8;
+    opacity: 0;
+  }
+  60% {
+    scale: 0.92;
+    opacity: 1;
+  }
+}
+@keyframes wish-m-ripple {
+  from {
+    scale: 1;
+    opacity: 0.7;
+  }
+  to {
+    scale: 1.75;
+    opacity: 0;
+  }
+}
+@keyframes wish-m-drop {
+  0% {
+    translate: 0 -36px;
+    opacity: 0;
+  }
+  55% {
+    translate: 0 4px;
+    opacity: 1;
+  }
+}
+@keyframes wish-m-row {
+  from {
+    translate: 46px 0;
+    opacity: 0;
+  }
 }
 .wish-moment.is-shown {
-  .wish-moment-check {
-    animation: wish-draw 0.4s cubic-bezier(0.5, 0, 0.2, 1) forwards;
+  .wish-m-pop {
+    animation: wish-m-pop 0.5s var(--ease-spring) backwards;
   }
-  .wish-moment-flower {
-    opacity: 1;
+  .wish-m-lid {
+    animation: wish-m-lid 0.6s 0.22s cubic-bezier(0.3, 0.7, 0.3, 1) backwards;
+  }
+  .wish-m-ripple {
+    animation: wish-m-ripple 0.9s cubic-bezier(0.2, 0.6, 0.3, 1) backwards;
+  }
+  .wish-m-badge {
+    animation: wish-m-stamp 0.42s 0.48s cubic-bezier(0.3, 0.7, 0.3, 1.2)
+      backwards;
+  }
+  .wish-m-badge .wish-m-tick {
+    animation: wish-draw 0.32s cubic-bezier(0.5, 0, 0.2, 1) forwards;
+  }
+  .wish-m-drop {
+    animation: wish-m-drop 0.5s cubic-bezier(0.3, 0.7, 0.3, 1) backwards;
+  }
+  .wish-m-row {
+    animation: wish-m-row 0.42s var(--ease-spring) backwards;
+  }
+  .wish-m-flower {
     animation: wish-turn 0.8s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
-  }
-  .wish-moment-line {
-    opacity: 1;
-    translate: 0 0;
-  }
-  .wish-moment-line:nth-child(3) {
-    transition-delay: 0.1s;
-  }
-  .wish-moment-line:nth-child(4) {
-    transition-delay: 0.2s;
   }
 }
 .wish-moment.is-leaving {
@@ -823,6 +918,7 @@
   .wish-swap,
   .wish-step-next,
   .wish-step-back,
+  .wish-edit-swap > *,
   .wish-tick,
   .wish-arrive,
   .wish-touched,
@@ -839,11 +935,10 @@
   .wish-drawer.is-leaving,
   .wish-item-sheet,
   .wish-item-sheet.is-leaving,
-  .wish-moment-ring,
-  .wish-moment-flower {
+  .wish-m *,
+  .wish-moment.is-shown .wish-m * {
     animation: none !important;
   }
-  .wish-moment-line,
   .wish-img {
     translate: none !important;
     scale: none !important;
@@ -852,8 +947,7 @@
   .wish-card:has(> .wish-hit:active) {
     scale: none !important;
   }
-  .wish-moment.is-shown .wish-moment-check {
-    animation: none;
+  .wish-moment.is-shown .wish-m-tick {
     stroke-dashoffset: 0;
   }
 }
@@ -1395,32 +1489,49 @@ body {
     );
   }
 }
+/* --wish-bar-fill as a number, so a jump in it (a cover that stays put fills the bar all at
+   once, with the list's name sliding in under it) eases instead of snapping */
+@property --wish-bar-fill {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 1;
+}
+:root {
+  transition: --wish-bar-fill 300ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+/* The top bar: the page's color, or over a cover as much of it as --wish-bar-fill says
+   (the list page sets it as it scrolls, so it fades in and out with the scroll) */
 .wish-bar {
-  transition: background-color 0.25s ease;
+  background-color: color-mix(
+    in srgb,
+    var(--w-page) calc(var(--wish-bar-fill, 1) * 100%),
+    transparent
+  );
+}
+/* The mark in color, or one color over a cover, crossfading with the bar */
+.wish-mark-color {
+  opacity: var(--wish-bar-fill, 1);
+}
+.wish-mark-mono {
+  opacity: calc(1 - var(--wish-bar-fill, 1));
 }
 /* Over a cover, the top bar's pieces lose their circles and turn light or dark by what's
    behind each one (data-behind, set in src/wish/Cover.tsx); the mark goes one color */
 .wish-theme:has(.wish-cover:not(.is-past)) {
-  & .wish-bar {
-    background-color: transparent;
-  }
   & .wish-bar header {
-    & > :is(button, a),
+    & > :is(button, a):not(.wish-brand),
     & #wish-header-actions > * {
-      background-color: transparent;
-      transition: color 0.25s ease;
+      background-color: color-mix(
+        in srgb,
+        var(--w-card) calc(var(--wish-bar-fill, 1) * 100%),
+        transparent
+      );
     }
     & [data-behind='dark'] {
       color: var(--w-cream);
     }
     & [data-behind='light'] {
       color: var(--w-ink);
-    }
-    & .wish-mark-color {
-      display: none;
-    }
-    & .wish-mark-mono {
-      display: block;
     }
   }
 }
