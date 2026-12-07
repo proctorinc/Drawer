@@ -700,6 +700,26 @@ func TestQuantity(t *testing.T) {
 	}
 }
 
+// Showing a thing's drawing instead of its picture keeps the picture, to swap back to
+func TestDrawn(t *testing.T) {
+	ctx := context.Background()
+	db := newDB(t)
+	pic := "https://example.com/lamp.jpg"
+	id := mustCreate(t, db, NewList{Settings: settings(KindMe, VisibleLink),
+		Items: []ItemInput{{Name: "lamp", Image: pic, Drawn: true}}})
+	item := mustGet(t, db, id, "bo").Items[0]
+	if !item.Drawn || item.Image != pic {
+		t.Fatalf("added drawn: drawn %v, image %q; want true, %q", item.Drawn, item.Image, pic)
+	}
+	if err := EditItem(ctx, db, id, item.ID, "ann", ItemInput{Name: "lamp", Image: pic}); err != nil {
+		t.Fatal(err)
+	}
+	item = mustGet(t, db, id, "bo").Items[0]
+	if item.Drawn || item.Image != pic {
+		t.Errorf("swapped back: drawn %v, image %q; want false, %q", item.Drawn, item.Image, pic)
+	}
+}
+
 func TestDetails(t *testing.T) {
 	ctx := context.Background()
 	db := newDB(t)
@@ -739,26 +759,6 @@ func addIdea(t *testing.T, db *sql.DB, listID, userID, name string) {
 	t.Helper()
 	if err := insertItem(context.Background(), db, listID, userID, ItemInput{Name: name, Quantity: 1}); err != nil {
 		t.Fatal(err)
-	}
-}
-
-// Showing a thing's drawing instead of its picture keeps the picture, to swap back to
-func TestDrawn(t *testing.T) {
-	ctx := context.Background()
-	db := newDB(t)
-	pic := "https://example.com/lamp.jpg"
-	id := mustCreate(t, db, NewList{Settings: settings(KindMe, VisibleLink),
-		Items: []ItemInput{{Name: "lamp", Image: pic, Drawn: true}}})
-	item := mustGet(t, db, id, "bo").Items[0]
-	if !item.Drawn || item.Image != pic {
-		t.Fatalf("added drawn: drawn %v, image %q; want true, %q", item.Drawn, item.Image, pic)
-	}
-	if err := EditItem(ctx, db, id, item.ID, "ann", ItemInput{Name: "lamp", Image: pic}); err != nil {
-		t.Fatal(err)
-	}
-	item = mustGet(t, db, id, "bo").Items[0]
-	if item.Drawn || item.Image != pic {
-		t.Errorf("swapped back: drawn %v, image %q; want false, %q", item.Drawn, item.Image, pic)
 	}
 }
 
