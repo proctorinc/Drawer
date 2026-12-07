@@ -812,6 +812,7 @@ const AddItem: FC<{
           list={list}
           item={current}
           gone={setUp.gone}
+          setUp
           steps={
             ids.length > 1
               ? {

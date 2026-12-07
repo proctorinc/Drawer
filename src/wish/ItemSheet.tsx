@@ -555,7 +555,9 @@ export const ItemSheet: FC<{
   gone?: boolean;
   /** One of a few gone through in turn: arrows to the others, and done on the last */
   steps?: Steps;
-}> = ({ list, item, onClose, gone, steps }) => {
+  /** Opened on things just added (one or several): setting them up, so it starts changing */
+  setUp?: boolean;
+}> = ({ list, item, onClose, gone, steps, setUp }) => {
   const gotIt = useGotIt(list.id);
   const accept = useAcceptIdea(list.id);
   const edit = useEditItem(list.id);
@@ -565,9 +567,9 @@ export const ItemSheet: FC<{
   const buyButton = useRef<HTMLButtonElement>(null);
 
   // Whoever can change it sees it first as everyone does, and changes it once they tap
-  // edit. Going through things just added is setting them up, so that starts changing
+  // edit. Things just added (even just one) are being set up, so that starts changing
   const editable = item.canEdit;
-  const [editing, setEditingNow] = useState(() => !!steps);
+  const [editing, setEditingNow] = useState(() => !!steps || !!setUp);
   const changing = editable && editing;
   const [draft, setDraft] = useState<ItemInput>(() => draftOf(item));
   const dirty = editable && !sameDraft(draft, draftOf(item));
