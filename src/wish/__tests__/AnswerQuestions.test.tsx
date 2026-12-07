@@ -37,6 +37,8 @@ vi.mock('../api', () => ({
   }),
 }));
 vi.mock('../sound', () => ({ open: vi.fn(), close: vi.fn() }));
+// Off production, the app's own questions are asked too; .env isn't always there to say so
+vi.mock('@/config/Config', () => ({ Config: { ENV: 'development' } }));
 
 const item = (id: number, changes: Partial<Item>): Item => ({
   id,
@@ -83,6 +85,24 @@ describe('which questions are open', () => {
     ];
     expect(openCount(askable(list(items)))).toBe(4);
     expect(askable(list(items, 'giver'))).toEqual([]);
+  });
+
+  it("leaves out the app's own questions in production: only givers' are asked", () => {
+    const asked = {
+      id: 9,
+      question: 'which size?',
+      askedBy: null,
+      answer: '',
+      mine: false,
+    };
+    const items = [
+      item(1, { category: 'clothing' }),
+      item(2, { questions: [asked, { ...asked, id: 10, answer: 'M' }] }),
+    ];
+    expect(askable(list(items), false).map((i) => i.id)).toEqual([2]);
+    expect(openCount(askable(list(items), false), false)).toBe(1);
+    // Elsewhere both kinds are asked
+    expect(openCount(askable(list(items), true), true)).toBe(7);
   });
 });
 

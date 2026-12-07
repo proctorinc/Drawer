@@ -5,6 +5,9 @@
 // leaves one of those for later. The app's questions (a sweater's size) are settled either
 // way (a skip is saved as a blank answer, which givers never see). Each answer saves as
 // it's given, so closing halfway keeps what's done.
+//
+// In production only givers' questions are asked here: the app's ones piled up the count
+// until runners took real questions for made-up ones. They're still in a thing's sheet.
 import { useEffect, useRef, useState } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
@@ -29,6 +32,7 @@ import type { AskedQuestion, Item, ItemInput, WishList } from './types';
 import type { CSSProperties, FC } from 'react';
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core';
 import { cn } from '@/utils';
+import { Config } from '@/config/Config';
 
 const MAX_ANSWER = 60;
 /** A giver's question can take a longer answer (server: maxAnswerLen) */
@@ -46,32 +50,39 @@ type Reply = string | null;
 export const unanswered = (item: Item) =>
   item.questions.filter((q) => !q.answer);
 
+/** Whether the app's own questions (a sweater's size) are asked alongside givers' */
+export const APP_QUESTIONS = Config.ENV !== 'production';
+
 /** Whether a thing's app questions are still worth asking: the list's own, still to get */
-const detailAskable = (i: Item) => !i.suggestedBy && !i.extra && !i.claim;
+const detailAskable = (i: Item, app: boolean) =>
+  app && !i.suggestedBy && !i.extra && !i.claim;
 
 /** The things on a list whose runner can still be asked something, and how many */
-export const askable = (list: WishList) =>
+export const askable = (list: WishList, app = APP_QUESTIONS) =>
   list.role === 'admin'
     ? list.items.filter(
-        (i) => i.canEdit && (unanswered(i).length > 0 || detailAskable(i)),
+        (i) => i.canEdit && (unanswered(i).length > 0 || detailAskable(i, app)),
       )
     : [];
 
-const stepsOf = (items: Array<Item>): Array<Step> => [
+const stepsOf = (items: Array<Item>, app = APP_QUESTIONS): Array<Step> => [
   // What givers actually asked comes first
   ...items.flatMap((item) =>
     unanswered(item).map((asked) => ({ kind: 'asked' as const, item, asked })),
   ),
-  ...items.filter(detailAskable).flatMap((item) =>
-    openQuestions(item).map((question) => ({
-      kind: 'detail' as const,
-      item,
-      question,
-    })),
-  ),
+  ...items
+    .filter((i) => detailAskable(i, app))
+    .flatMap((item) =>
+      openQuestions(item).map((question) => ({
+        kind: 'detail' as const,
+        item,
+        question,
+      })),
+    ),
 ];
 
-export const openCount = (items: Array<Item>) => stepsOf(items).length;
+export const openCount = (items: Array<Item>, app = APP_QUESTIONS) =>
+  stepsOf(items, app).length;
 
 /** How many of those are givers' own questions */
 export const askedCount = (items: Array<Item>) =>
@@ -82,7 +93,7 @@ const promptFor = (step: Step) =>
   step.kind === 'asked' ? step.asked.question : promptOf(step.question);
 
 const Thumb: FC<{ item: Item }> = ({ item }) =>
-  item.image ? (
+  item.image && !item.drawn ? (
     <FadeImg
       src={item.image}
       alt=""
@@ -133,9 +144,23 @@ const Progress: FC<{
   goTo: (i: number) => void;
 }> = ({ steps, replies, at, furthest, goTo }) => (
   <div className="flex flex-col gap-1.5">
-    <p className="text-sm italic text-(--w-soft)">
-      {at < steps.length ? `${at + 1} of ${steps.length}` : 'all done'}
-    </p>
+    {/* Back sits up here by the count, out of the way of a phone's keyboard */}
+    <div className="flex items-center gap-1 min-h-8">
+      {at > 0 && (
+        <button
+          type="button"
+          aria-label="back"
+          title="back"
+          onClick={() => goTo(at - 1)}
+          className="wish-press grid place-items-center size-8 -ml-1.5 rounded-full cursor-pointer text-(--w-ink) hover:bg-(--w-banner)"
+        >
+          <FontAwesomeIcon icon={faChevronLeft} className="text-sm" />
+        </button>
+      )}
+      <p className="text-sm italic text-(--w-soft)">
+        {at < steps.length ? `${at + 1} of ${steps.length}` : 'all done'}
+      </p>
+    </div>
     <div
       role="progressbar"
       aria-valuemin={1}
@@ -230,7 +255,7 @@ const Summary: FC<{
   </div>
 );
 
-/** A round arrow in the footer: back, or on; inked when going on saves an answer */
+/** The round arrow on to the next, by the answer box: inked when going on saves an answer */
 const Arrow: FC<{
   icon: IconDefinition;
   label: string;
@@ -243,8 +268,11 @@ const Arrow: FC<{
     aria-label={label}
     title={label}
     onClick={onClick}
+    // Tapped while typing, the box keeps its focus, so the keyboard doesn't drop and pop
+    // back up between questions
+    onMouseDown={(e) => e.preventDefault()}
     className={cn(
-      'wish-press grid place-items-center shrink-0 size-14 rounded-full cursor-pointer transition-colors duration-200',
+      'wish-press grid place-items-center shrink-0 size-11 rounded-full cursor-pointer transition-colors duration-200',
       loud
         ? 'bg-(--w-ink) text-(--w-cream) hover:bg-[#463d36]'
         : 'bg-(--w-card) text-(--w-ink) hover:bg-(--w-banner)',
@@ -296,6 +324,7 @@ export const AnswerQuestions: FC<{
         name: item.name,
         url: item.url,
         image: item.image,
+        drawn: item.drawn,
         price: item.price,
         note: item.note,
         starred: item.starred,
@@ -379,41 +408,19 @@ export const AnswerQuestions: FC<{
       className="h-[80%] sm:h-auto"
       onClose={onClose}
       done={finished || gone}
+      // No bar of buttons while answering: on a phone it'd ride up on the keyboard and
+      // squeeze the question. Back is by the count, on is beside the answer box. Only the
+      // end, with no box to type in, has a button along the bottom.
       footer={
-        // Back on the left, on to the next on the far right: one way forward, which saves
-        // what's typed or, with nothing, skips. A choice tapped moves on by itself.
-        <div className="flex items-center gap-2 w-full">
-          {at > 0 && (
-            <Arrow
-              icon={faChevronLeft}
-              label="back"
-              onClick={() => goTo(at - 1)}
-            />
-          )}
-          {done ? (
-            <Button
-              className="flex-1"
-              icon={faCheck}
-              onClick={() => setFinished(true)}
-            >
-              done
-            </Button>
-          ) : (
-            <Arrow
-              icon={faChevronRight}
-              label={
-                ahead !== null
-                  ? 'next'
-                  : step.kind === 'asked'
-                    ? 'later'
-                    : 'skip'
-              }
-              loud={ahead !== null}
-              onClick={() => reply(ahead)}
-              className="ml-auto"
-            />
-          )}
-        </div>
+        done && (
+          <Button
+            className="flex-1"
+            icon={faCheck}
+            onClick={() => setFinished(true)}
+          >
+            done
+          </Button>
+        )
       }
     >
       <div className="flex flex-col gap-6">
@@ -451,30 +458,48 @@ export const AnswerQuestions: FC<{
                   ))}
                 </div>
               )}
-              {!question?.only && (
-                <form
-                  id="wish-answer"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    reply(ahead);
-                  }}
-                >
-                  <input
-                    ref={input}
-                    aria-label={promptFor(step)}
-                    placeholder={
-                      question
-                        ? (question.placeholder ??
-                          (choices.length ? 'or type it' : 'type it'))
-                        : 'your answer, for every giver to see'
-                    }
-                    maxLength={question ? MAX_ANSWER : MAX_ASKED_ANSWER}
-                    value={typed}
-                    onChange={(e) => setTyped(e.target.value)}
-                    className="wish-field w-full py-2.5 text-base"
-                  />
-                </form>
-              )}
+              {/* One way forward, beside the box like a message's send: it saves what's
+                  typed or, with nothing, skips. A choice tapped moves on by itself. */}
+              <div className="flex items-center gap-2">
+                {!question?.only && (
+                  <form
+                    id="wish-answer"
+                    className="flex-1 min-w-0"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      reply(ahead);
+                    }}
+                  >
+                    <input
+                      ref={input}
+                      aria-label={promptFor(step)}
+                      placeholder={
+                        question
+                          ? (question.placeholder ??
+                            (choices.length ? 'or type it' : 'type it'))
+                          : 'your answer, for every giver to see'
+                      }
+                      maxLength={question ? MAX_ANSWER : MAX_ASKED_ANSWER}
+                      value={typed}
+                      onChange={(e) => setTyped(e.target.value)}
+                      className="wish-field w-full py-2.5 text-base"
+                    />
+                  </form>
+                )}
+                <Arrow
+                  icon={faChevronRight}
+                  label={
+                    ahead !== null
+                      ? 'next'
+                      : step.kind === 'asked'
+                        ? 'later'
+                        : 'skip'
+                  }
+                  loud={ahead !== null}
+                  onClick={() => reply(ahead)}
+                  className="ml-auto"
+                />
+              </div>
             </>
           )}
           {failed && (
