@@ -961,7 +961,7 @@ func admins(ctx context.Context, q querier, listID string) ([]models.User, error
 		JOIN users u ON u.id = a.user_id
 		JOIN wishlists w ON w.id = a.wishlist_id
 		WHERE a.wishlist_id = ?
-		ORDER BY u.id != w.created_by, u.username`, listID)
+		ORDER BY u.id != w.created_by, COALESCE(NULLIF(u.full_name, ''), u.username)`, listID)
 }
 
 // Mine are the lists userID runs; Shared are the ones their friends have shared with them,
