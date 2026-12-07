@@ -25,7 +25,7 @@ import {
 } from '@fortawesome/free-solid-svg-icons';
 import { faStar as faStarOutline } from '@fortawesome/free-regular-svg-icons';
 import { isForbidden, useAcceptIdea, useEditItem, useGotIt } from './api';
-import { STAND_IN_WASH, isStandIn } from './AddThings';
+import { isSearchPicture } from './AddThings';
 import { CategoryArt } from './CategoryArt';
 import { LinkedText } from './LinkedText';
 import { MARK } from './brand';
@@ -82,12 +82,12 @@ const typingIn = (el: EventTarget | null) =>
  * Its picture, small beside its name (what it is matters more than how it looks): the
  * shop's own, a searched-for stand-in, or a drawing of its kind
  */
-const Picture: FC<{
-  item: Pick<Item, 'image' | 'url' | 'drawn' | 'category'>;
-}> = ({ item }) => {
+const Picture: FC<{ item: Pick<Item, 'image' | 'drawn' | 'category'> }> = ({
+  item,
+}) => {
   const [missing, setMissing] = useState(false);
   const shown = !!item.image && !item.drawn && !missing;
-  const standIn = shown && isStandIn(item);
+  const guessed = shown && isSearchPicture(item.image);
   return (
     // On the card's lighter blush: the sheet is the page's rose, and the plate's own rose
     // would all but vanish into it
@@ -97,26 +97,18 @@ const Picture: FC<{
           <FadeImg
             key={item.image}
             src={item.image}
-            alt={standIn ? 'a picture of something like it' : ''}
+            alt={guessed ? 'a picture of something like it' : ''}
             referrerPolicy="no-referrer"
             onError={() => setMissing(true)}
             className="absolute inset-0 size-full object-contain bg-white"
           />
-          {/* The app's flower in the corner, over a petal wash: a stand-in, not the
-              very thing */}
-          {standIn && (
-            <>
-              <span
-                aria-hidden
-                className="absolute inset-0 pointer-events-none"
-                style={{ background: STAND_IN_WASH }}
-              />
-              <img
-                src={MARK}
-                alt=""
-                className="absolute bottom-1.5 right-1.5 size-5 opacity-85"
-              />
-            </>
+          {/* The app's flower in the corner: a stand-in, not the very thing */}
+          {guessed && (
+            <img
+              src={MARK}
+              alt=""
+              className="absolute bottom-1.5 right-1.5 size-5 opacity-85"
+            />
           )}
         </>
       ) : (
@@ -480,7 +472,6 @@ const EditBody: FC<{
               key={draft.drawn ? 'drawn' : 'picture'}
               item={{
                 image: draft.image,
-                url: draft.url,
                 drawn: !!draft.drawn,
                 category: item.category,
               }}
@@ -491,7 +482,7 @@ const EditBody: FC<{
           </button>
         ) : (
           <Picture
-            item={{ image: '', url: '', drawn: false, category: item.category }}
+            item={{ image: '', drawn: false, category: item.category }}
           />
         )}
         <div className="flex-1 min-w-0 flex flex-col gap-2">
@@ -504,7 +495,7 @@ const EditBody: FC<{
               className={cn(
                 'wish-press flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm italic leading-none cursor-pointer transition-colors',
                 draft.starred
-                  ? 'bg-(--w-rose) text-(--w-cream)'
+                  ? 'bg-(--w-gold) text-(--w-ink)'
                   : 'border-[1.5px] border-dashed border-(--w-line) text-(--w-soft) hover:text-(--w-ink)',
               )}
             >
@@ -864,7 +855,7 @@ export const ItemSheet: FC<{
         <Picture item={item} />
         <div className="flex-1 min-w-0 flex flex-col gap-1.5">
           {item.starred && (
-            <span className="self-start flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-(--w-rose) text-(--w-cream) text-sm italic">
+            <span className="self-start flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-(--w-gold) text-sm italic">
               <FontAwesomeIcon icon={faStar} className="text-[0.65rem]" />
               must have
             </span>

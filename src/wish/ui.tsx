@@ -54,14 +54,10 @@ export const firstName = (user: Pick<User, 'username' | 'fullName'>) =>
   user.fullName?.trim().split(/\s+/)[0] || user.username;
 
 /** "Ann", "Ann & Dee", "Ann, Bo & Dee", by first name */
-export const names = (
-  users: Array<Pick<User, 'username' | 'fullName'>>,
-  /** What joins the last two: "&", or "and" in a sentence ("by jenny and jon") */
-  and = '&',
-) => {
+export const names = (users: Array<Pick<User, 'username' | 'fullName'>>) => {
   const list = users.map(firstName);
   if (list.length <= 1) return list.join('');
-  return `${list.slice(0, -1).join(', ')} ${and} ${list[list.length - 1]}`;
+  return `${list.slice(0, -1).join(', ')} & ${list[list.length - 1]}`;
 };
 
 /** "AL" from "Ann Lee"; "A" from a username */
