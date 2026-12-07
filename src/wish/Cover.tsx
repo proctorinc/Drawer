@@ -31,6 +31,24 @@ export const coverFor = (list: WishList) =>
         return src ? { src, y: ART_Y, drawn: true } : null;
       })();
 
+/**
+ * How much of the page's color the top bar has over a cover, 0 (see-through) to 1, as a
+ * CSS variable on the page (set by the list page as it scrolls): the bar, its buttons, the
+ * mark and the phone's own bar all fade with it
+ */
+export const BAR_FILL = '--wish-bar-fill';
+
+const barFill = () => {
+  const fill = parseFloat(
+    document.documentElement.style.getPropertyValue(BAR_FILL),
+  );
+  return Number.isNaN(fill) ? 1 : fill;
+};
+
+/** A color with the page's laid over it, as much as the bar has (fill) */
+const underBar = (rgb: RGB, fill: number): RGB =>
+  [0, 1, 2].map((c) => rgb[c] * (1 - fill) + PAGE[c] * fill) as RGB;
+
 /** Where a page puts its cover: the top of the whole window, behind everything */
 export const COVER_SLOT = 'wish-cover';
 
@@ -140,9 +158,17 @@ const fitPicture = (
  * fill it, under the fade
  */
 const seenOver =
-  (pixels: ImageData, box: DOMRect, y: number, drawn: boolean) =>
+  (
+    pixels: ImageData,
+    box: DOMRect,
+    y: number,
+    drawn: boolean,
+    /** Where the fade is, when it scrolls apart from the picture (FIXED_COVER) */
+    fadeBox: DOMRect = box,
+  ) =>
   (x: number, top: number): RGB => {
-    const t = (top - box.top) / box.height;
+    // Below the fade it's all the page's color
+    const t = (top - fadeBox.top) / fadeBox.height;
     if (t < 0 || t > 1) return PAGE;
     const fit = fitPicture(
       box.width,
@@ -174,6 +200,7 @@ const useToneBehindBar = (
   pixels: ImageData | null,
   y: number,
   drawn: boolean,
+  fade: HTMLDivElement | null,
 ) => {
   useEffect(() => {
     const bar = document.querySelector<HTMLElement>('.wish-bar header');
@@ -190,7 +217,14 @@ const useToneBehindBar = (
     let frame = 0;
     const update = () => {
       frame = 0;
-      const seenAt = seenOver(pixels, cover.getBoundingClientRect(), y, drawn);
+      const box = cover.getBoundingClientRect();
+      const seenAt = seenOver(
+        pixels,
+        box,
+        y,
+        drawn,
+        fade?.getBoundingClientRect() ?? box,
+      );
       for (const piece of pieces()) {
         const r = piece.getBoundingClientRect();
         // An even grid over the piece, averaged
@@ -204,8 +238,10 @@ const useToneBehindBar = (
             );
             for (let c = 0; c < 3; c++) sum[c] += seen[c] / steps ** 2;
           }
+        // Under however much of the bar's own color it has now
+        const behind = underBar(sum, barFill());
         piece.dataset.behind =
-          contrast(LIGHT, sum) > contrast(DARK, sum) ? 'dark' : 'light';
+          contrast(LIGHT, behind) > contrast(DARK, behind) ? 'dark' : 'light';
       }
     };
     const soon = () => {
@@ -224,8 +260,69 @@ const useToneBehindBar = (
       watch.disconnect();
       for (const piece of pieces()) delete piece.dataset.behind;
     };
-  }, [cover, pixels, y, drawn]);
+  }, [cover, pixels, y, drawn, fade]);
 };
+
+const hex = (rgb: RGB) =>
+  '#' + rgb.map((c) => Math.round(c).toString(16).padStart(2, '0')).join('');
+
+/**
+ * The phone's own bar (behind its clock, and the browser's toolbar) takes the color of the
+ * picture at the top of the window, so it runs on from the cover instead of clashing with
+ * it, fading to the page's color as the top bar fills in
+ */
+const useToolbarColor = (
+  cover: HTMLDivElement | null,
+  pixels: ImageData | null,
+  y: number,
+  drawn: boolean,
+  fade: HTMLDivElement | null,
+) => {
+  useEffect(() => {
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (!cover || !pixels || !meta) return;
+    const before = meta.getAttribute('content');
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      // The picture along the very top of the window, averaged across it
+      const box = cover.getBoundingClientRect();
+      const seenAt = seenOver(
+        pixels,
+        box,
+        y,
+        drawn,
+        fade?.getBoundingClientRect() ?? box,
+      );
+      const sum: RGB = [0, 0, 0];
+      const samples = 24;
+      for (let i = 0; i < samples; i++) {
+        const seen = seenAt(box.left + ((i + 0.5) / samples) * box.width, 1);
+        for (let c = 0; c < 3; c++) sum[c] += seen[c] / samples;
+      }
+      meta.setAttribute('content', hex(underBar(sum, barFill())));
+    };
+    const soon = () => {
+      if (!frame) frame = requestAnimationFrame(update);
+    };
+    update();
+    window.addEventListener('scroll', soon, { passive: true });
+    window.addEventListener('resize', soon);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener('scroll', soon);
+      window.removeEventListener('resize', soon);
+      if (before) meta.setAttribute('content', before);
+    };
+  }, [cover, pixels, y, drawn, fade]);
+};
+
+/**
+ * Whether a cover stays put at the top of the window while the list scrolls up over it,
+ * while its fade scrolls up with the list, instead of all of it scrolling away with the
+ * page. The top bar then stays see-through till the list's name is up under it.
+ */
+export const FIXED_COVER = true as boolean;
 
 /** How far the list's name reaches up onto the bottom of its cover, in px */
 const TITLE_OVERLAP = 64;
@@ -252,7 +349,10 @@ export const ListCover: FC<{
   // The picture, once it's in: it spans the window side to side at its own shape
   const [img, setImg] = useState<HTMLImageElement | null>(null);
   const pixels = useMemo(() => (img ? readPixels(img) : null), [img]);
-  useToneBehindBar(box, pixels, y, drawn);
+  // With FIXED_COVER, the fade scrolls with the page over the picture, which stays put
+  const [fade, setFade] = useState<HTMLDivElement | null>(null);
+  useToneBehindBar(box, pixels, y, drawn, fade);
+  useToolbarColor(box, pixels, y, drawn, fade);
   const lineRef = useRef(onTitleLine);
   lineRef.current = onTitleLine;
   // The cover's size, to place the picture in it
@@ -262,7 +362,11 @@ export const ListCover: FC<{
     const measure = () => {
       const rect = box.getBoundingClientRect();
       setSize({ w: rect.width, h: rect.height });
-      lineRef.current?.(rect.bottom + window.scrollY - TITLE_OVERLAP);
+      // A cover that stays put sits at the top of the page however far it's scrolled
+      lineRef.current?.(
+        (FIXED_COVER ? rect.height : rect.bottom + window.scrollY) -
+          TITLE_OVERLAP,
+      );
     };
     measure();
     const watch = new ResizeObserver(measure);
@@ -282,47 +386,70 @@ export const ListCover: FC<{
       : null;
   if (!slot) return null;
   return createPortal(
-    <div
-      ref={setBox}
-      aria-hidden="true"
-      style={{
-        // Its own shape; a drawn background's without its empty bottom
-        aspectRatio: img
-          ? img.naturalWidth / (img.naturalHeight * (drawn ? ART_CROP : 1))
-          : undefined,
-      }}
-      className={cn(
-        // Kept tall enough for the list's name to land on it, and short enough on a wide
-        // screen that the list isn't pushed out of sight; past those it's cropped
-        'wish-cover absolute inset-x-0 top-0 w-full min-h-[18rem] max-h-[22rem] sm:max-h-[30rem] overflow-hidden pointer-events-none',
-        !img && 'h-[22rem]',
-        past && 'is-past',
-      )}
-    >
-      <FadeImg
-        key={src}
-        src={src}
-        alt=""
-        // So its colors can be read to tint the top bar, when it's served from elsewhere
-        crossOrigin="anonymous"
-        onShown={setImg}
+    <>
+      <div
+        ref={setBox}
+        aria-hidden="true"
+        style={{
+          // Its own shape; a drawn background's without its empty bottom
+          aspectRatio: img
+            ? img.naturalWidth / (img.naturalHeight * (drawn ? ART_CROP : 1))
+            : undefined,
+        }}
         className={cn(
-          'absolute max-w-none',
-          !fit && 'inset-0 size-full object-cover',
+          // Kept tall enough for the list's name to land on it, and short enough on a wide
+          // screen that the list isn't pushed out of sight; past those it's cropped
+          'wish-cover inset-x-0 top-0 w-full min-h-[18rem] max-h-[22rem] sm:max-h-[30rem] overflow-hidden pointer-events-none',
+          FIXED_COVER ? 'fixed' : 'absolute',
+          !img && 'h-[22rem]',
+          past && 'is-past',
         )}
-        style={
-          fit && img
-            ? {
-                left: fit.left,
-                top: fit.top,
-                width: img.naturalWidth * fit.scale,
-                height: img.naturalHeight * fit.scale,
-              }
-            : { objectPosition: `50% ${y}%` }
-        }
-      />
-      <Fade drawn={drawn} />
-    </div>,
+      >
+        <FadeImg
+          key={src}
+          src={src}
+          alt=""
+          // So its colors can be read to tint the top bar, when it's served from elsewhere
+          crossOrigin="anonymous"
+          onShown={setImg}
+          className={cn(
+            'absolute max-w-none',
+            !fit && 'inset-0 size-full object-cover',
+          )}
+          style={
+            fit && img
+              ? {
+                  left: fit.left,
+                  top: fit.top,
+                  width: img.naturalWidth * fit.scale,
+                  height: img.naturalHeight * fit.scale,
+                }
+              : { objectPosition: `50% ${y}%` }
+          }
+        />
+        {!FIXED_COVER && <Fade drawn={drawn} />}
+      </div>
+      {/* The fade, as tall as the picture, scrolls up with the list over the picture, and
+      the page's own color under it covers the rest: below the name it's all page */}
+      {FIXED_COVER && (
+        <div
+          aria-hidden="true"
+          className="absolute inset-x-0 top-0 bottom-0 pointer-events-none"
+        >
+          <div
+            ref={setFade}
+            className="relative"
+            style={{ height: size?.h ?? '22rem' }}
+          >
+            <Fade drawn={drawn} />
+          </div>
+          <div
+            className="absolute inset-x-0 bottom-0 bg-(--w-page)"
+            style={{ top: size?.h ?? '22rem' }}
+          />
+        </div>
+      )}
+    </>,
     slot,
   );
 };
