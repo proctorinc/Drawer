@@ -335,9 +335,13 @@ type outgoing struct {
 
 // notices is who's to hear of e, and what each is told
 func notices(ctx context.Context, db *sql.DB, e event) ([]outgoing, error) {
-	var title, kind, forName, forUserID string
-	if err := db.QueryRowContext(ctx, `SELECT title, kind, for_name, COALESCE(for_user, '') FROM wishlists WHERE id = ?`, e.listID).Scan(&title, &kind, &forName, &forUserID); err != nil {
+	var title, kind, forName, forUserID, date string
+	if err := db.QueryRowContext(ctx, `SELECT title, kind, for_name, COALESCE(for_user, ''), COALESCE(occasion_date, '') FROM wishlists WHERE id = ?`, e.listID).Scan(&title, &kind, &forName, &forUserID, &date); err != nil {
 		return nil, err
+	}
+	// A list whose day has passed is over: nobody hears of it any more
+	if ended(date) {
+		return nil, nil
 	}
 	forUser, err := userByID(ctx, db, forUserID)
 	if err != nil {

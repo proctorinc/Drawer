@@ -173,6 +173,17 @@ export const countdownShort = (date: string) => {
   return days === 0 ? 'today' : days > 0 ? `${days}d` : 'ended';
 };
 
+/** The countdown for a line of small print: "18 days left", "1 day left", "today"; "" with no date */
+export const countdownLeft = (date: string) => {
+  if (!date) return '';
+  const days = differenceInCalendarDays(parseISO(date), new Date());
+  return days === 0
+    ? 'today'
+    : days > 0
+      ? `${days} ${days === 1 ? 'day' : 'days'} left`
+      : 'ended';
+};
+
 /** "sat, dec 25 · in 21 days", or "" with no date */
 export const occasionDate = (date: string) => {
   if (!date) return '';

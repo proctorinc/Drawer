@@ -290,16 +290,24 @@ export const TitleBell: FC<{ list: WishList }> = ({ list }) => {
 /** Something's switched on */
 export const anyOn = (notify: Notify) => KEYS.some((k) => notify[k]);
 
-/** In a few words, what you hear about a list */
+/**
+ * In a few words, what you hear about a list, short enough for one line: "bought items",
+ * "bought & new items", "bought, new, & questions"
+ */
 export const notifySummary = (notify: ListNotify, role: Role) => {
   const on = KEYS.filter((k) => notify.on[k] && notify.can[k]);
   if (on.length === 0) return 'off';
   const words = {
-    bought: 'what’s bought',
-    added: 'new things',
+    bought: 'bought',
+    added: 'new',
     questions: role === 'admin' ? 'questions' : 'answers',
   };
-  return on.map((k) => words[k]).join(', ');
+  const said = on.map((k) => words[k]);
+  // "bought" and "new" need a noun when they come last
+  if (on.at(-1) !== 'questions') said[said.length - 1] += ' items';
+  if (said.length === 1) return said[0];
+  if (said.length === 2) return said.join(' & ');
+  return `${said.slice(0, -1).join(', ')}, & ${said.at(-1)}`;
 };
 
 /**

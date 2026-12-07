@@ -111,7 +111,7 @@ export const AndroidInstallTip = () => {
 
 /**
  * Everything you hear from Wishlist in one place: a switch that pauses it all, and the
- * lists you hear about. Each list's choices are changed on the list itself. Until this
+ * lists you hear about (not ones that have ended). Each list's choices are changed on the list itself. Until this
  * device has notifications it's only a button to turn them on. Only Wishlist's: the
  * Daily Doodle's are its own.
  */
@@ -122,7 +122,10 @@ const NotificationsPage = () => {
   if (settings.isError)
     return <Message error>{settings.error.message}</Message>;
   const { paused } = settings.data;
-  const lists = settings.data.lists.filter((l) => hearing(l.notify));
+  // A list whose day has passed sends nothing more, so it isn't one you hear about
+  const lists = settings.data.lists.filter(
+    (l) => !l.ended && hearing(l.notify),
+  );
   return (
     <div className="wish-page flex flex-col gap-8 w-full pb-10">
       <h1 className="text-[2.4rem] leading-[1.05] text-(--w-deep)">

@@ -22,7 +22,13 @@ import {
 } from '@fortawesome/free-solid-svg-icons';
 import { BAR_FILL, FIXED_COVER, ListCover, coverFor } from './Cover';
 import { isNotFound, useAddItems, useList, useRemoveItem } from './api';
-import { AddThings, isSearchPicture, seedAddThings } from './AddThings';
+import {
+  AddThings,
+  STAND_IN_WASH,
+  isSearchPicture,
+  isStandIn,
+  seedAddThings,
+} from './AddThings';
 import {
   AnswerQuestions,
   askable,
@@ -459,11 +465,13 @@ const ItemCard: FC<{ list: WishList; item: Item }> = ({ list, item }) => {
   const struck = isBought(item) && !(justBought && momentUp);
   const justAdded = isFresh(`added:${item.id}`);
   const justChanged = isFresh(`changed:${item.id}`);
-  // A searched-for picture shows the kind of thing, not the thing: the app's flower sits
-  // small in its corner to say so. With no picture at all, the plate holds a drawing of
-  // its kind instead.
+  // A searched-for picture of a thing without a link shows the kind of thing, not the
+  // thing: the app's flower sits small in its corner and a petal wash rises from its
+  // bottom to say so. One for a thing with a link is the very thing, and shows plain.
+  // With no picture at all, the plate holds a drawing of its kind instead.
   const showsPicture = !!item.image && !item.drawn && !noPicture;
   const guessed = showsPicture && isSearchPicture(item.image);
+  const standIn = guessed && isStandIn(item);
   const hasPicture = showsPicture && !guessed;
 
   // Every card has a picture up top and its name underneath; a thing without a
@@ -485,7 +493,7 @@ const ItemCard: FC<{ list: WishList; item: Item }> = ({ list, item }) => {
           <FadeImg
             key={item.image}
             src={item.image}
-            alt="a picture of something like it"
+            alt={standIn ? 'a picture of something like it' : ''}
             loading="lazy"
             referrerPolicy="no-referrer"
             onShown={(img) =>
@@ -495,12 +503,22 @@ const ItemCard: FC<{ list: WishList; item: Item }> = ({ list, item }) => {
             onError={() => setNoPicture(true)}
             className="absolute inset-0 size-full object-cover bg-white"
           />
-          {/* The app's flower, small in the corner: a stand-in, not the very thing */}
-          <img
-            src={MARK}
-            alt=""
-            className="absolute bottom-2 right-2 size-6 opacity-85"
-          />
+          {/* The app's flower, small in the corner, over a petal wash: a stand-in, not
+              the very thing */}
+          {standIn && (
+            <>
+              <span
+                aria-hidden
+                className="absolute inset-0 pointer-events-none"
+                style={{ background: STAND_IN_WASH }}
+              />
+              <img
+                src={MARK}
+                alt=""
+                className="absolute bottom-2 right-2 size-6 opacity-85"
+              />
+            </>
+          )}
         </>
       ) : (
         <CategoryArt category={item.category} className="w-2/5 max-w-28" />

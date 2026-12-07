@@ -18,7 +18,7 @@ import {
   listOwners,
   names,
 } from './ui';
-import { KINDS, countdown, occasionDay } from './words';
+import { KINDS, countdownLeft, occasionDay } from './words';
 import type { ListSummary } from './types';
 import type { FC } from 'react';
 import useAuth from '@/auth/hooks/useAuth';
@@ -30,8 +30,8 @@ const ListCard: FC<{ list: ListSummary; index: number }> = ({
 }) => {
   const myId = useAuth().user?.id;
   const kind = KINDS.find((k) => k.kind === list.kind)!;
-  const when = countdown(list.date);
-  // A list for a friend: they're who it's for, not one of who it's from
+  const when = countdownLeft(list.date);
+  // A list for a friend: they're who it's for, not one of who it's by
   const from = list.admins.filter((a) => a.id !== list.forUser?.id);
   const whose =
     list.role === 'admin'
@@ -41,8 +41,8 @@ const ListCard: FC<{ list: ListSummary; index: number }> = ({
           ? `with ${names(listOwners(list).filter((a) => a.id !== myId))}`
           : 'yours'
       : list.kind === 'someone'
-        ? `for ${list.forName}, from ${names(from)}`
-        : `from ${names(listOwners(list))}`;
+        ? `for ${list.forName}, by ${names(from, 'and')}`
+        : `by ${names(listOwners(list), 'and')}`;
   return (
     // The lists come in one after another
     <li
@@ -66,19 +66,27 @@ const ListCard: FC<{ list: ListSummary; index: number }> = ({
           <span className="text-xl leading-tight truncate text-(--w-deep)">
             <ListTitle list={list} />
           </span>
-          <span className="flex items-center gap-1.5 text-sm text-(--w-soft) truncate">
+          {/* Wraps to a second line when it's long, breaking between its parts, each
+              of which stays whole; the dot stays at the end of the line it ends */}
+          <span className="text-sm leading-snug text-(--w-soft) line-clamp-2">
             {whose}
-            {list.role === 'admin' &&
-              ` · ${list.itemCount} ${list.itemCount === 1 ? 'thing' : 'things'}`}
-          </span>
-          {when && (
-            <span
-              title={occasionDay(list.date)}
-              className="text-sm italic text-(--w-soft)"
-            >
-              {when}
+            <span className="whitespace-nowrap">{' ·'}</span>{' '}
+            <span className="whitespace-nowrap">
+              {`${list.itemCount} ${list.itemCount === 1 ? 'thing' : 'things'}`}
+              {when && ' ·'}
             </span>
-          )}
+            {when && (
+              <>
+                {' '}
+                <span
+                  title={occasionDay(list.date)}
+                  className="whitespace-nowrap"
+                >
+                  {when}
+                </span>
+              </>
+            )}
+          </span>
         </span>
         <FontAwesomeIcon
           icon={faChevronRight}

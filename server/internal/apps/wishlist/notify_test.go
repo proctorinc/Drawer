@@ -215,6 +215,26 @@ func TestGiversNeverHearWhatsBought(t *testing.T) {
 	}
 }
 
+// A list whose day has passed tells nobody anything, whatever they've switched on
+func TestEndedListsAreQuiet(t *testing.T) {
+	ctx := context.Background()
+	db := newDB(t)
+	id := mustCreate(t, db, NewList{Settings: settings(KindMe, VisibleFriends), AdminSees: AdminSees{"ann": SeeEverything}, Items: []ItemInput{{Name: "book"}}})
+	if _, err := SetNotify(ctx, db, id, "bo", Notify{Added: true, Questions: true}); err != nil {
+		t.Fatal(err)
+	}
+	added := event{kind: eventAdded, listID: id, actorID: "ann", itemName: "kite", count: 1}
+	if got := told(t, db, added); len(got) != 1 {
+		t.Fatalf("before it ended: %v", got)
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE wishlists SET occasion_date = '2000-01-01' WHERE id = ?`, id); err != nil {
+		t.Fatal(err)
+	}
+	if got := told(t, db, added); len(got) != 0 {
+		t.Fatalf("after it ended: %v", got)
+	}
+}
+
 // What's picked as a list is made is what its maker hears; picking nothing is everything
 func TestNotifyPickedAtMaking(t *testing.T) {
 	db := newDB(t)
