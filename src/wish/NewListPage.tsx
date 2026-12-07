@@ -257,27 +257,10 @@ const NewListPage = () => {
           draft.visibility === 'chosen' ? draft.viewers.map((u) => u.id) : [],
       },
       {
-        // Made: the card's cream fills the screen from the button with the flower
+        // Made: the petal color fills the screen from the button with the flower
         // turning into place, and the new list is there underneath as it goes
         onSuccess: (list) => {
-          play({
-            from: makeButton.current,
-            tone: 'cream',
-            glyph: 'flower',
-            // Set the way the list's own page sets it: its last word in italics
-            title: (() => {
-              const words = list.title.trim().split(/\s+/);
-              return words.length < 2 ? (
-                list.title
-              ) : (
-                <>
-                  {words.slice(0, -1).join(' ')}{' '}
-                  <i>{words[words.length - 1]}</i>
-                </>
-              );
-            })(),
-            sub: 'ready to share',
-          });
+          play({ kind: 'made', from: makeButton.current });
           void navigate({
             to: '/wish/$id',
             params: { id: list.id },

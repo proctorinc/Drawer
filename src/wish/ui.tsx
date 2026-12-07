@@ -21,7 +21,7 @@ import {
   faTriangleExclamation,
   faXmark,
 } from '@fortawesome/free-solid-svg-icons';
-import { MARK } from './brand';
+import { MARK, PETAL } from './brand';
 import { calm } from './motion';
 import * as sound from './sound';
 import { storeIcon } from './stores';
@@ -237,8 +237,6 @@ export const UnderHeader: FC<{ children: ReactNode }> = ({ children }) => {
 
 /** One turn of the loading flower, in ms */
 const SPIN_MS = 1600;
-/** The mark's petal color, which floods the screen as the loader leaves */
-const PETAL = '#cf7f6a';
 
 /** How many loaders are showing right now; the one overlay stays while any are */
 let loaders = 0;

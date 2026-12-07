@@ -679,14 +679,6 @@ const ADD_MODES: Record<
   },
 };
 
-/** The names of a few things, said in a line: "socks, a book & tickets", "socks, a book & 4 more" */
-const namesOf = (said: Array<string>) => {
-  if (said.length <= 1) return said[0] ?? '';
-  if (said.length <= 3)
-    return `${said.slice(0, -1).join(', ')} & ${said.at(-1)}`;
-  return `${said.slice(0, 2).join(', ')} & ${said.length - 2} more`;
-};
-
 /** Things just added, gone through one at a time in their sheet to set them up */
 type SetUpRun = { ids: Array<number>; at: number; dir: 1 | -1 };
 
@@ -745,12 +737,8 @@ const AddItem: FC<{
     if (!got) {
       done.catch(() => {});
       play({
-        tone: 'cream',
         kind: 'add',
-        title: items.length === 1 ? 'added' : `added ${items.length} things`,
-        name: namesOf(items.map((i) => i.name)),
-        sub:
-          items.length === 1 ? "now let's set it up" : "now let's set them up",
+        count: items.length,
         until: done,
         then: gone,
       });
@@ -759,10 +747,8 @@ const AddItem: FC<{
     if (got) {
       done.catch(() => {});
       play({
+        kind: 'buy',
         into: () => document.getElementById(BOUGHT_BAR),
-        title: 'bought',
-        name: items.length === 1 ? items[0].name : `${items.length} things`,
-        sub: 'posted, so nobody doubles up',
         until: done,
       });
     }
