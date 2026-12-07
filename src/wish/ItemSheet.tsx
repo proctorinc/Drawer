@@ -25,7 +25,7 @@ import {
 } from '@fortawesome/free-solid-svg-icons';
 import { faStar as faStarOutline } from '@fortawesome/free-regular-svg-icons';
 import { isForbidden, useAcceptIdea, useEditItem, useGotIt } from './api';
-import { isSearchPicture } from './AddThings';
+import { STAND_IN_WASH, isStandIn } from './AddThings';
 import { CategoryArt } from './CategoryArt';
 import { LinkedText } from './LinkedText';
 import { MARK } from './brand';
@@ -82,12 +82,12 @@ const typingIn = (el: EventTarget | null) =>
  * Its picture, small beside its name (what it is matters more than how it looks): the
  * shop's own, a searched-for stand-in, or a drawing of its kind
  */
-const Picture: FC<{ item: Pick<Item, 'image' | 'drawn' | 'category'> }> = ({
-  item,
-}) => {
+const Picture: FC<{
+  item: Pick<Item, 'image' | 'url' | 'drawn' | 'category'>;
+}> = ({ item }) => {
   const [missing, setMissing] = useState(false);
   const shown = !!item.image && !item.drawn && !missing;
-  const guessed = shown && isSearchPicture(item.image);
+  const standIn = shown && isStandIn(item);
   return (
     // On the card's lighter blush: the sheet is the page's rose, and the plate's own rose
     // would all but vanish into it
@@ -97,18 +97,26 @@ const Picture: FC<{ item: Pick<Item, 'image' | 'drawn' | 'category'> }> = ({
           <FadeImg
             key={item.image}
             src={item.image}
-            alt={guessed ? 'a picture of something like it' : ''}
+            alt={standIn ? 'a picture of something like it' : ''}
             referrerPolicy="no-referrer"
             onError={() => setMissing(true)}
             className="absolute inset-0 size-full object-contain bg-white"
           />
-          {/* The app's flower in the corner: a stand-in, not the very thing */}
-          {guessed && (
-            <img
-              src={MARK}
-              alt=""
-              className="absolute bottom-1.5 right-1.5 size-5 opacity-85"
-            />
+          {/* The app's flower in the corner, over a petal wash: a stand-in, not the
+              very thing */}
+          {standIn && (
+            <>
+              <span
+                aria-hidden
+                className="absolute inset-0 pointer-events-none"
+                style={{ background: STAND_IN_WASH }}
+              />
+              <img
+                src={MARK}
+                alt=""
+                className="absolute bottom-1.5 right-1.5 size-5 opacity-85"
+              />
+            </>
           )}
         </>
       ) : (
@@ -472,6 +480,7 @@ const EditBody: FC<{
               key={draft.drawn ? 'drawn' : 'picture'}
               item={{
                 image: draft.image,
+                url: draft.url,
                 drawn: !!draft.drawn,
                 category: item.category,
               }}
@@ -482,7 +491,7 @@ const EditBody: FC<{
           </button>
         ) : (
           <Picture
-            item={{ image: '', drawn: false, category: item.category }}
+            item={{ image: '', url: '', drawn: false, category: item.category }}
           />
         )}
         <div className="flex-1 min-w-0 flex flex-col gap-2">

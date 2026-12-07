@@ -26,6 +26,7 @@ import {
   useConfirm,
   useSheet,
 } from './ui';
+import { PETAL } from './brand';
 import type { ParsedItem } from './parseItems';
 import type { ItemInput } from './types';
 import type { FC, ReactNode } from 'react';
@@ -84,6 +85,19 @@ export const isSearchPicture = (image: string) => {
   }
 };
 const SEARCH_HOSTS = new Set(['api.openverse.org', 'imgs.search.brave.com']);
+
+/**
+ * A searched-for picture that only stands in for the thing: one for a thing with a link
+ * was searched for by its shop's own product name, so it's the very thing, not a likeness
+ */
+export const isStandIn = (item: { image: string; url: string }) =>
+  isSearchPicture(item.image) && !item.url.trim();
+
+/**
+ * Over a stand-in, a faint wash of the flower's petal color rising from the bottom, gone
+ * by halfway: enough to tell it from a picture of the thing itself
+ */
+export const STAND_IN_WASH = `linear-gradient(to top, ${PETAL}40, ${PETAL}00 50%)`;
 
 // ---- looking things up ----
 
@@ -286,7 +300,7 @@ const Row: FC<{
         onClick={() => onEdit({ starred: !starred })}
         className={cn(
           'grid place-items-center shrink-0 size-9 rounded-full cursor-pointer transition-colors',
-          starred ? 'text-[#c99a1e]' : 'text-(--w-line) hover:text-(--w-soft)',
+          starred ? 'text-(--w-rose)' : 'text-(--w-line) hover:text-(--w-soft)',
         )}
       >
         <FontAwesomeIcon icon={starred ? faStar : faStarOutline} />
