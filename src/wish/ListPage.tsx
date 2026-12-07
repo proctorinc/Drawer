@@ -277,7 +277,7 @@ const ListTools: FC<{ list: WishList }> = ({ list }) => {
   const confirm = useConfirm();
   const myId = useAuth().user?.id ?? '';
   const others = list.admins.filter((a) => a.id !== myId);
-  const canShare = list.linkShared || list.visibility !== 'chosen';
+  const canShare = list.linkShared || list.visibility === 'friends';
   const shareIt = async () => {
     if (
       !list.linkShared &&
@@ -334,9 +334,14 @@ const listFacts = (list: WishList) => {
       list.visibility === 'chosen'
         ? `just ${names(list.viewers)}`
         : 'your friends';
-    const seenBy = list.linkShared
-      ? `${friends} and anyone with the link can see it`
-      : `${friends} can see it`;
+    const seenBy =
+      list.visibility === 'none'
+        ? list.linkShared
+          ? 'just people with the link can see it'
+          : `only ${youAll(list.admins.length)} can see it`
+        : list.linkShared
+          ? `${friends} and anyone with the link can see it`
+          : `${friends} can see it`;
     const claims =
       list.youSee === 'nothing'
         ? `${you} won't see what's taken or who's getting it`

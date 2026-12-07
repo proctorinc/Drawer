@@ -16,6 +16,7 @@ import {
   KIND_DEFAULTS,
   LINK_SHARING,
   VISIBILITY,
+  visibilityLook,
   youAll,
 } from './words';
 import {
@@ -578,13 +579,16 @@ export const VisibilityStep: FC<StepProps> = ({ draft, change }) => (
       className="flex flex-col gap-3"
     >
       {(Object.keys(VISIBILITY) as Array<Visibility>).map((visibility) => {
-        const { icon, title, description } = VISIBILITY[visibility];
+        const { icon, title } = visibilityLook(visibility, draft.linkShared);
         return (
           <ChoiceCard
             key={visibility}
             icon={icon}
             title={title}
-            description={description(runningWithYou(draft).length > 0)}
+            description={VISIBILITY[visibility].description(
+              runningWithYou(draft).length > 0,
+              draft.linkShared,
+            )}
             selected={draft.visibility === visibility}
             onSelect={() => change({ visibility })}
           />
@@ -602,7 +606,8 @@ export const VisibilityStep: FC<StepProps> = ({ draft, change }) => (
         />
       </div>
     )}
-    <div className="pt-3">
+    {/* Not one of the choices above but a switch of its own, set a little apart */}
+    <div className="pt-7">
       <SwitchCard
         icon={LINK_SHARING.icon}
         title={LINK_SHARING.title}

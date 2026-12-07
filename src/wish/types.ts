@@ -5,10 +5,10 @@ import type { User } from '@/api/Api';
 export type ListKind = 'me' | 'someone' | 'us';
 
 /**
- * Which friends see a list on their home pages: all the admins' friends, or just the
- * ones picked. Anyone else sees it only when its link is shared (linkShared).
+ * Which friends see a list on their home pages: all the admins' friends, just the ones
+ * picked, or none of them. Anyone else sees it only when its link is shared (linkShared).
  */
-export type Visibility = 'friends' | 'chosen';
+export type Visibility = 'friends' | 'chosen' | 'none';
 
 /** What one of a list's admins sees of what's been claimed */
 export type AdminsSee = 'everything' | 'taken' | 'nothing';

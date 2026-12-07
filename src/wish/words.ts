@@ -6,6 +6,7 @@ import {
   faEyeLowVision,
   faGift,
   faLink,
+  faLock,
   faUser,
   faUserCheck,
   faUserGroup,
@@ -75,7 +76,7 @@ export const VISIBILITY: Record<
   {
     icon: IconDefinition;
     title: string;
-    description: (team: boolean) => string;
+    description: (team: boolean, linkShared: boolean) => string;
   }
 > = {
   friends: {
@@ -89,7 +90,26 @@ export const VISIBILITY: Record<
     title: 'just friends I pick',
     description: () => 'only people you pick.',
   },
+  none: {
+    icon: faLock,
+    title: 'no one',
+    description: (team, linkShared) =>
+      linkShared
+        ? 'only people you send the link to.'
+        : team
+          ? 'just the people running it, till you share its link.'
+          : 'just you, till you share its link.',
+  },
 };
+
+/**
+ * What who can see a list is called and drawn with: no one, once its link is shared, is
+ * whoever gets the link
+ */
+export const visibilityLook = (visibility: Visibility, linkShared: boolean) =>
+  visibility === 'none' && linkShared
+    ? { icon: faLink, title: 'just link recipients' }
+    : VISIBILITY[visibility];
 
 /** Sharing a list's link with anyone, friends or not: a switch beside VISIBILITY */
 export const LINK_SHARING = {

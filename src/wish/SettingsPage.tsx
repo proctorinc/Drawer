@@ -17,6 +17,7 @@ import { artSrc, autoArtMatch, listArtName } from './covers/art';
 import { artName, matchedOn } from './covers/categories';
 import { useSheetParam } from './sheetParam';
 import {
+  DeviceNote,
   NotifyChoices,
   notifySummary,
   useNotifyChange,
@@ -57,7 +58,7 @@ import {
   useWide,
 } from './ui';
 import { BackgroundPicker } from './BackgroundPage';
-import { KINDS, LINK_SHARING, VISIBILITY, occasionDate } from './words';
+import { KINDS, LINK_SHARING, occasionDate, visibilityLook } from './words';
 import { isFresh, mark, useNote } from './motion';
 import * as sound from './sound';
 import type { Draft } from './steps';
@@ -237,6 +238,7 @@ const useSettingForm = (list: WishList, setting: Setting) => {
       title: 'notifications',
       body: (
         <div className="flex flex-col gap-4">
+          <DeviceNote />
           <NotifyChoices
             notify={{ on: notify, can: list.notify.can }}
             role="admin"
@@ -458,7 +460,7 @@ const Settings: FC<{ list: WishList }> = ({ list }) => {
   const saved = toDraft(list, myId);
   const team = runningWithYou(saved);
   const kind = KINDS.find((k) => k.kind === saved.kind)!;
-  const visibility = VISIBILITY[saved.visibility];
+  const visibility = visibilityLook(saved.visibility, saved.linkShared);
   const surprise = surpriseSummary(saved);
   const me = list.admins.filter((a) => a.id === myId);
   // Whose a list for "us" is, besides you
@@ -551,7 +553,8 @@ const Settings: FC<{ list: WishList }> = ({ list }) => {
       label: 'who can see it',
       value: visibility.title,
       detail:
-        saved.visibility === 'chosen' || saved.linkShared ? (
+        saved.visibility === 'chosen' ||
+        (saved.linkShared && saved.visibility !== 'none') ? (
           <span className="flex flex-col gap-1">
             {saved.visibility === 'chosen' && (
               <span className="flex items-center gap-2">

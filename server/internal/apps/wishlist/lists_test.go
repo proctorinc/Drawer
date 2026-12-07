@@ -102,6 +102,38 @@ func TestWhoCanSee(t *testing.T) {
 	}
 }
 
+// No one: only the people running it see it, or whoever has its link once that's shared.
+// It's kept as picked friends with nobody picked, and reads back as no one.
+func TestVisibleNone(t *testing.T) {
+	ctx := context.Background()
+	db := newDB(t)
+	s := settings(KindMe, VisibleNone)
+	id := mustCreate(t, db, NewList{Settings: s, Viewers: []string{"dee"}, Items: []ItemInput{{Name: "book"}}})
+	if got := mustGet(t, db, id, "ann"); got.Visibility != VisibleNone || len(got.Viewers) != 0 {
+		t.Errorf("as made: %q, viewers %+v", got.Visibility, got.Viewers)
+	}
+	if mine, _ := Mine(ctx, db, "ann"); len(mine) != 1 || mine[0].Visibility != VisibleNone {
+		t.Errorf("ann's lists: %+v", mine)
+	}
+	for _, user := range []string{"bo", "dee"} {
+		if _, err := Get(ctx, db, id, user); !errors.Is(err, ErrNotFound) {
+			t.Errorf("%s opening a list no one sees: %v", user, err)
+		}
+		if shared, _ := Shared(ctx, db, user); len(shared) != 0 {
+			t.Errorf("%s's shared lists: %+v", user, shared)
+		}
+	}
+
+	// Its link shared: whoever has it gets in, and it's still no one
+	s.LinkShared = true
+	if err := Change(ctx, db, id, "ann", Update{Settings: s, Admins: []string{}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := mustGet(t, db, id, "bo"); got.Visibility != VisibleNone || !got.LinkShared {
+		t.Errorf("with its link: %q, shared %v", got.Visibility, got.LinkShared)
+	}
+}
+
 // Sharing the link is its own switch: a list just for picked friends can still go out by
 // its link, and turning it off takes it back from whoever only had the link
 func TestLinkShared(t *testing.T) {
