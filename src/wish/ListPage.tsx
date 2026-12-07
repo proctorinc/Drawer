@@ -589,7 +589,7 @@ const ItemCard: FC<{ list: WishList; item: Item }> = ({ list, item }) => {
             </ul>
           )}
           {item.note && (
-            <p className="text-sm leading-snug italic text-(--w-soft) break-words">
+            <p className="line-clamp-3 text-sm leading-snug italic text-(--w-soft) break-words">
               {item.note}
             </p>
           )}
