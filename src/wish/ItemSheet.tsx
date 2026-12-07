@@ -13,6 +13,7 @@ import {
   faArrowsRotate,
   faCartShopping,
   faCheck,
+  faChevronDown,
   faGift,
   faLightbulb,
   faLink,
@@ -20,6 +21,7 @@ import {
   faSpinner,
   faStar,
   faTrash,
+  faXmark,
 } from '@fortawesome/free-solid-svg-icons';
 import { faStar as faStarOutline } from '@fortawesome/free-regular-svg-icons';
 import { isForbidden, useAcceptIdea, useEditItem, useGotIt } from './api';
@@ -204,6 +206,10 @@ const GrowingText: FC<TextareaHTMLAttributes<HTMLTextAreaElement>> = ({
   );
 };
 
+/** An unanswered question's answer: a dashed outline that says so */
+const EMPTY =
+  'px-3 py-1 rounded-full border-[1.5px] border-dashed border-(--w-line) text-right italic text-(--w-soft)';
+
 /**
  * Its answers, laid out as a giver sees them (each question beside its answer), but every
  * answer is a field to tap. A question with answers to pick shows them under it once it's
@@ -217,6 +223,8 @@ const AnswerRows: FC<{
   onChange: (details: Partial<Record<string, string>>) => void;
 }> = ({ item, linked, details, onChange }) => {
   const [open, setOpen] = useState<string | null>(null);
+  // The question being typed into, which shows its example
+  const [typing, setTyping] = useState<string | null>(null);
   const own = questionsFor(item.category, linked);
   // Answers from when it was another kind still show, to change or clear
   const left = detailAnswers(item.details, item.category).filter(
@@ -247,12 +255,22 @@ const AnswerRows: FC<{
           const choices = q.choices ?? [];
           const id = `wish-answer-${item.id}-${q.key}`;
           return (
-            <div key={q.key} className="flex flex-col px-4 py-2.5">
+            <div
+              key={q.key}
+              // A tap anywhere on the row opens it: a pick to choose from, a field to type in
+              onClick={(e) => {
+                if ((e.target as HTMLElement).closest('button, input, label'))
+                  return;
+                if (q.only) setOpen(open === q.key ? null : q.key);
+                else document.getElementById(id)?.focus();
+              }}
+              className="flex flex-col px-4 py-2.5 cursor-pointer"
+            >
               <div className="flex items-center justify-between gap-4">
                 <dt className="shrink-0 max-w-[55%] text-(--w-soft) leading-snug">
                   <label htmlFor={id}>{q.ask}</label>
                 </dt>
-                <dd className="flex-1 min-w-0">
+                <dd className="flex-1 min-w-0 flex items-center justify-end gap-1">
                   {q.only ? (
                     <button
                       id={id}
@@ -260,22 +278,71 @@ const AnswerRows: FC<{
                       aria-expanded={open === q.key}
                       onClick={() => setOpen(open === q.key ? null : q.key)}
                       className={cn(
-                        'block w-full py-1 text-right leading-snug cursor-pointer',
-                        !answer && 'italic text-(--w-soft)/80',
+                        'leading-snug cursor-pointer',
+                        answer ? 'py-1 text-right' : EMPTY,
                       )}
                     >
-                      {answer || 'tap to pick'}
+                      {answer || 'not answered'}
                     </button>
                   ) : (
                     <input
                       id={id}
                       value={answer}
                       maxLength={60}
-                      placeholder={q.placeholder ?? 'tap to answer'}
-                      onFocus={() => setOpen(q.key)}
+                      // Its example only while typing: until then it says it's unanswered
+                      placeholder={
+                        typing === q.key
+                          ? (q.placeholder ?? 'your answer')
+                          : 'not answered'
+                      }
+                      // Tapped, its answer is all selected: to type over, or clear
+                      onFocus={(e) => {
+                        const field = e.currentTarget;
+                        // After the tap's own mouseup, which would put a caret instead
+                        requestAnimationFrame(() => field.select());
+                        setOpen(q.key);
+                        setTyping(q.key);
+                      }}
+                      onBlur={() => setTyping((t) => (t === q.key ? null : t))}
                       onChange={(e) => set(q.key, e.target.value)}
-                      className="w-full px-2 py-1 -mr-2 text-right leading-snug bg-transparent rounded-lg outline-none transition-colors focus:bg-(--w-banner) placeholder:italic placeholder:text-(--w-soft)/70"
+                      className={cn(
+                        'min-w-0 leading-snug outline-none transition-colors placeholder:italic placeholder:text-(--w-soft)/80',
+                        answer
+                          ? 'w-full px-2 py-1 text-right bg-transparent rounded-lg focus:bg-(--w-banner)'
+                          : cn(
+                              EMPTY,
+                              'w-full focus:border-solid focus:bg-(--w-banner)',
+                            ),
+                      )}
                     />
+                  )}
+                  {/* Closed: a mark that the row opens, a chevron to choices, a pen to
+                      typing */}
+                  {open !== q.key && (
+                    <span
+                      aria-hidden="true"
+                      className="shrink-0 grid place-items-center size-7 -mr-1.5 text-[0.7rem] text-(--w-line)"
+                    >
+                      <FontAwesomeIcon
+                        icon={choices.length > 0 ? faChevronDown : faPen}
+                      />
+                    </span>
+                  )}
+                  {/* Answered and tapped: an x to clear it, which takes it off what
+                      givers see */}
+                  {answer && open === q.key && (
+                    <button
+                      type="button"
+                      aria-label={`clear ${q.ask}`}
+                      title="clear"
+                      onClick={() => {
+                        set(q.key, '');
+                        setOpen(null);
+                      }}
+                      className="shrink-0 grid place-items-center size-7 -mr-1.5 rounded-full text-xs text-(--w-soft) hover:bg-(--w-banner) hover:text-(--w-ink) cursor-pointer"
+                    >
+                      <FontAwesomeIcon icon={faXmark} />
+                    </button>
                   )}
                 </dd>
               </div>
@@ -573,6 +640,8 @@ export const ItemSheet: FC<{
   const changing = editable && editing;
   const [draft, setDraft] = useState<ItemInput>(() => draftOf(item));
   const dirty = editable && !sameDraft(draft, draftOf(item));
+  // Bumped on save: the answer rows start over, every question folded away
+  const [saves, setSaves] = useState(0);
   // The thing changed underneath (saved, or changed elsewhere): an untouched draft follows.
   // Stepped on to another thing, the draft is that one's
   const shown = useRef(item);
@@ -613,6 +682,7 @@ export const ItemSheet: FC<{
   const save = () => {
     if (!dirty || !valid || edit.isPending) return;
     const id = item.id;
+    setSaves((n) => n + 1);
     edit.mutate(
       { itemId: id, item: draft },
       {
@@ -837,21 +907,33 @@ export const ItemSheet: FC<{
           </p>
         )}
 
-        {/* Every answer its runners gave, with what it answers */}
-        {answers.length > 0 && (
-          <dl className="flex flex-col rounded-2xl bg-(--w-card) divide-y divide-(--w-plate)">
-            {answers.map(({ key, ask, answer }) => (
-              <div
-                key={key}
-                className="flex items-baseline justify-between gap-4 px-4 py-3"
-              >
-                <dt className="text-(--w-soft) leading-snug">{ask}</dt>
-                <dd className="text-right leading-snug break-words">
-                  {answer}
-                </dd>
-              </div>
-            ))}
-          </dl>
+        {/* Whoever can change it answers its questions right here, without tapping edit:
+            what they answer saves like any other change */}
+        {editable ? (
+          <AnswerRows
+            key={saves}
+            item={item}
+            linked={draft.url.trim() !== ''}
+            details={draft.details ?? {}}
+            onChange={(details) => setDraft((d) => ({ ...d, details }))}
+          />
+        ) : (
+          /* Every answer its runners gave, with what it answers */
+          answers.length > 0 && (
+            <dl className="flex flex-col rounded-2xl bg-(--w-card) divide-y divide-(--w-plate)">
+              {answers.map(({ key, ask, answer }) => (
+                <div
+                  key={key}
+                  className="flex items-baseline justify-between gap-4 px-4 py-3"
+                >
+                  <dt className="text-(--w-soft) leading-snug">{ask}</dt>
+                  <dd className="text-right leading-snug break-words">
+                    {answer}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          )
         )}
       </div>
     </>

@@ -968,6 +968,8 @@
   --w-chip: #e4c3b5;
   --w-line: #c99d8c;
   --w-banner: #f8ebe5;
+  /* The mark's petals */
+  --w-rose: #cf7f6a;
   font-family: 'Fraunces', Georgia, serif;
   font-variation-settings: 'SOFT' 100;
   font-optical-sizing: auto;

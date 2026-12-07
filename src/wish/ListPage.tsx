@@ -585,7 +585,7 @@ const ItemCard: FC<{ list: WishList; item: Item }> = ({ list, item }) => {
               {detailTags(item.details, item.category).map((tag) => (
                 <li
                   key={tag}
-                  className="px-2 py-0.5 rounded-full bg-(--w-rose) text-(--w-ink) text-xs leading-snug break-words"
+                  className="px-2 py-0.5 rounded-full bg-(--w-rose) text-(--w-cream) text-xs leading-snug break-words"
                 >
                   {tag}
                 </li>
