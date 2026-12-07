@@ -301,28 +301,6 @@ CREATE TABLE wishlist_covers (
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (wishlist_id) REFERENCES wishlists (id) ON DELETE CASCADE
 );
-
--- One app's notifications paused for a person, on every device
-CREATE TABLE notification_settings (
-    user_id TEXT NOT NULL,
-    app TEXT NOT NULL,
-    paused INTEGER NOT NULL DEFAULT 0,
-    PRIMARY KEY (user_id, app),
-    FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
-);
--- What a person hears about one wishlist. No row: its runners hear about everything they
--- can see, and givers about nothing until they ring the list's bell.
-CREATE TABLE wishlist_notify (
-    wishlist_id TEXT NOT NULL,
-    user_id TEXT NOT NULL,
-    -- Something on it was claimed, or a giver posted something they got
-    bought INTEGER NOT NULL DEFAULT 0,
-    -- Its runners added something
-    added INTEGER NOT NULL DEFAULT 0,
-    -- For runners, a giver asked something; for givers, a question was answered
-    questions INTEGER NOT NULL DEFAULT 0,
-    PRIMARY KEY (wishlist_id, user_id),
-    FOREIGN KEY (wishlist_id) REFERENCES wishlists (id) ON DELETE CASCADE,
-    FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
-);
+CREATE TABLE notification_settings (user_id TEXT NOT NULL, app TEXT NOT NULL, paused INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (user_id, app), FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE);
+CREATE TABLE wishlist_notify (wishlist_id TEXT NOT NULL, user_id TEXT NOT NULL, bought INTEGER NOT NULL DEFAULT 0, added INTEGER NOT NULL DEFAULT 0, questions INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (wishlist_id, user_id), FOREIGN KEY (wishlist_id) REFERENCES wishlists (id) ON DELETE CASCADE, FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE);
 CREATE INDEX idx_wishlist_notify_user ON wishlist_notify (user_id);
