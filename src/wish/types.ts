@@ -106,6 +106,8 @@ export type Item = {
   url: string;
   /** A picture of it, from the link's preview, or '' */
   image: string;
+  /** Its runner would rather show the drawing of its kind: the picture's kept, to swap back */
+  drawn: boolean;
   price: string;
   note: string;
   starred: boolean;
@@ -174,6 +176,8 @@ export type ItemInput = {
   name: string;
   url: string;
   image: string;
+  /** Show the drawing of its kind instead of its picture (Item.drawn); left out is the picture */
+  drawn?: boolean;
   price: string;
   note: string;
   starred: boolean;

@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
+  faArrowsRotate,
+  faGift,
   faLink,
   faMinus,
   faPlus,
@@ -12,6 +14,7 @@ import {
 } from '@fortawesome/free-solid-svg-icons';
 import { faStar as faStarOutline } from '@fortawesome/free-regular-svg-icons';
 import { fetchPreview } from './api';
+import { CategoryArt } from './CategoryArt';
 import { DetailQuestions } from './DetailQuestions';
 import { parseItems } from './parseItems';
 import { FadeImg, IconButton } from './ui';
@@ -152,25 +155,39 @@ export const ItemFields: FC<{
   return (
     <div className="flex flex-col gap-2.5 p-3.5 rounded-3xl bg-(--w-card)">
       <div className="flex items-center gap-2.5">
+        {/* Tapping its picture swaps to the drawing of its kind and back: the picture's
+            kept either way */}
         {item.image && (
-          <span className="relative shrink-0">
-            <FadeImg
-              key={item.image}
-              src={item.image}
-              alt=""
-              referrerPolicy="no-referrer"
-              className="size-14 object-cover bg-white rounded-xl"
-            />
-            <button
-              type="button"
-              aria-label="remove the picture"
-              title="remove the picture"
-              onClick={() => set({ image: '' })}
-              className="absolute -top-1.5 -right-1.5 grid place-items-center size-5 rounded-full bg-(--w-ink) text-(--w-cream) text-[9px] cursor-pointer"
-            >
-              <FontAwesomeIcon icon={faXmark} />
-            </button>
-          </span>
+          <button
+            type="button"
+            aria-label={
+              item.drawn ? 'show the picture' : 'show the drawing instead'
+            }
+            title={item.drawn ? 'show the picture' : 'show the drawing instead'}
+            onClick={() => set({ drawn: !item.drawn })}
+            className="relative shrink-0 cursor-pointer"
+          >
+            {item.drawn ? (
+              <span className="grid place-items-center size-14 rounded-xl bg-(--w-plate) text-(--w-soft)">
+                {category ? (
+                  <CategoryArt category={category} className="size-9" />
+                ) : (
+                  <FontAwesomeIcon icon={faGift} />
+                )}
+              </span>
+            ) : (
+              <FadeImg
+                key={item.image}
+                src={item.image}
+                alt=""
+                referrerPolicy="no-referrer"
+                className="size-14 object-cover bg-white rounded-xl"
+              />
+            )}
+            <span className="absolute -top-1.5 -right-1.5 grid place-items-center size-5 rounded-full bg-(--w-ink) text-(--w-cream) text-[9px]">
+              <FontAwesomeIcon icon={faArrowsRotate} />
+            </span>
+          </button>
         )}
         <input
           aria-label="what is it?"

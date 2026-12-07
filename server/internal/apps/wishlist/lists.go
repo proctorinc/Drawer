@@ -251,7 +251,10 @@ type ItemInput struct {
 	Name string `json:"name"`
 	URL  string `json:"url"`
 	// A picture of it, from the link's preview
-	Image   string `json:"image"`
+	Image string `json:"image"`
+	// Its runner would rather show the drawing of its kind than its picture, which is
+	// kept to swap back to
+	Drawn   bool   `json:"drawn"`
 	Price   string `json:"price"`
 	Note    string `json:"note"`
 	Starred bool   `json:"starred"`
@@ -404,10 +407,12 @@ type Claim struct {
 
 // Item is a thing on a list (src/wish/types.ts Item)
 type Item struct {
-	ID      int64  `json:"id"`
-	Name    string `json:"name"`
-	URL     string `json:"url"`
-	Image   string `json:"image"`
+	ID    int64  `json:"id"`
+	Name  string `json:"name"`
+	URL   string `json:"url"`
+	Image string `json:"image"`
+	// Shown as the drawing of its kind instead of its picture (ItemInput.Drawn)
+	Drawn   bool   `json:"drawn"`
 	Price   string `json:"price"`
 	Note    string `json:"note"`
 	Starred bool   `json:"starred"`
@@ -647,11 +652,11 @@ func insertItem(ctx context.Context, q querier, listID, userID string, item Item
 		claimedBy = userID
 	}
 	res, err := q.ExecContext(ctx, `
-		INSERT INTO wishlist_items (wishlist_id, name, url, image_url, price, note, starred, quantity, details, added_by, extra, for_whom,
+		INSERT INTO wishlist_items (wishlist_id, name, url, image_url, drawn, price, note, starred, quantity, details, added_by, extra, for_whom,
 			claimed_by, claimed_at, bought_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
 			CASE WHEN ? THEN CURRENT_TIMESTAMP END, CASE WHEN ? THEN CURRENT_TIMESTAMP END)`,
-		listID, item.Name, item.URL, item.Image, item.Price, item.Note, item.Starred, item.Quantity, detailsJSON(item.Details), userID, item.Extra, nullable(item.ForWhom),
+		listID, item.Name, item.URL, item.Image, item.Drawn, item.Price, item.Note, item.Starred, item.Quantity, detailsJSON(item.Details), userID, item.Extra, nullable(item.ForWhom),
 		claimedBy, item.Extra, item.Extra)
 	if err != nil || !item.PictureChosen {
 		return err
@@ -791,7 +796,7 @@ func Get(ctx context.Context, db *sql.DB, listID, userID string) (List, error) {
 	forWhoms := forWhomsOf(a.settings, list.Admins)
 
 	rows, err := db.QueryContext(ctx, `
-		SELECT i.id, i.name, i.url, i.image_url, i.price, i.note, i.starred, i.quantity, i.details, i.extra, i.suggested_by, COALESCE(i.for_whom, ''),
+		SELECT i.id, i.name, i.url, i.image_url, i.drawn, i.price, i.note, i.starred, i.quantity, i.details, i.extra, i.suggested_by, COALESCE(i.for_whom, ''),
 			`+userColumns+`,
 			c.id, c.username, c.full_name, c.created_at, c.avatar_type, c.avatar_url, c.decoration, c.color_hue
 		FROM wishlist_items i
@@ -815,7 +820,7 @@ func Get(ctx context.Context, db *sql.DB, listID, userID string) (List, error) {
 			CreatedAt                                                 sql.NullTime
 			ColorHue                                                  sql.NullInt64
 		}
-		if err := rows.Scan(append(append([]any{&item.ID, &item.Name, &item.URL, &item.Image, &item.Price, &item.Note, &item.Starred, &item.Quantity, &details, &item.Extra, &ideaFrom, &item.ForWhom},
+		if err := rows.Scan(append(append([]any{&item.ID, &item.Name, &item.URL, &item.Image, &item.Drawn, &item.Price, &item.Note, &item.Starred, &item.Quantity, &details, &item.Extra, &ideaFrom, &item.ForWhom},
 			userFields(&adder)...),
 			&claimer.ID, &claimer.Username, &claimer.FullName, &claimer.CreatedAt, &claimer.AvatarType, &claimer.AvatarURL, &claimer.Decoration, &claimer.ColorHue)...); err != nil {
 			return List{}, err
@@ -1258,8 +1263,8 @@ func EditItem(ctx context.Context, db *sql.DB, listID string, itemID int64, user
 		return err
 	}
 	_, err = db.ExecContext(ctx, `
-		UPDATE wishlist_items SET name = ?, url = ?, image_url = ?, price = ?, note = ?, starred = ?, quantity = ?, details = ?, for_whom = ? WHERE id = ?`,
-		in.Name, in.URL, in.Image, in.Price, in.Note, in.Starred, in.Quantity, detailsJSON(in.Details), nullable(in.ForWhom), itemID)
+		UPDATE wishlist_items SET name = ?, url = ?, image_url = ?, drawn = ?, price = ?, note = ?, starred = ?, quantity = ?, details = ?, for_whom = ? WHERE id = ?`,
+		in.Name, in.URL, in.Image, in.Drawn, in.Price, in.Note, in.Starred, in.Quantity, detailsJSON(in.Details), nullable(in.ForWhom), itemID)
 	return err
 }
 

@@ -424,8 +424,9 @@ const ItemCard: FC<{ list: WishList; item: Item }> = ({ list, item }) => {
   // A searched-for picture shows the kind of thing, not the thing: the app's flower sits
   // small in its corner to say so. With no picture at all, the plate holds a drawing of
   // its kind instead.
-  const guessed = !!item.image && !noPicture && isSearchPicture(item.image);
-  const hasPicture = !!item.image && !noPicture && !guessed;
+  const showsPicture = !!item.image && !item.drawn && !noPicture;
+  const guessed = showsPicture && isSearchPicture(item.image);
+  const hasPicture = showsPicture && !guessed;
 
   // Every card has a picture up top and its name underneath; a thing without a
   // picture of its own gets the plate where its picture would be
