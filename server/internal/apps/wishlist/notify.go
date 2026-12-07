@@ -203,6 +203,9 @@ type event struct {
 	count int
 	// The question and its answer, and who asked it
 	question, answer, askerID string
+	// The thing is kept from runners who don't see everything: a gift a friend posted as
+	// bought, or something added by someone no longer running the list (itemHidden)
+	hidden bool
 }
 
 // notice is what one person is told of e, or ok false if they're not to hear of it
@@ -241,7 +244,7 @@ func notice(e event, a access, n Notify, userID, actor, listTitle string) (model
 			data.Body = fmt.Sprintf("%s got %d things that weren't on the list", actor, e.count)
 		}
 	case eventClaimed:
-		if !n.Bought || !a.admin {
+		if !n.Bought || !a.admin || (e.hidden && a.shown() != SeeEverything) {
 			return data, false
 		}
 		switch {
@@ -255,7 +258,8 @@ func notice(e event, a access, n Notify, userID, actor, listTitle string) (model
 			data.Body = fmt.Sprintf("%s is getting %s", actor, thing)
 		}
 	case eventAsked:
-		if !a.admin || !n.Questions {
+		// Not about a thing kept from them: its name alone gives away that it was got
+		if !a.admin || !n.Questions || (e.hidden && a.shown() != SeeEverything) {
 			return data, false
 		}
 		data.URL = "/wish/" + e.listID + "?sheet=questions"
@@ -417,6 +421,16 @@ func itemName(ctx context.Context, db *sql.DB, itemID int64) (string, error) {
 	var name string
 	err := db.QueryRowContext(ctx, `SELECT name FROM wishlist_items WHERE id = ?`, itemID).Scan(&name)
 	return name, err
+}
+
+// itemHidden is whether a thing is kept from runners who don't see everything, as Get and
+// loadItem keep it: a gift posted as bought, or something added by someone not running it
+func itemHidden(ctx context.Context, db *sql.DB, itemID int64) (bool, error) {
+	var hidden bool
+	err := db.QueryRowContext(ctx, `
+		SELECT i.extra OR NOT EXISTS (SELECT 1 FROM wishlist_admins a WHERE a.wishlist_id = i.wishlist_id AND a.user_id = i.added_by)
+		FROM wishlist_items i WHERE i.id = ?`, itemID).Scan(&hidden)
+	return hidden, err
 }
 
 // questionBefore is a question as it was before a change: who asked it, what, and its

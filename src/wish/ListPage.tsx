@@ -66,7 +66,8 @@ import {
   useListTitle,
 } from './ui';
 import { byStore, storeOf } from './stores';
-import { countdown, countdownShort, occasionDay, youAll } from './words';
+import { countdown, countdownShort, occasionDay } from './words';
+import { boughtSeenBy, listFacts, recipient, startNote } from './seenBy';
 import {
   calm,
   isFresh,
@@ -78,8 +79,7 @@ import {
 } from './motion';
 import * as sound from './sound';
 import type { SheetSearch } from './sheetParam';
-import type { AdminsSee, Item, ItemInput, WishList } from './types';
-import type { User } from '@/api/Api';
+import type { Item, ItemInput, WishList } from './types';
 import type {
   FC,
   KeyboardEvent as ReactKeyboardEvent,
@@ -91,60 +91,6 @@ import useAuth from '@/auth/hooks/useAuth';
 import { cn } from '@/utils';
 
 const route = getRouteApi('/wish/$id');
-
-/** Who the list's gifts are for, as a giver would say it */
-const recipient = (list: WishList) =>
-  list.kind === 'someone'
-    ? list.forName
-    : list.kind === 'us'
-      ? names(listOwners(list))
-      : list.admins[0]
-        ? firstName(list.admins[0])
-        : 'them';
-
-/**
- * What one of a list's admins sees of what's bought: their own adminSees, but the maker of
- * a list for someone always sees everything
- */
-const seesOf = (list: WishList, admin: User): AdminsSee =>
-  list.kind === 'someone' && admin.id === list.createdBy
-    ? 'everything'
-    : (list.adminSees[admin.id] ?? 'nothing');
-
-/** Who of a list's admins sees what: just what's taken, or nothing at all */
-const seeing = (list: WishList, see: AdminsSee) =>
-  list.admins.filter((a) => seesOf(list, a) === see);
-
-/** Who a list's claims are kept from: whoever running it doesn't see who's getting what */
-const keptFrom = (list: WishList) =>
-  list.admins.filter((a) => seesOf(list, a) !== 'everything');
-
-/** Whether everyone running the list sees who's getting what */
-const allSee = (list: WishList) => keptFrom(list).length === 0;
-
-/**
- * Who sees what friends post as bought off the list, said plainly: it's kept from whoever
- * running it has the surprise on, and shown to the rest
- */
-const boughtSeenBy = (list: WishList) => {
-  const kept = keptFrom(list);
-  if (kept.length > 0)
-    return {
-      hidden: true,
-      text: `${names(kept)} can't see these. it's a surprise.`,
-    };
-  // Nothing's a surprise: everyone running it sees what's bought, these included
-  const who =
-    list.kind === 'someone' && !list.forUser
-      ? names(list.admins)
-      : list.kind === 'someone'
-        ? list.forName
-        : recipient(list);
-  return {
-    hidden: false,
-    text: `${who} can see these. this list isn't a surprise.`,
-  };
-};
 
 /** The line saying who sees friends' bought posts, with an eye to match */
 const BoughtSeenBy: FC<{ list: WishList }> = ({ list }) => {
@@ -320,83 +266,6 @@ const ListTools: FC<{ list: WishList }> = ({ list }) => {
       </Link>
     </>
   );
-};
-
-/**
- * The fine print, in one small italic line under the byline: for its runners, who
- * sees it and how much they'll see of what's claimed; for a giver, what the list's
- * people won't see
- */
-const listFacts = (list: WishList) => {
-  // Kept from who it's for altogether, said first so it's never missed: its runners
-  // know, and givers know to keep it quiet
-  const hidden =
-    list.kind === 'someone' && list.hiddenFromThem
-      ? `hidden from ${list.forName} · `
-      : '';
-  if (list.role === 'admin') {
-    const you = list.kind === 'someone' ? 'you' : youAll(list.admins.length);
-    const friends =
-      list.visibility === 'chosen'
-        ? `just ${names(list.viewers)}`
-        : 'your friends';
-    const seenBy =
-      list.visibility === 'none'
-        ? list.linkShared
-          ? 'just people with the link can see it'
-          : `only ${youAll(list.admins.length)} can see it`
-        : list.linkShared
-          ? `${friends} and anyone with the link can see it`
-          : `${friends} can see it`;
-    const claims =
-      list.youSee === 'nothing'
-        ? `${you} won't see what's taken or who's getting it`
-        : list.youSee === 'taken'
-          ? `${you}'ll see what's taken, not by whom`
-          : `${you} see who's getting what`;
-    // Whoever sees it all on a list for someone, told what the others running it see
-    const nothing = seeing(list, 'nothing');
-    const taken = seeing(list, 'taken');
-    const theirs =
-      list.kind === 'someone' && list.youSee === 'everything'
-        ? (nothing.length > 0 ? ` · ${names(nothing)} won't` : '') +
-          (taken.length > 0
-            ? ` · ${names(taken)} just ${taken.length === 1 ? 'sees' : 'see'} what's taken`
-            : '')
-        : '';
-    return `${hidden}${seenBy} · ${claims}${theirs}`;
-  }
-  if (list.ended) return '';
-  return hidden + givenFacts(list);
-};
-
-/** For a giver, how much the list's people see of what's claimed */
-const givenFacts = (list: WishList) => {
-  const others = keptFrom(list);
-  if (allSee(list)) return `${names(list.admins)} can see who's getting what`;
-  const nothing = seeing(list, 'nothing');
-  const taken = seeing(list, 'taken');
-  if (list.kind === 'someone') {
-    const sees = `${names(list.admins.filter((a) => !others.includes(a)))} can see who's getting what`;
-    return (
-      sees +
-      (nothing.length > 0 ? `, not ${names(nothing)}` : '') +
-      (taken.length > 0 ? `; ${names(taken)} just what's taken` : '')
-    );
-  }
-  // One answer for everyone it's for, said of them all
-  if (nothing.length === list.admins.length)
-    return `${recipient(list)} won't see who's getting what`;
-  if (taken.length === list.admins.length)
-    return `${recipient(list)} can see what's taken, not by whom`;
-  const all = seeing(list, 'everything');
-  return [
-    nothing.length > 0 && `${names(nothing)} won't see who's getting what`,
-    taken.length > 0 && `${names(taken)} can see what's taken, not by whom`,
-    all.length > 0 && `${names(all)} can see who's getting what`,
-  ]
-    .filter(Boolean)
-    .join('; ');
 };
 
 /**
@@ -878,7 +747,10 @@ const WAYS_IN: Array<{ icon: IconDefinition; text: string }> = [
  * A list with nothing on it yet, to its runners: what to do next, not a blank page. Friends
  * don't see it until there's something on it.
  */
-const StartList: FC<{ justMade: boolean }> = ({ justMade }) => {
+const StartList: FC<{ list: WishList; justMade: boolean }> = ({
+  list,
+  justMade,
+}) => {
   // The one add sheet, kept up across the list filling in: what goes in this box opens it,
   // already holding what was pasted or typed
   const sheet = useSheetParam(ADD_SHEETS.item);
@@ -915,7 +787,7 @@ const StartList: FC<{ justMade: boolean }> = ({ justMade }) => {
         }}
         className="w-full px-4 py-3 rounded-2xl bg-(--w-plate) text-lg leading-snug outline-none resize-none placeholder:text-(--w-soft)/80 focus:ring-2 focus:ring-(--w-line)"
       />
-      <Message>friends won't see it until there's something on it.</Message>
+      <Message>{startNote(list)}</Message>
     </section>
   );
 };
@@ -1307,7 +1179,7 @@ const ListView: FC<{ list: WishList; justMade: boolean }> = ({
   const seesBought = !isAdmin || list.youSee !== 'nothing';
   const them = recipient(list);
   const myId = useAuth().user?.id;
-  const facts = listFacts(list);
+  const facts = listFacts(list, myId ?? '');
   // On a list for someone, who runs it besides you and who it's for
   const withYou = list.admins.filter(
     (a) => a.id !== myId && a.id !== list.forUser?.id,
@@ -1321,7 +1193,10 @@ const ListView: FC<{ list: WishList; justMade: boolean }> = ({
           ? `${list.kind === 'us' ? 'yours with' : 'run by you &'} ${names(listOwners(list).filter((a) => a.id !== myId))}`
           : 'your list'
         : list.kind === 'someone'
-          ? `for ${list.forName}, from ${names(list.admins.filter((a) => a.id !== list.forUser?.id))}`
+          ? `for ${list.forName}, by ${names(
+              list.admins.filter((a) => a.id !== list.forUser?.id),
+              'and',
+            )}`
           : `${them}'s list`;
   const titleRef = useRef<HTMLHeadingElement>(null);
   const scrolledPast = useScrolledPast(titleRef);
@@ -1483,7 +1358,7 @@ const ListView: FC<{ list: WishList; justMade: boolean }> = ({
         </p>
       )}
       {empty ? (
-        <StartList justMade={justMade} />
+        <StartList list={list} justMade={justMade} />
       ) : (
         <section className="flex flex-col gap-3 pt-3">
           {/* Its heading, the order it's in at the far side */}

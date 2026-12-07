@@ -268,6 +268,10 @@ func (h handlers) notifyItem(c *gin.Context, e event) {
 		return
 	}
 	e.itemName = name
+	if e.hidden, err = itemHidden(ctx, h.db, e.itemID); err != nil {
+		log.Printf("wishlist notify %s: %v", e.kind, err)
+		return
+	}
 	h.notify.send(ctx, e)
 }
 

@@ -304,6 +304,12 @@ export const revealNote = (draft: Draft) => {
   return `after it, ${kept.length === people.length ? youAll(people.length) : peopleNames(kept)} can see who got what.`;
 };
 
+/** Today, YYYY-MM-DD, where you are */
+const localToday = () => {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+};
+
 /** When the list ends: never, or after a day you pick */
 export const DateField: FC<
   StepProps & {
@@ -346,6 +352,8 @@ export const DateField: FC<
           type="date"
           aria-label="the last day"
           value={draft.date}
+          // A day that's passed would end it, showing everyone who got what
+          min={draft.date && draft.date < localToday() ? draft.date : localToday()}
           onChange={(e) => change({ date: e.target.value })}
           className="wish-field"
         />
@@ -495,7 +503,12 @@ export const teamQuestion = (draft: Draft) =>
           question: 'anyone helping you run it?',
           sub: 'friends on here can add things too.',
         }
-      : draft.kind === 'someone' && draft.forUser
+      : hiddenFrom(draft)
+        ? {
+            question: 'anyone running it with you?',
+            sub: `not ${draft.forName.trim() || firstName(hiddenFrom(draft)!)}: it's hidden from them.`,
+          }
+        : draft.kind === 'someone' && draft.forUser
         ? {
             question: 'anyone else running it with you?',
             sub: `${firstName(draft.forUser)}'s on it already, since it's for them.`,

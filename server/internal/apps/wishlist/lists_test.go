@@ -407,11 +407,11 @@ func TestHiddenFromThem(t *testing.T) {
 		t.Errorf("dee opening it by its link: %v", err)
 	}
 
-	// It's ann's to undo, not bo's
+	// It's ann's to undo, not bo's: he's told so, and nothing changes
 	open := s
 	open.HiddenFromThem = false
-	if err := Change(ctx, db, id, "bo", Update{Settings: open, Admins: []string{}}); err != nil {
-		t.Fatal(err)
+	if err := Change(ctx, db, id, "bo", Update{Settings: open, Admins: []string{}}); err == nil {
+		t.Error("bo showed dee a list ann hid from her")
 	}
 	if _, err := Get(ctx, db, id, "dee"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("dee opening it after bo tried to show her: %v", err)
@@ -476,7 +476,8 @@ func TestChangeKeepsTheMaker(t *testing.T) {
 	if list.Description != "Turning 6 and into everything that rolls" {
 		t.Errorf("description: %q", list.Description)
 	}
-	if len(list.Admins) != 2 || list.Admins[0].ID != "ann" || list.AdminSees["ann"] != SeeTaken {
+	// dee picks her own; ann's is ann's to turn up
+	if len(list.Admins) != 2 || list.Admins[0].ID != "ann" || list.AdminSees["ann"] != SeeNothing || list.AdminSees["dee"] != SeeTaken {
 		t.Errorf("after dee's change: %+v", list)
 	}
 	if err := Change(ctx, db, id, "bo", Update{Settings: s}); !errors.Is(err, ErrNotFound) {

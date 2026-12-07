@@ -35,6 +35,7 @@ import {
   revealNote,
   runningWithYou,
   sendSees,
+  surpriseFor,
   surpriseQuestion,
   surpriseSummary,
   visibilityDone,
@@ -49,6 +50,7 @@ import {
   SectionHead,
   SettingCard,
   defaultTitle,
+  firstName,
   listFaces,
   listOwners,
   listTitle,
@@ -166,11 +168,21 @@ const useSettingForm = (list: WishList, setting: Setting) => {
     setCover(coverDraft(list.cover));
     setNotify(list.notify.on);
   };
+  // Who it's for, and hiding it from them, are its maker's to change (lists.go Change)
+  const maker = list.admins.find((a) => a.id === list.createdBy);
+  const kindLocked = setting === 'kind' && list.createdBy !== myId;
+  // On anyone's own list each runner picks what they see; on a list for someone its
+  // maker picks for the rest (and the card isn't offered to anyone else)
+  const ownSurprise: Draft =
+    draft.kind === 'someone' ? draft : { ...draft, admins: [], forUser: null };
+  const othersPickTheirOwn =
+    draft.kind !== 'someone' && surpriseFor(draft).length > 1;
   const valid =
-    setting === 'notify' ||
+    !kindLocked &&
+    (setting === 'notify' ||
     (setting === 'cover'
       ? cover.src !== null || list.cover !== null
-      : detailsDone(draft) && visibilityDone(draft));
+      : detailsDone(draft) && visibilityDone(draft)));
   const dirty =
     setting === 'notify'
       ? JSON.stringify(notify) !== JSON.stringify(list.notify.on)
@@ -182,7 +194,11 @@ const useSettingForm = (list: WishList, setting: Setting) => {
   const asked: { title: ReactNode; sub?: ReactNode; body: ReactNode } = {
     kind: {
       title: "who's it for?",
-      body: (
+      body: kindLocked ? (
+        <Message>
+          {`only ${maker ? firstName(maker) : 'whoever made it'} can change who it's for${hiddenFrom(draft) ? ', or that it’s hidden from ' + draft.forName : ''}.`}
+        </Message>
+      ) : (
         <div className="flex flex-col gap-5">
           <KindStep draft={draft} change={change} keepAnswers />
           {draft.kind !== 'me' && (
@@ -229,9 +245,12 @@ const useSettingForm = (list: WishList, setting: Setting) => {
       body: <VisibilityStep draft={draft} change={change} />,
     },
     surprise: {
-      ...surpriseQuestion(draft),
-      title: surpriseQuestion(draft).question,
-      body: <SurpriseStep draft={draft} change={change} />,
+      ...surpriseQuestion(ownSurprise),
+      ...(othersPickTheirOwn && {
+        sub: "each of you running it picks your own, so nobody's surprise is spoiled for them.",
+      }),
+      title: surpriseQuestion(ownSurprise).question,
+      body: <SurpriseStep draft={ownSurprise} change={change} />,
     },
     notify: {
       title: 'notifications',
@@ -552,8 +571,13 @@ const Settings: FC<{ list: WishList }> = ({ list }) => {
       value: visibility.title,
       detail:
         saved.visibility === 'chosen' ||
+        (saved.visibility === 'friends' && team.length > 0) ||
         (saved.linkShared && saved.visibility !== 'none') ? (
           <span className="flex flex-col gap-1">
+            {/* Friends of everyone running it can open it (lists.go canSee) */}
+            {saved.visibility === 'friends' && team.length > 0 && (
+              <span>{`your friends and ${names(team)}'s`}</span>
+            )}
             {saved.visibility === 'chosen' && (
               <span className="flex items-center gap-2">
                 <Avatars users={saved.viewers} size="xs" />

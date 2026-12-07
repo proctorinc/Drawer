@@ -88,7 +88,10 @@ export const VISIBILITY: Record<
   chosen: {
     icon: faUserCheck,
     title: 'just friends I pick',
-    description: () => 'only people you pick.',
+    description: (_team, linkShared) =>
+      linkShared
+        ? 'people you pick, and anyone you send the link to.'
+        : 'only people you pick.',
   },
   none: {
     icon: faLock,

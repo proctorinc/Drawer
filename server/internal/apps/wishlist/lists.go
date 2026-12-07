@@ -212,6 +212,9 @@ func (s *Settings) clean() error {
 	return nil
 }
 
+// seeRank orders the answers from least seen to most
+var seeRank = map[string]int{SeeNothing: 0, SeeTaken: 1, SeeEverything: 2}
+
 // AdminSees is what each of a list's admins sees of what's been bought, by user id
 // (src/wish/types.ts AdminSees)
 type AdminSees map[string]string
@@ -891,7 +894,9 @@ func Get(ctx context.Context, db *sql.DB, listID, userID string) (List, error) {
 		if !forWhoms[item.ForWhom] {
 			item.ForWhom = ""
 		}
-		suggestion := !isAdmin[adder.ID]
+		// A gift a friend posted as bought is kept as one, even once they run the list: it
+		// says something was got
+		suggestion := !isAdmin[adder.ID] || item.Extra
 		if !suggestion && ideaFrom.Valid {
 			// Looked up once the rows are read, as a query can't run while they're open
 			ideaFroms[len(list.Items)] = ideaFrom.String
@@ -1067,7 +1072,7 @@ func Shared(ctx context.Context, db *sql.DB, userID string) ([]Summary, error) {
 		AND w.id NOT IN (SELECT wishlist_id FROM wishlist_admins WHERE user_id = ?)
 		AND NOT (w.hidden_from_them = 1 AND COALESCE(w.for_user, '') = ?)
 		AND (w.occasion_date IS NULL OR w.occasion_date >= ?)
-		AND EXISTS (SELECT 1 FROM wishlist_items i WHERE i.wishlist_id = w.id AND i.added_by IN (
+		AND EXISTS (SELECT 1 FROM wishlist_items i WHERE i.wishlist_id = w.id AND i.extra = 0 AND i.added_by IN (
 			SELECT a.user_id FROM wishlist_admins a WHERE a.wishlist_id = w.id))
 		AND (
 			(w.visibility IN ('link', 'friends') AND EXISTS (
@@ -1082,7 +1087,7 @@ func Shared(ctx context.Context, db *sql.DB, userID string) ([]Summary, error) {
 func summaries(ctx context.Context, db *sql.DB, role, where string, args ...any) ([]Summary, error) {
 	rows, err := db.QueryContext(ctx, `
 		SELECT w.id, w.kind, w.title, w.description, w.for_name, w.occasion_date, `+visibleAs+`, w.link_shared, w.occasion, COALESCE(w.for_user, ''), w.hidden_from_them,
-			(SELECT COUNT(*) FROM wishlist_items i WHERE i.wishlist_id = w.id AND i.added_by IN (
+			(SELECT COUNT(*) FROM wishlist_items i WHERE i.wishlist_id = w.id AND i.extra = 0 AND i.added_by IN (
 				SELECT user_id FROM wishlist_admins a WHERE a.wishlist_id = w.id))
 		FROM wishlists w WHERE `+where+`
 		ORDER BY w.occasion_date IS NULL, w.occasion_date, w.created_at DESC`, args...)
@@ -1144,6 +1149,18 @@ func Change(ctx context.Context, db *sql.DB, listID, userID string, in Update) e
 	if err := in.AdminSees.check(); err != nil {
 		return err
 	}
+	// Who it's for, and whether it's hidden from them, are its maker's to change. Anyone
+	// else running it could otherwise unhide it, or take a list for someone apart (and with
+	// it what its maker picked for each of them to see) by making it another kind.
+	if !a.maker && (in.Kind != a.settings.Kind || in.ForUserID != a.settings.ForUserID ||
+		in.ForName != a.settings.ForName || in.HiddenFromThem != a.settings.HiddenFromThem) {
+		return invalid("Only whoever made the list can change who it's for")
+	}
+	// A day that's passed ends the list, and an ended list shows everyone who got what: a
+	// list isn't ended early by moving its day back, so nobody's surprise is spoiled by it
+	if in.Date != a.settings.Date && ended(in.Date) {
+		return invalid("Pick a day that hasn't passed yet")
+	}
 	// On a list for someone, what the other admins see is the maker's to pick: the others
 	// are the ones it's kept from
 	if !a.maker && (a.settings.Kind == KindSomeone || in.Kind == KindSomeone) {
@@ -1152,6 +1169,15 @@ func Change(ctx context.Context, db *sql.DB, listID, userID string, in Update) e
 	wasSees, err := savedSees(ctx, db, listID)
 	if err != nil {
 		return err
+	}
+	// Anywhere else each runner's surprise is their own: anyone may keep more from someone
+	// else running it, but only they let themselves see more
+	if !(a.maker && in.Kind == KindSomeone) {
+		for admin, see := range in.AdminSees {
+			if was, ok := wasSees[admin]; ok && admin != userID && seeRank[see] > seeRank[was] {
+				in.AdminSees[admin] = was
+			}
+		}
 	}
 	keep := func(table string) (map[string]bool, error) {
 		users, err := queryUsers(ctx, db, `SELECT `+userColumns+` FROM `+table+` t JOIN users u ON u.id = t.user_id WHERE t.wishlist_id = ?`, listID)
@@ -1173,10 +1199,6 @@ func Change(ctx context.Context, db *sql.DB, listID, userID string, in Update) e
 	// changing it, or the one it was for already
 	if in.ForUserID != "" && in.ForUserID == a.settings.ForUserID {
 		currentAdmins[in.ForUserID] = true
-	}
-	// Hiding it from who it's for is its maker's to pick, as what they see is
-	if !a.maker && in.Kind == KindSomeone && in.ForUserID == a.settings.ForUserID {
-		in.HiddenFromThem = a.settings.HiddenFromThem
 	}
 	if in.HiddenFromThem {
 		if in.ForUserID == userID || in.ForUserID == a.createdBy {
@@ -1350,7 +1372,7 @@ func loadItem(ctx context.Context, db *sql.DB, listID string, itemID int64, user
 	var claimedBy sql.NullString
 	err = db.QueryRowContext(ctx, `
 		SELECT i.added_by, i.claimed_by, i.extra,
-			NOT EXISTS (SELECT 1 FROM wishlist_admins a WHERE a.wishlist_id = i.wishlist_id AND a.user_id = i.added_by)
+			i.extra OR NOT EXISTS (SELECT 1 FROM wishlist_admins a WHERE a.wishlist_id = i.wishlist_id AND a.user_id = i.added_by)
 		FROM wishlist_items i WHERE i.id = ? AND i.wishlist_id = ?`, itemID, listID).Scan(&it.addedBy, &claimedBy, &it.extra, &it.suggestion)
 	if err == sql.ErrNoRows {
 		return item{}, ErrNotFound
