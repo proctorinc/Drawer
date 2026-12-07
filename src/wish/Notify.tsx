@@ -2,14 +2,17 @@ import { useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
+  faArrowUpFromBracket,
   faBell,
   faBellSlash,
   faCartShopping,
   faCommentDots,
   faListUl,
   faLock,
+  faSquarePlus,
 } from '@fortawesome/free-solid-svg-icons';
 import { useSetNotify } from './api';
+import { useInstall } from './install';
 import { useSheetParam } from './sheetParam';
 import { Button, ChoiceCard, Drawer, IconButton, Message } from './ui';
 import type { ListNotify, Notify, Role, WishList } from './types';
@@ -57,7 +60,11 @@ export const useDevicePush = () => {
  */
 export const TurnOnNotifications: FC<{ page?: boolean }> = ({ page }) => {
   const device = useDevicePush();
+  const install = useInstall();
   const [asking, setAsking] = useState(false);
+  // An iPhone only gets them from the home screen: until it's there, that's the first step
+  if (install.platform === 'ios' && !install.installed)
+    return <AddToHomeScreen page={page} />;
   const stuck = device.state === 'blocked' || device.state === 'unsupported';
   return (
     <div
@@ -78,7 +85,9 @@ export const TurnOnNotifications: FC<{ page?: boolean }> = ({ page }) => {
         {device.state === 'blocked'
           ? 'notifications are blocked for wishlist. allow them in your browser’s site settings, then come back.'
           : device.state === 'unsupported'
-            ? 'this browser can’t get notifications. on an iphone, add wishlist to your home screen and open it from there.'
+            ? install.platform === 'ios'
+              ? 'this iphone can’t get notifications. updating it to ios 16.4 or later will let it.'
+              : 'this browser can’t get notifications.'
             : 'turn on notifications to hear about your lists on this device.'}
       </p>
       {!stuck && (
@@ -98,6 +107,57 @@ export const TurnOnNotifications: FC<{ page?: boolean }> = ({ page }) => {
     </div>
   );
 };
+
+/**
+ * On an iPhone in a browser tab, in place of the button: how to put Wishlist on the home
+ * screen, where it can get notifications. Opened from there, the button shows instead.
+ */
+const AddToHomeScreen: FC<{ page?: boolean }> = ({ page }) => (
+  <div
+    className={cn(
+      'flex flex-col items-center justify-center gap-5 px-4 text-center',
+      page ? 'flex-1 min-h-[55dvh]' : 'py-8 rounded-3xl bg-(--w-banner)',
+    )}
+  >
+    <span
+      className={cn(
+        'grid place-items-center rounded-full bg-(--w-card) text-(--w-deep)',
+        page ? 'size-20 text-3xl' : 'size-16 text-2xl',
+      )}
+    >
+      <FontAwesomeIcon icon={faBell} />
+    </span>
+    <p className="max-w-[20rem] text-xl leading-snug text-(--w-deep)">
+      to get notifications on an iphone, add wishlist to your home screen first.
+    </p>
+    <ol className="flex flex-col gap-2.5 w-full max-w-[20rem] text-left">
+      {[
+        <>
+          tap share{' '}
+          <FontAwesomeIcon icon={faArrowUpFromBracket} className="text-sm" />
+          <span className="block text-sm text-(--w-soft)">
+            in safari it may be under the ••• button
+          </span>
+        </>,
+        <>
+          tap add to home screen{' '}
+          <FontAwesomeIcon icon={faSquarePlus} className="text-sm" />
+        </>,
+        <>open wishlist from your home screen and turn them on there</>,
+      ].map((step, i) => (
+        <li
+          key={i}
+          className="flex items-start gap-3 p-3.5 rounded-2xl bg-(--w-card) text-(--w-deep) leading-snug"
+        >
+          <span className="grid place-items-center shrink-0 size-7 rounded-full bg-(--w-plate) text-sm">
+            {i + 1}
+          </span>
+          <span className="pt-0.5">{step}</span>
+        </li>
+      ))}
+    </ol>
+  </div>
+);
 
 /** A list's notification choices, in the order they're shown */
 const KEYS = ['bought', 'added', 'questions'] as const;

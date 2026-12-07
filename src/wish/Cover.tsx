@@ -122,6 +122,37 @@ const readPixels = (img: HTMLImageElement) => {
   }
 };
 
+/** How far a color may sit from the page's and still read as it (RGB distance) */
+const CALM_NEAR = 45;
+
+/**
+ * Whether the top of a picture, where the top bar sits over it, is close enough to the
+ * page's own color that the bar keeps its usual look (circled buttons, the mark in color)
+ * instead of going see-through and one color: like the default drawn background, a soft
+ * sky of the page's own pinks. Its top quarter, on average near the page and with hardly
+ * any of it far off.
+ */
+export const isCalm = (pixels: ImageData, drawn: boolean) => {
+  const rows = Math.max(
+    1,
+    Math.round(pixels.height * (drawn ? ART_CROP : 1) * 0.25),
+  );
+  const { data, width } = pixels;
+  let total = 0;
+  let far = 0;
+  const count = rows * width;
+  for (let i = 0; i < count * 4; i += 4) {
+    const off = Math.hypot(
+      data[i] - PAGE[0],
+      data[i + 1] - PAGE[1],
+      data[i + 2] - PAGE[2],
+    );
+    total += off;
+    if (off > CALM_NEAR) far++;
+  }
+  return total / count < CALM_NEAR * 0.85 && far / count < 0.1;
+};
+
 /**
  * How much of a drawn background's height shows: its scene and the top of its ground,
  * without the empty band where it fades into the page (src/wish/covers/art)
@@ -332,6 +363,9 @@ const useToolbarColor = (
  */
 export const FIXED_COVER = true as boolean;
 
+/** Which covers, by link, are near the page's color (isCalm), once they've been read */
+const calmCovers = new Map<string, boolean>();
+
 /** How far the list's name reaches up onto the bottom of its cover, in px */
 const TITLE_OVERLAP = 64;
 
@@ -345,21 +379,33 @@ export const ListCover: FC<{
   /** One of the drawn backgrounds, not a photo */
   drawn: boolean;
   past: boolean;
+  /** Kept shorter than a list's: the home page's, which is only a backdrop */
+  short?: boolean;
   /**
    * Told how far down the page (in px) the list's name starts: a little way up from the
    * cover's bottom, so it overlaps the picture's faded lower edge
    */
   onTitleLine?: (top: number) => void;
-}> = ({ src, y, drawn, past, onTitleLine }) => {
+}> = ({ src, y, drawn, past, short, onTitleLine }) => {
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   useEffect(() => setSlot(document.getElementById(COVER_SLOT)), []);
   const [box, setBox] = useState<HTMLDivElement | null>(null);
   // The picture, once it's in: it spans the window side to side at its own shape
   const [img, setImg] = useState<HTMLImageElement | null>(null);
   const pixels = useMemo(() => (img ? readPixels(img) : null), [img]);
+  // A picture near the page's color keeps the top bar's usual look (remembered by link, so
+  // a cover seen before doesn't flash the see-through bar while it loads)
+  const read = useMemo(
+    () => (pixels ? isCalm(pixels, drawn) : null),
+    [pixels, drawn],
+  );
+  const calm = read ?? calmCovers.get(src) ?? false;
+  useEffect(() => {
+    if (read !== null) calmCovers.set(src, read);
+  }, [src, read]);
   // With FIXED_COVER, the fade scrolls with the page over the picture, which stays put
   const [fade, setFade] = useState<HTMLDivElement | null>(null);
-  useToneBehindBar(box, pixels, y, drawn, fade);
+  useToneBehindBar(box, calm ? null : pixels, y, drawn, fade);
   useToolbarColor(box, pixels, y, drawn, fade);
   const lineRef = useRef(onTitleLine);
   lineRef.current = onTitleLine;
@@ -407,10 +453,14 @@ export const ListCover: FC<{
         className={cn(
           // Kept tall enough for the list's name to land on it, and short enough on a wide
           // screen that the list isn't pushed out of sight; past those it's cropped
-          'wish-cover inset-x-0 top-0 w-full min-h-[18rem] max-h-[22rem] sm:max-h-[30rem] overflow-hidden pointer-events-none',
+          'wish-cover inset-x-0 top-0 w-full overflow-hidden pointer-events-none',
+          short
+            ? 'min-h-[14rem] max-h-[16rem] sm:max-h-[20rem]'
+            : 'min-h-[18rem] max-h-[22rem] sm:max-h-[30rem]',
           FIXED_COVER ? 'fixed' : 'absolute',
-          !img && 'h-[22rem]',
+          !img && (short ? 'h-[16rem]' : 'h-[22rem]'),
           past && 'is-past',
+          calm && 'is-calm',
         )}
       >
         <FadeImg

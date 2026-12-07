@@ -1549,11 +1549,21 @@ body {
 .wish-mark-mono {
   opacity: calc(1 - var(--wish-bar-fill, 1));
 }
+/* A cover near the page's own color (.is-calm, src/wish/Cover.tsx) keeps the bar's usual
+   look: the mark in color, and the pieces their circles and ink */
+.wish-theme:has(.wish-cover.is-calm) {
+  & .wish-mark-color {
+    opacity: 1;
+  }
+  & .wish-mark-mono {
+    opacity: 0;
+  }
+}
 /* Over a cover, the top bar's pieces lose their circles, which fill back in with the bar
    itself: straight off --wish-bar-fill, already eased, so no transition of their own (one
    would trail the bar, restarting every frame). Held whether or not the list has gone up
    under the bar, so its circles don't swap rules (and blink) as it does. */
-.wish-theme:has(.wish-cover) .wish-bar header {
+.wish-theme:has(.wish-cover:not(.is-calm)) .wish-bar header {
   & > :is(button, a):not(.wish-brand),
   & #wish-header-actions > * {
     transition:
@@ -1591,7 +1601,7 @@ body {
 }
 /* ...and turn light or dark by what's behind each one (data-behind, set in
    src/wish/Cover.tsx); the mark goes one color */
-.wish-theme:has(.wish-cover:not(.is-past)) {
+.wish-theme:has(.wish-cover:not(.is-past, .is-calm)) {
   & .wish-bar header {
     & [data-behind='dark'] {
       color: var(--w-cream);

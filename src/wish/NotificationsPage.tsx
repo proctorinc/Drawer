@@ -5,6 +5,7 @@ import {
   faChevronRight,
 } from '@fortawesome/free-solid-svg-icons';
 import { useNotificationSettings, usePauseNotifications } from './api';
+import { useInstall } from './install';
 import {
   Switch,
   TurnOnNotifications,
@@ -87,6 +88,28 @@ export const MainSwitch: FC<{ paused: boolean }> = ({ paused }) => {
 };
 
 /**
+ * On an Android phone, until Wishlist is on its home screen: one quiet line saying so. A
+ * tap installs it where the browser can; elsewhere it says where to look.
+ */
+export const AndroidInstallTip = () => {
+  const install = useInstall();
+  if (install.platform !== 'android' || install.installed) return null;
+  return install.prompt ? (
+    <button
+      type="button"
+      onClick={() => void install.prompt?.()}
+      className="-mt-6 self-start text-left text-sm text-(--w-soft) underline underline-offset-4 decoration-(--w-line) cursor-pointer"
+    >
+      add wishlist to your home screen
+    </button>
+  ) : (
+    <p className="-mt-6 text-sm text-(--w-soft)">
+      tip: add wishlist to your home screen from your browser’s ⋮ menu
+    </p>
+  );
+};
+
+/**
  * Everything you hear from Wishlist in one place: a switch that pauses it all, and the
  * lists you hear about. Each list's choices are changed on the list itself. Until this
  * device has notifications it's only a button to turn them on. Only Wishlist's: the
@@ -105,6 +128,7 @@ const NotificationsPage = () => {
       <h1 className="text-[2.4rem] leading-[1.05] text-(--w-deep)">
         notifications
       </h1>
+      <AndroidInstallTip />
 
       {device.state !== 'on' ? (
         <TurnOnNotifications page />
