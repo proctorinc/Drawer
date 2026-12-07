@@ -211,11 +211,13 @@ const GrowingText: FC<TextareaHTMLAttributes<HTMLTextAreaElement>> = ({
  */
 const AnswerRows: FC<{
   item: Item;
+  /** Whether the thing (as it's being changed) has a link */
+  linked: boolean;
   details: Partial<Record<string, string>>;
   onChange: (details: Partial<Record<string, string>>) => void;
-}> = ({ item, details, onChange }) => {
+}> = ({ item, linked, details, onChange }) => {
   const [open, setOpen] = useState<string | null>(null);
-  const own = questionsFor(item.category);
+  const own = questionsFor(item.category, linked);
   // Answers from when it was another kind still show, to change or clear
   const left = detailAnswers(item.details, item.category).filter(
     (a) => !own.some((q) => q.key === a.key),
@@ -535,6 +537,7 @@ const EditBody: FC<{
 
         <AnswerRows
           item={item}
+          linked={link !== ''}
           details={draft.details ?? {}}
           onChange={(details) => set({ details })}
         />

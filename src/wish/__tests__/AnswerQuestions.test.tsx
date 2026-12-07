@@ -74,16 +74,20 @@ afterEach(cleanup);
 describe('which questions are open', () => {
   it("counts the list's own things' unanswered, unskipped questions, for its runners", () => {
     const items = [
-      // clothing asks size, fit, color, exact: size is answered and color skipped
-      item(1, { category: 'clothing', details: { size: 'M', color: '' } }),
-      // other asks color, exact
+      // clothing asks size, fit, color, and with a link exact: size is answered and color skipped
+      item(1, {
+        url: 'https://shop.example/sweater',
+        category: 'clothing',
+        details: { size: 'M', color: '' },
+      }),
+      // other asks color; no link, so not exact
       item(2, {}),
       // these aren't asked about: bought, a giver's idea, an extra
       item(3, { claim: { by: null, mine: false } }),
       item(4, { suggestedBy: { id: 'x' } as Item['suggestedBy'] }),
       item(5, { extra: true }),
     ];
-    expect(openCount(askable(list(items)))).toBe(4);
+    expect(openCount(askable(list(items)))).toBe(3);
     expect(askable(list(items, 'giver'))).toEqual([]);
   });
 
@@ -102,18 +106,23 @@ describe('which questions are open', () => {
     expect(askable(list(items), false).map((i) => i.id)).toEqual([2]);
     expect(openCount(askable(list(items), false), false)).toBe(1);
     // Elsewhere both kinds are asked
-    expect(openCount(askable(list(items), true), true)).toBe(7);
+    expect(openCount(askable(list(items), true), true)).toBe(5);
   });
 });
 
 describe('AnswerQuestions', () => {
   it('asks one at a time; a tap, typing or a skip each settle one, save it and move on', async () => {
     const things = [
-      item(1, { name: 'wool sweater', category: 'clothing' }),
+      item(1, {
+        name: 'wool sweater',
+        url: 'https://shop.example/sweater',
+        category: 'clothing',
+      }),
+      // No link: only its color is asked
       item(2, { name: 'mug', category: 'kitchen' }),
     ];
     render(<AnswerQuestions list={list(things)} onClose={vi.fn()} />);
-    expect(screen.getByText('1 of 6')).toBeTruthy();
+    expect(screen.getByText('1 of 5')).toBeTruthy();
     expect(screen.getByText('what size?')).toBeTruthy();
 
     await act(async () => {
@@ -134,12 +143,9 @@ describe('AnswerQuestions', () => {
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'exactly this' }));
     });
-    // The mug's two, skipped
+    // The mug's one, skipped
     expect(screen.getByText('mug')).toBeTruthy();
-    expect(screen.getByText('5 of 6')).toBeTruthy();
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'skip' }));
-    });
+    expect(screen.getByText('5 of 5')).toBeTruthy();
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'skip' }));
     });
@@ -155,12 +161,17 @@ describe('AnswerQuestions', () => {
         details: { size: 'M', fit: '', color: 'navy', exact: 'exactly this' },
       },
       { itemId: 2, details: { color: '' } },
-      { itemId: 2, details: { color: '', exact: '' } },
     ]);
   });
 
   it('goes back to any of them to change what was said', async () => {
-    const things = [item(1, { name: 'wool sweater', category: 'clothing' })];
+    const things = [
+      item(1, {
+        name: 'wool sweater',
+        url: 'https://shop.example/sweater',
+        category: 'clothing',
+      }),
+    ];
     render(<AnswerQuestions list={list(things)} onClose={vi.fn()} />);
     const tap = (name: string) =>
       act(async () => {

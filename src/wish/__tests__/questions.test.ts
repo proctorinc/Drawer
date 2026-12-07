@@ -3,7 +3,7 @@ import { detailTags, questionsFor } from '../questions';
 
 describe('questionsFor', () => {
   it("asks a kind's own questions, then whether it has to be this one", () => {
-    expect(questionsFor('shoes').map((q) => q.key)).toEqual([
+    expect(questionsFor('shoes', true).map((q) => q.key)).toEqual([
       'shoe_size',
       'width',
       'color',
@@ -12,9 +12,16 @@ describe('questionsFor', () => {
   });
   it('falls back to the plain questions for a kind it does not know', () => {
     // @ts-expect-error: a kind from a newer server
-    expect(questionsFor('spaceships').map((q) => q.key)).toEqual([
+    expect(questionsFor('spaceships', true).map((q) => q.key)).toEqual([
       'color',
       'exact',
+    ]);
+  });
+  it('only asks whether it has to be this one when it has a link', () => {
+    expect(questionsFor('shoes', false).map((q) => q.key)).toEqual([
+      'shoe_size',
+      'width',
+      'color',
     ]);
   });
 });

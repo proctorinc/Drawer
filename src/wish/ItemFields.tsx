@@ -310,6 +310,7 @@ export const ItemFields: FC<{
       {category && (
         <DetailQuestions
           category={category}
+          linked={item.url.trim() !== ''}
           details={item.details ?? {}}
           onChange={(details) => set({ details })}
         />

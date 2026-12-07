@@ -38,7 +38,7 @@ const COLOR: Question = {
   placeholder: 'e.g. navy, the green one',
   tag: same,
 };
-/** Every kind of thing asks this last */
+/** Asked last, and only of a thing with a link: without one there's no "this" to be exact about */
 const EXACT: Question = {
   key: 'exact',
   ask: 'this one, or something like it?',
@@ -249,10 +249,13 @@ const BY_CATEGORY: Record<Category, Array<Question>> = {
 export const promptOf = (q: Question) =>
   q.prompt ?? (q.ask.endsWith('?') ? q.ask : `what ${q.ask}?`);
 
-/** The questions a kind of thing asks, its own first */
-export const questionsFor = (category: Category): Array<Question> => [
+/** The questions a kind of thing asks, its own first; a linked one also asks if it's exactly that */
+export const questionsFor = (
+  category: Category,
+  linked: boolean,
+): Array<Question> => [
   ...(category in BY_CATEGORY ? BY_CATEGORY[category] : BY_CATEGORY.other),
-  EXACT,
+  ...(linked ? [EXACT] : []),
 ];
 
 /** Every question there is, by key, for answers a thing has from when it was another kind */
@@ -272,7 +275,7 @@ export const detailTags = (
   category: Category,
 ): Array<string> => {
   // Its own kind's question first: books and games both ask a "format"
-  const own = new Map(questionsFor(category).map((q) => [q.key, q]));
+  const own = new Map(questionsFor(category, true).map((q) => [q.key, q]));
   const keys = [...own.keys()];
   for (const key of Object.keys(details)) {
     if (!own.has(key)) keys.push(key);
@@ -293,7 +296,7 @@ export const detailAnswers = (
   details: Partial<Record<string, string>>,
   category: Category,
 ): Array<{ key: string; ask: string; answer: string }> => {
-  const own = new Map(questionsFor(category).map((q) => [q.key, q]));
+  const own = new Map(questionsFor(category, true).map((q) => [q.key, q]));
   const keys = [...own.keys()];
   for (const key of Object.keys(details)) {
     if (!own.has(key)) keys.push(key);
@@ -309,6 +312,9 @@ export const detailAnswers = (
 /** The questions a thing's runner hasn't answered or skipped yet */
 export const openQuestions = (item: {
   category: Category;
+  url: string;
   details: Partial<Record<string, string>>;
 }): Array<Question> =>
-  questionsFor(item.category).filter((q) => item.details[q.key] === undefined);
+  questionsFor(item.category, item.url.trim() !== '').filter(
+    (q) => item.details[q.key] === undefined,
+  );

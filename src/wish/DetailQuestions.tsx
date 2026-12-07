@@ -68,15 +68,17 @@ const QuestionRow: FC<{
 
 export const DetailQuestions: FC<{
   category: Category;
+  /** Whether it has a link, so "exactly this?" means something */
+  linked: boolean;
   details: Partial<Record<string, string>>;
   onChange: (details: Partial<Record<string, string>>) => void;
-}> = ({ category, details, onChange }) => (
+}> = ({ category, linked, details, onChange }) => (
   <div className="flex flex-col gap-3 pt-3 border-t-[1.5px] border-dashed border-(--w-chip)">
     <p className="px-1 text-sm text-(--w-soft)">
       help them get it right{' '}
       <span className="italic">· only what you answer shows</span>
     </p>
-    {questionsFor(category).map((question) => (
+    {questionsFor(category, linked).map((question) => (
       <QuestionRow
         key={question.key}
         question={question}
