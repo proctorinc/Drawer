@@ -16,20 +16,16 @@ import {
   WhoStep,
   asksSurprise,
   emptyDraft,
-  hiddenFrom,
   runningWithYou,
-  seenBy,
   sendSees,
   surpriseQuestion,
-  surpriseSummary,
   teamQuestion,
   visibilityDone,
   whoDone,
 } from './steps';
-import { KINDS, occasionDate } from './words';
-import { Button, Message, defaultTitle, firstName, names } from './ui';
+import { Button, Message } from './ui';
 import { useMoment } from './motion';
-import { NotifyChoices, notifySummary } from './Notify';
+import { NotifyChoices } from './Notify';
 import type { Draft } from './steps';
 import type { ListNotify } from './types';
 import type { FC, ReactNode } from 'react';
@@ -38,8 +34,6 @@ import { cn } from '@/utils';
 
 type Step = {
   id: string;
-  /** What the review calls this answer */
-  label: string | ((draft: Draft) => string);
   question: (draft: Draft) => { question: ReactNode; sub?: ReactNode };
   body: FC<{
     draft: Draft;
@@ -48,8 +42,6 @@ type Step = {
   }>;
   /** Whether it's answered enough to go on */
   done?: (draft: Draft) => boolean;
-  /** The answer, said back in the review */
-  answer: (draft: Draft) => ReactNode;
   /** Whether this draft gets the question at all */
   asked?: (draft: Draft) => boolean;
 };
@@ -94,85 +86,48 @@ const NotifyStep: FC<{
 const STEPS: Array<Step> = [
   {
     id: 'kind',
-    label: 'for',
     question: () => ({
       question: "who's this list for?",
       sub: 'you can change anything later.',
     }),
     body: WhoStep,
     done: whoDone,
-    answer: (d) =>
-      d.kind === 'someone'
-        ? `${d.forName.trim() || 'someone you shop for'}${hiddenFrom(d) ? ' · hidden from them' : ''}`
-        : d.kind === 'us'
-          ? `you & ${d.forName.trim()}`
-          : KINDS.find((k) => k.kind === d.kind)?.title,
   },
   {
     id: 'details',
-    label: 'about',
     question: () => ({
       question: 'tell us about the list',
       sub: 'what it is, and when it ends.',
     }),
     body: DetailsStep,
     done: () => true,
-    answer: (d) => (
-      <>
-        {d.title.trim() || defaultTitle(d.kind, d.forName)}
-        <span className="block text-sm italic text-(--w-soft)">
-          {d.date ? `ends after ${occasionDate(d.date)}` : 'keeps going'}
-        </span>
-        {d.description.trim() && (
-          <span className="block text-sm text-(--w-soft) line-clamp-2">
-            {d.description.trim()}
-          </span>
-        )}
-      </>
-    ),
   },
   {
     id: 'team',
-    label: 'run by',
     question: teamQuestion,
     body: TeamStep,
-    answer: (d) =>
-      runningWithYou(d).length === 0
-        ? 'just you'
-        : `you & ${names(runningWithYou(d))}`,
   },
   {
     id: 'visibility',
-    label: 'seen by',
     question: () => ({
       question: 'who can see it?',
     }),
     body: VisibilityStep,
     done: visibilityDone,
-    answer: seenBy,
   },
   {
     id: 'surprise',
-    label: (d) =>
-      d.kind === 'someone'
-        ? runningWithYou(d).length === 1
-          ? `${firstName(runningWithYou(d)[0])} sees`
-          : 'they see'
-        : 'you see',
     question: surpriseQuestion,
     body: SurpriseStep,
     asked: asksSurprise,
-    answer: (d) => surpriseSummary(d).title,
   },
   {
     id: 'notify',
-    label: 'tell you',
     question: () => ({
       question: 'what should we tell you about?',
       sub: 'all of it to start. turn off what you don’t want.',
     }),
     body: NotifyStep,
-    answer: (d) => notifySummary(draftNotify(d), 'admin'),
   },
 ];
 
@@ -183,15 +138,13 @@ const Progress: FC<{ steps: Array<Step>; step: number }> = ({
 }) => (
   <div className="flex flex-col gap-1.5">
     <p className="text-sm italic text-(--w-soft)">
-      {step < steps.length
-        ? `step ${step + 1} of ${steps.length}`
-        : 'last look'}
+      step {step + 1} of {steps.length}
     </p>
     <div
       role="progressbar"
       aria-valuemin={1}
       aria-valuemax={steps.length}
-      aria-valuenow={Math.min(step + 1, steps.length)}
+      aria-valuenow={step + 1}
       className="flex gap-1.5"
     >
       {/* Each segment fills left to right as you reach it, and empties as you go back */}
@@ -213,38 +166,9 @@ const Progress: FC<{ steps: Array<Step>; step: number }> = ({
   </div>
 );
 
-/** The answers so far, each a tap away from changing */
-const Review: FC<{
-  steps: Array<Step>;
-  draft: Draft;
-  goTo: (step: number) => void;
-}> = ({ steps, draft, goTo }) => (
-  <ul className="flex flex-col rounded-3xl bg-(--w-card) divide-y divide-(--w-chip) overflow-hidden">
-    {steps.map((step, i) => (
-      <li key={step.id}>
-        <button
-          type="button"
-          onClick={() => goTo(i)}
-          className="flex items-start gap-3 w-full px-4 py-3.5 text-left cursor-pointer hover:bg-(--w-banner)"
-        >
-          <span className="w-16 shrink-0 pt-1 text-sm italic text-(--w-soft)">
-            {typeof step.label === 'string' ? step.label : step.label(draft)}
-          </span>
-          <span className="flex-1 min-w-0 text-lg leading-snug break-words">
-            {step.answer(draft)}
-          </span>
-          <span className="pt-1 text-sm text-(--w-soft) underline decoration-dotted">
-            change
-          </span>
-        </button>
-      </li>
-    ))}
-  </ul>
-);
-
 /**
  * Making a list: one easy question at a time (who it's for, its name, who runs it, who
- * sees it, how much you see), then a last look before it's made
+ * sees it, how much you see, what you'll hear), and it's made from the last one
  */
 const NewListPage = () => {
   const navigate = useNavigate();
@@ -254,8 +178,6 @@ const NewListPage = () => {
   const makeButton = useRef<HTMLButtonElement>(null);
   const [draft, setDraft] = useState<Draft>(emptyDraft);
   const [step, setStep] = useState(0);
-  // Came from the last look to change one answer: going on goes straight back there
-  const [fromReview, setFromReview] = useState(false);
   const top = useRef<HTMLDivElement>(null);
 
   const change = (changes: Partial<Draft>) =>
@@ -267,23 +189,15 @@ const NewListPage = () => {
 
   // A list for someone, run by its maker alone, skips the surprise: they see everything
   const steps = STEPS.filter((s) => !s.asked || s.asked(draft));
-  const reviewing = step >= steps.length;
-  const current = steps[step] as Step | undefined;
-  const canGoOn = !current?.done || current.done(draft);
+  const at = Math.min(step, steps.length - 1);
+  const last = at === steps.length - 1;
+  const current = steps[at];
+  const canGoOn = !current.done || current.done(draft);
 
   const next = () => {
-    if (!canGoOn) return;
-    if (fromReview) {
-      setFromReview(false);
-      setStep(steps.length);
-    } else {
-      setStep((s) => Math.min(s + 1, steps.length));
-    }
+    if (canGoOn) setStep(Math.min(at + 1, steps.length - 1));
   };
-  const back = () => {
-    setFromReview(false);
-    setStep((s) => Math.max(Math.min(s, steps.length) - 1, 0));
-  };
+  const back = () => setStep(Math.max(at - 1, 0));
 
   const make = () =>
     create.mutate(
@@ -321,17 +235,14 @@ const NewListPage = () => {
       },
     );
 
-  const { question, sub } = current
-    ? current.question(draft)
-    : { question: 'look good?', sub: 'tap anything to change it.' };
-  const Body = current?.body;
-  const continueLabel = fromReview ? 'done' : 'next';
+  const { question, sub } = current.question(draft);
+  const Body = current.body;
 
   return (
     <div ref={top} className="flex flex-col gap-6 w-full scroll-mt-4 pb-28">
       <div className="flex items-start gap-3">
         <div className="flex-1">
-          <Progress steps={steps} step={step} />
+          <Progress steps={steps} step={at} />
         </div>
         <Link
           to="/wish"
@@ -345,33 +256,23 @@ const NewListPage = () => {
 
       {/* Keyed by step, so each question rises in fresh */}
       <form
-        key={step}
+        key={at}
         id="wish-new-list"
         onSubmit={(e) => {
           e.preventDefault();
-          if (reviewing) make();
+          if (!canGoOn) return;
+          if (last) make();
           else next();
         }}
         className="flex flex-col gap-6 animate-rise"
       >
         <Question sub={sub}>{question}</Question>
-        {Body ? (
-          <Body
-            draft={draft}
-            change={change}
-            // Picking a list for yourself is the whole step, so it moves on by itself
-            onPicked={() => window.setTimeout(next, 250)}
-          />
-        ) : (
-          <Review
-            steps={steps}
-            draft={draft}
-            goTo={(i) => {
-              setFromReview(true);
-              setStep(i);
-            }}
-          />
-        )}
+        <Body
+          draft={draft}
+          change={change}
+          // Picking a list for yourself is the whole step, so it moves on by itself
+          onPicked={() => window.setTimeout(next, 250)}
+        />
         {create.isError && <Message error>{create.error.message}</Message>}
       </form>
 
@@ -379,7 +280,7 @@ const NewListPage = () => {
           the step. Outside the form, whose rise animation would anchor it */}
       <div className="fixed inset-x-0 bottom-0 z-10 px-4 sm:px-6 lg:px-8 pt-6 pb-[max(1rem,env(safe-area-inset-bottom))] bg-linear-to-t from-(--w-page) from-60% to-transparent">
         <div className="flex items-center gap-3 mx-auto max-w-md">
-          {step > 0 && !fromReview && (
+          {at > 0 && (
             <Button variant="soft" icon={faArrowLeft} onClick={back}>
               back
             </Button>
@@ -392,7 +293,7 @@ const NewListPage = () => {
             disabled={!canGoOn || create.isPending}
             busy={create.isPending}
           >
-            {reviewing ? (
+            {last ? (
               create.isPending ? (
                 'making it…'
               ) : (
@@ -400,7 +301,7 @@ const NewListPage = () => {
               )
             ) : (
               <>
-                {continueLabel}
+                next
                 <FontAwesomeIcon icon={faChevronRight} className="text-xs" />
               </>
             )}

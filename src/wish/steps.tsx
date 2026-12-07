@@ -619,17 +619,6 @@ export const VisibilityStep: FC<StepProps> = ({ draft, change }) => (
   </div>
 );
 
-/** Who can see it, in a few words: which friends, and anyone with the link */
-export const seenBy = (
-  draft: Pick<Draft, 'visibility' | 'viewers' | 'linkShared'>,
-) => {
-  const friends =
-    draft.visibility === 'chosen'
-      ? names(draft.viewers)
-      : VISIBILITY[draft.visibility].title;
-  return draft.linkShared ? `${friends} + anyone with the link` : friends;
-};
-
 export const visibilityDone = (draft: Draft) =>
   draft.visibility !== 'chosen' || draft.viewers.length > 0;
 
