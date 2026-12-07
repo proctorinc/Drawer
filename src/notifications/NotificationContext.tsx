@@ -90,7 +90,8 @@ interface NotificationContextType {
   /** The user turned notifications off in the app on this device */
   optedOut: boolean;
   error: string | null;
-  subscribeToPush: () => Promise<void>;
+  /** Whether this device ends up subscribed */
+  subscribeToPush: () => Promise<boolean>;
   unsubscribeFromPush: () => Promise<void>;
 }
 
@@ -149,7 +150,7 @@ export const NotificationProvider = ({ children }: { children: ReactNode }) => {
     setError(null);
     if (!isSupported) {
       setError('Push notifications are not supported in this browser.');
-      return;
+      return false;
     }
 
     try {
@@ -160,13 +161,16 @@ export const NotificationProvider = ({ children }: { children: ReactNode }) => {
       setPermission(perm);
       if (perm !== 'granted') {
         setError('Notification permission not granted.');
-        return;
+        return false;
       }
 
       rememberOptOut(false);
-      setSubscription(await syncSubscription(registration));
+      const sub = await syncSubscription(registration);
+      setSubscription(sub);
+      return !!sub;
     } catch (err) {
       setError(errorMessage(err, 'Failed to subscribe to push notifications.'));
+      return false;
     }
   }, [rememberOptOut]);
 

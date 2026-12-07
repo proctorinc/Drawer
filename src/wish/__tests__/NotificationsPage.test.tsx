@@ -1,6 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { MainSwitch } from '../NotificationsPage';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
+import { MainSwitch, TurnOnNotifications } from '../NotificationsPage';
+import { NotifyChoices } from '../Notify';
 
 const paused: Array<boolean> = [];
 vi.mock('../api', () => ({
@@ -12,7 +19,8 @@ vi.mock('../api', () => ({
   useSetNotify: () => ({}),
 }));
 
-const turnOn = vi.fn(() => Promise.resolve());
+let allow = true;
+const turnOn = vi.fn(() => Promise.resolve(allow));
 let device = {
   isSupported: true,
   permission: 'default' as NotificationPermission,
@@ -30,25 +38,37 @@ vi.mock('@/notifications/NotificationContext', () => ({
 afterEach(() => {
   cleanup();
   paused.length = 0;
+  turnOn.mockClear();
+  allow = true;
 });
 
-describe('MainSwitch', () => {
+const off = { permission: 'default' as const, subscription: null };
+const on = {
+  permission: 'granted' as const,
+  subscription: {} as PushSubscription,
+};
+
+describe('TurnOnNotifications', () => {
   it('offers to enable notifications on a device without them', () => {
-    device = { ...device, permission: 'default', subscription: null };
-    render(<MainSwitch paused={false} />);
-    expect(screen.queryByRole('switch')).toBeNull();
+    device = { ...device, ...off };
+    render(<TurnOnNotifications />);
     fireEvent.click(
       screen.getByRole('button', { name: /enable notifications/ }),
     );
     expect(turnOn).toHaveBeenCalled();
   });
 
-  it('switches them off and on once the device has them', () => {
-    device = {
-      ...device,
-      permission: 'granted',
-      subscription: {} as PushSubscription,
-    };
+  it('says why when the browser blocks them', () => {
+    device = { ...device, permission: 'denied', subscription: null };
+    render(<TurnOnNotifications />);
+    expect(screen.getByText(/blocked/)).toBeTruthy();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+});
+
+describe('MainSwitch', () => {
+  it('switches them off and on', () => {
+    device = { ...device, ...on };
     const { rerender } = render(<MainSwitch paused={false} />);
     const toggle = screen.getByRole('switch', { name: 'notifications' });
     expect(toggle.getAttribute('aria-checked')).toBe('true');
@@ -62,11 +82,55 @@ describe('MainSwitch', () => {
     fireEvent.click(screen.getByRole('switch'));
     expect(paused).toEqual([true, false]);
   });
+});
 
-  it('says why when the browser blocks them', () => {
+describe('NotifyChoices', () => {
+  const saved = {
+    on: { bought: true, added: false, questions: true },
+    can: { bought: true, added: true, questions: true },
+  };
+  const all = () =>
+    screen.getByRole('switch', { name: 'all notifications for this list' });
+
+  it('shows what’s saved once the device has notifications', () => {
+    device = { ...device, ...on };
+    render(<NotifyChoices notify={saved} role="admin" onChange={() => {}} />);
+    expect(all().getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('shows all off until the device has them, and saves once it says yes', async () => {
+    device = { ...device, ...off };
+    const onChange = vi.fn();
+    render(<NotifyChoices notify={saved} role="admin" onChange={onChange} />);
+    expect(all().getAttribute('aria-checked')).toBe('false');
+    fireEvent.click(all());
+    expect(turnOn).toHaveBeenCalled();
+    await waitFor(() =>
+      expect(onChange).toHaveBeenCalledWith({
+        bought: true,
+        added: true,
+        questions: true,
+      }),
+    );
+  });
+
+  it('changes nothing when the browser says no', async () => {
+    device = { ...device, ...off };
+    allow = false;
+    const onChange = vi.fn();
+    render(<NotifyChoices notify={saved} role="admin" onChange={onChange} />);
+    fireEvent.click(all());
+    await waitFor(() => expect(turnOn).toHaveBeenCalled());
+    await Promise.resolve();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('can’t be switched where notifications are blocked', () => {
     device = { ...device, permission: 'denied', subscription: null };
-    render(<MainSwitch paused={false} />);
-    expect(screen.getByText(/blocked/)).toBeTruthy();
-    expect(screen.queryByRole('button')).toBeNull();
+    const onChange = vi.fn();
+    render(<NotifyChoices notify={saved} role="admin" onChange={onChange} />);
+    fireEvent.click(all());
+    expect(turnOn).not.toHaveBeenCalled();
+    expect(onChange).not.toHaveBeenCalled();
   });
 });

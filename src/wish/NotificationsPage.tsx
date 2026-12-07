@@ -1,7 +1,11 @@
 import { useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faBell, faChevronRight } from '@fortawesome/free-solid-svg-icons';
+import {
+  faBell,
+  faBellSlash,
+  faChevronRight,
+} from '@fortawesome/free-solid-svg-icons';
 import { useNotificationSettings, usePauseNotifications } from './api';
 import {
   Switch,
@@ -63,32 +67,29 @@ const ListCard: FC<{ list: NotifyList }> = ({ list }) => {
 };
 
 /**
- * Wishlist's notifications, on or off. Until this device has them, a button turns them
- * on (the browser asks once); after that a switch pauses them everywhere, keeping what
- * each list is set to.
+ * In place of the whole page until this device has notifications: a bell and a button to
+ * turn them on (the browser asks once), or why it can't. Nothing else shows, so nothing
+ * looks on while this device won't hear any of it.
  */
-export const MainSwitch: FC<{ paused: boolean }> = ({ paused }) => {
+export const TurnOnNotifications: FC = () => {
   const device = useDevicePush();
-  const pause = usePauseNotifications();
   const [asking, setAsking] = useState(false);
-  if (device.state === 'checking') return null;
-  if (device.state === 'unsupported' || device.state === 'blocked')
-    return (
-      <div className="p-4 rounded-3xl bg-(--w-card) leading-snug">
+  const stuck = device.state === 'blocked' || device.state === 'unsupported';
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center gap-5 min-h-[55dvh] px-4 text-center">
+      <span className="grid place-items-center size-20 rounded-full bg-(--w-card) text-3xl text-(--w-deep)">
+        <FontAwesomeIcon icon={stuck ? faBellSlash : faBell} />
+      </span>
+      <p className="max-w-[20rem] text-xl leading-snug text-(--w-deep)">
         {device.state === 'blocked'
-          ? 'notifications are blocked for wishlist. allow them in your browser’s site settings.'
-          : 'this browser can’t get notifications. on an iphone, add wishlist to your home screen and open it from there.'}
-      </div>
-    );
-  if (device.state === 'off')
-    return (
-      <div className="flex flex-col gap-3 p-4 rounded-3xl bg-(--w-card)">
-        <p className="text-xl leading-tight text-(--w-deep)">
-          notifications are off
-        </p>
+          ? 'notifications are blocked for wishlist. allow them in your browser’s site settings, then come back.'
+          : device.state === 'unsupported'
+            ? 'this browser can’t get notifications. on an iphone, add wishlist to your home screen and open it from there.'
+            : 'turn on notifications to hear about your lists on this device.'}
+      </p>
+      {!stuck && (
         <Button
           icon={faBell}
-          className="self-start"
           disabled={asking}
           busy={asking}
           onClick={() => {
@@ -98,9 +99,15 @@ export const MainSwitch: FC<{ paused: boolean }> = ({ paused }) => {
         >
           enable notifications
         </Button>
-        {device.error && <Message error>{device.error.toLowerCase()}</Message>}
-      </div>
-    );
+      )}
+      {device.error && <Message error>{device.error.toLowerCase()}</Message>}
+    </div>
+  );
+};
+
+/** A switch that pauses all of Wishlist's notifications, keeping what each list is set to */
+export const MainSwitch: FC<{ paused: boolean }> = ({ paused }) => {
+  const pause = usePauseNotifications();
   const on = !(pause.isPending ? pause.variables : paused);
   return (
     <div className="flex flex-col gap-2">
@@ -120,13 +127,15 @@ export const MainSwitch: FC<{ paused: boolean }> = ({ paused }) => {
 };
 
 /**
- * Everything you hear from Wishlist in one place: this device, a switch that pauses it
- * all, and the lists you hear about. Each list's choices are changed on the list itself.
- * Only Wishlist's: the Daily Doodle's are its own.
+ * Everything you hear from Wishlist in one place: a switch that pauses it all, and the
+ * lists you hear about. Each list's choices are changed on the list itself. Until this
+ * device has notifications it's only a button to turn them on. Only Wishlist's: the
+ * Daily Doodle's are its own.
  */
 const NotificationsPage = () => {
   const settings = useNotificationSettings();
-  if (settings.isPending) return <Loading />;
+  const device = useDevicePush();
+  if (settings.isPending || device.state === 'checking') return <Loading />;
   if (settings.isError)
     return <Message error>{settings.error.message}</Message>;
   const { paused } = settings.data;
@@ -137,25 +146,34 @@ const NotificationsPage = () => {
         notifications
       </h1>
 
-      <MainSwitch paused={paused} />
+      {device.state !== 'on' ? (
+        <TurnOnNotifications />
+      ) : (
+        <>
+          <MainSwitch paused={paused} />
 
-      <section className="flex flex-col gap-3">
-        <SectionHead>lists you hear about</SectionHead>
-        {lists.length === 0 ? (
-          <Message>
-            none yet. ring the bell on a friend's list, or pick what you hear in
-            your own list's settings.
-          </Message>
-        ) : (
-          <ul
-            className={cn('grid grid-cols-1 gap-2.5', paused && 'opacity-60')}
-          >
-            {lists.map((list) => (
-              <ListCard key={list.id} list={list} />
-            ))}
-          </ul>
-        )}
-      </section>
+          <section className="flex flex-col gap-3">
+            <SectionHead>lists you hear about</SectionHead>
+            {lists.length === 0 ? (
+              <Message>
+                none yet. ring the bell on a friend's list, or pick what you
+                hear in your own list's settings.
+              </Message>
+            ) : (
+              <ul
+                className={cn(
+                  'grid grid-cols-1 gap-2.5',
+                  paused && 'opacity-60',
+                )}
+              >
+                {lists.map((list) => (
+                  <ListCard key={list.id} list={list} />
+                ))}
+              </ul>
+            )}
+          </section>
+        </>
+      )}
     </div>
   );
 };

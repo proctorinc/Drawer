@@ -19,9 +19,11 @@ import { useNotifications } from '@/notifications/NotificationContext';
 import { cn } from '@/utils';
 
 // Wishlist's notifications are its own: this device subscribes to them from Wishlist's
-// address, and the Daily Doodle's stay however they were. Turning them on asks once, the
-// first time a list's bell (or a runner's setting) is switched on; after that each list
-// says what you hear of it, and the notifications page pauses the lot.
+// address, and the Daily Doodle's stay however they were. Until this device has them,
+// nothing here says they're on: the notifications page is only a button to turn them on,
+// and a list's choices all show off. Switching one on asks the browser first, and only
+// saves once it's said yes. After that each list says what you hear of it, and the
+// notifications page pauses the lot.
 
 /** Whether this device gets Wishlist's notifications */
 export type DeviceState = 'checking' | 'unsupported' | 'blocked' | 'off' | 'on';
@@ -252,19 +254,13 @@ export const notifySummary = (notify: ListNotify, role: Role) => {
 };
 
 /**
- * Changing what you hear about a list, saved as soon as it's picked. Switching something
- * on turns on this device's notifications first, if they're off (the browser asks once).
+ * Changing what you hear about a list, saved as soon as it's picked. The choices have
+ * already turned on this device's notifications by then (see `NotifyChoices`).
  */
 export const useNotifyChange = (listId: string) => {
   const save = useSetNotify(listId);
-  const device = useDevicePush();
-  const change = async (
-    next: Notify,
-    options?: Parameters<typeof save.mutate>[1],
-  ) => {
-    if (anyOn(next) && device.state === 'off') await device.turnOn();
+  const change = (next: Notify, options?: Parameters<typeof save.mutate>[1]) =>
     save.mutate(next, options);
-  };
   return { change, save };
 };
 
@@ -294,9 +290,17 @@ export const Switch: FC<{
   </button>
 );
 
+/** Nothing on */
+const NONE: Notify = { bought: false, added: false, questions: false };
+
 /**
  * A list's choices: a switch for all of them at once, then each a card you tap on or off.
  * Switching all of them on turns on every one you may have.
+ *
+ * They're what this device will hear, so until it has notifications they all show off,
+ * whatever's saved. Switching one on then asks the browser first, and changes nothing
+ * unless it says yes; where it can't (blocked, or a browser without them) they can't be
+ * switched at all, and `DeviceNote` says why.
  */
 export const NotifyChoices: FC<{
   notify: ListNotify;
@@ -305,53 +309,73 @@ export const NotifyChoices: FC<{
   youSee?: WishList['youSee'];
   onChange: (next: Notify) => void;
   disabled?: boolean;
-}> = ({ notify, role, youSee, onChange, disabled }) => (
-  <div
-    className={cn('flex flex-col gap-2.5', disabled && 'opacity-60')}
-    role="group"
-    aria-label="what you hear about"
-  >
-    <div className="flex items-center gap-4 px-4 py-3 rounded-3xl bg-(--w-card)">
-      <span className="flex-1 text-xl leading-tight text-(--w-deep)">
-        {hearing(notify) ? 'notifications on' : 'notifications off'}
-      </span>
-      <Switch
-        on={hearing(notify)}
-        label="all notifications for this list"
-        onToggle={() =>
-          onChange(
-            hearing(notify)
-              ? { bought: false, added: false, questions: false }
-              : { ...notify.can },
-          )
-        }
-      />
-    </div>
-    {KEYS.map((key) => {
-      const words = choiceWords(key, role, youSee);
-      if (!notify.can[key]) {
-        const why = unavailableWhy[key];
-        return why ? (
-          <UnavailableChoice
-            key={key}
-            icon={words.icon}
-            title={words.title}
-            why={why}
-          />
-        ) : null;
-      }
-      return (
-        <ChoiceCard
-          key={key}
-          multi
-          {...words}
-          selected={notify.on[key]}
-          onSelect={() => onChange({ ...notify.on, [key]: !notify.on[key] })}
+}> = ({ notify: saved, role, youSee, onChange: save, disabled }) => {
+  const device = useDevicePush();
+  const [asking, setAsking] = useState(false);
+  const live = device.state === 'on' || device.state === 'checking';
+  const notify = live ? saved : { ...saved, on: NONE };
+  const stuck = device.state === 'blocked' || device.state === 'unsupported';
+  const onChange = (next: Notify) => {
+    if (live) return save(next);
+    if (stuck || asking) return;
+    setAsking(true);
+    void device
+      .turnOn()
+      .then((ok) => ok && save(next))
+      .finally(() => setAsking(false));
+  };
+  return (
+    <div
+      className={cn(
+        'flex flex-col gap-2.5',
+        (disabled || stuck || asking) && 'opacity-60',
+        stuck && 'pointer-events-none',
+      )}
+      role="group"
+      aria-label="what you hear about"
+      aria-disabled={stuck || undefined}
+    >
+      <div className="flex items-center gap-4 px-4 py-3 rounded-3xl bg-(--w-card)">
+        <span className="flex-1 text-xl leading-tight text-(--w-deep)">
+          {hearing(notify) ? 'notifications on' : 'notifications off'}
+        </span>
+        <Switch
+          on={hearing(notify)}
+          label="all notifications for this list"
+          onToggle={() => onChange(hearing(notify) ? NONE : { ...notify.can })}
         />
-      );
-    })}
-  </div>
-);
+      </div>
+      {KEYS.map((key) => {
+        const words = choiceWords(key, role, youSee);
+        if (!notify.can[key]) {
+          const why = unavailableWhy[key];
+          return why ? (
+            <UnavailableChoice
+              key={key}
+              icon={words.icon}
+              title={words.title}
+              why={why}
+            />
+          ) : null;
+        }
+        return (
+          <ChoiceCard
+            key={key}
+            multi
+            {...words}
+            selected={notify.on[key]}
+            onSelect={() =>
+              onChange(
+                // Off on this device: switching one on keeps what's saved for the rest
+                { ...(live ? notify.on : saved.on), [key]: !notify.on[key] },
+              )
+            }
+          />
+        );
+      })}
+    </div>
+  );
+};
 
 /**
  * A giver's bell, in the top bar of a friend's list: ink while it's ringing. Tapping it
@@ -407,7 +431,7 @@ const NotifyDrawer: FC<{
           notify={list.notify}
           role={list.role}
           youSee={list.youSee}
-          onChange={(next) => void change(next)}
+          onChange={(next) => change(next)}
           disabled={save.isPending}
         />
         {save.isError && <Message error>{save.error.message}</Message>}
