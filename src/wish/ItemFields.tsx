@@ -1,5 +1,6 @@
 // One thing to put on a list. Paste a link (in the link box, or straight into the name)
-// and the shop's page fills in its name, picture and price, wherever you haven't already.
+// and the shop's page fills in its price, wherever you haven't already, and its name and
+// picture, which a new link's own always replace.
 import { useEffect, useRef, useState } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
@@ -35,8 +36,10 @@ export const looksLikeLink = (text: string) => {
 export type Lookup = 'idle' | 'looking' | 'found' | 'missed';
 
 /**
- * Looks up the item's link once it stops changing, and fills in what's still blank. A
- * link it's already looked up (or that the item came with) isn't looked up again.
+ * Looks up the item's link once it stops changing, and fills in what's still blank. The
+ * name and picture are the link's own, when its page has them, replacing whatever it had:
+ * a new link is a new thing. A link it's already looked up (or that the item came with)
+ * isn't looked up again.
  */
 export const useLinkPreview = (
   item: ItemInput,
@@ -69,8 +72,8 @@ export const useLinkPreview = (
           change.current({
             ...now,
             url: now.url.trim() === url ? preview.url || now.url : now.url,
-            name: now.name.trim() || preview.name,
-            image: now.image || preview.image,
+            name: preview.name || now.name,
+            image: preview.image || now.image,
             price: now.price.trim() || preview.price,
           });
           setLookup(preview.name || preview.image ? 'found' : 'missed');
