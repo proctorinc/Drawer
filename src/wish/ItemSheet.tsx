@@ -87,7 +87,9 @@ const Picture: FC<{ item: Pick<Item, 'image' | 'drawn' | 'category'> }> = ({
   const shown = !!item.image && !item.drawn && !missing;
   const guessed = shown && isSearchPicture(item.image);
   return (
-    <div className="relative shrink-0 grid place-items-center overflow-hidden size-24 sm:size-28 rounded-2xl bg-(--w-plate)">
+    // On the card's lighter blush: the sheet is the page's rose, and the plate's own rose
+    // would all but vanish into it
+    <div className="relative shrink-0 grid place-items-center overflow-hidden size-24 sm:size-28 rounded-2xl bg-(--w-card) [--w-art-plate:var(--w-card)]">
       {shown ? (
         <>
           <FadeImg

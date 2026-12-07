@@ -12,8 +12,11 @@ const DEEP = 'var(--w-deep)';
 const GOLD = 'var(--w-gold)';
 const CREAM = 'var(--w-cream)';
 const LINE = 'var(--w-line)';
-/** The plate the drawing sits on, for holes and notches */
-const PLATE = 'var(--w-plate)';
+/**
+ * The plate the drawing sits on, for holes and notches: --w-art-plate where it sits on
+ * another color
+ */
+const PLATE = 'var(--w-art-plate, var(--w-plate))';
 
 const ART: Record<Category, ReactNode> = {
   clothing: (
