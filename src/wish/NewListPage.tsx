@@ -29,7 +29,7 @@ import {
 import { KINDS, occasionDate } from './words';
 import { Button, Message, defaultTitle, firstName, names } from './ui';
 import { useMoment } from './motion';
-import { DeviceNote, NotifyChoices, notifySummary } from './Notify';
+import { NotifyChoices, notifySummary } from './Notify';
 import type { Draft } from './steps';
 import type { ListNotify } from './types';
 import type { FC, ReactNode } from 'react';
@@ -82,7 +82,6 @@ const NotifyStep: FC<{
   change: (changes: Partial<Draft>) => void;
 }> = ({ draft, change }) => (
   <div className="flex flex-col gap-4">
-    <DeviceNote />
     <NotifyChoices
       notify={draftNotify(draft)}
       role="admin"

@@ -4,10 +4,9 @@ import {
   fireEvent,
   render,
   screen,
-  waitFor,
 } from '@testing-library/react';
-import { MainSwitch, TurnOnNotifications } from '../NotificationsPage';
-import { NotifyChoices } from '../Notify';
+import { MainSwitch } from '../NotificationsPage';
+import { NotifyChoices, TurnOnNotifications } from '../Notify';
 
 const paused: Array<boolean> = [];
 vi.mock('../api', () => ({
@@ -114,39 +113,23 @@ describe('NotifyChoices', () => {
     expect(all().getAttribute('aria-checked')).toBe('true');
   });
 
-  it('shows all off until the device has them, and saves once it says yes', async () => {
+  it('is only a button to turn them on until the device has them', () => {
     device = { ...device, ...off };
     const onChange = vi.fn();
     render(<NotifyChoices notify={saved} role="admin" onChange={onChange} />);
-    expect(all().getAttribute('aria-checked')).toBe('false');
-    fireEvent.click(all());
-    expect(turnOn).toHaveBeenCalled();
-    await waitFor(() =>
-      expect(onChange).toHaveBeenCalledWith({
-        bought: true,
-        added: true,
-        questions: true,
-      }),
+    expect(screen.queryByRole('switch')).toBeNull();
+    fireEvent.click(
+      screen.getByRole('button', { name: /enable notifications/ }),
     );
-  });
-
-  it('changes nothing when the browser says no', async () => {
-    device = { ...device, ...off };
-    allow = false;
-    const onChange = vi.fn();
-    render(<NotifyChoices notify={saved} role="admin" onChange={onChange} />);
-    fireEvent.click(all());
-    await waitFor(() => expect(turnOn).toHaveBeenCalled());
-    await Promise.resolve();
+    expect(turnOn).toHaveBeenCalled();
     expect(onChange).not.toHaveBeenCalled();
   });
 
-  it('can’t be switched where notifications are blocked', () => {
+  it('says why where notifications are blocked', () => {
     device = { ...device, permission: 'denied', subscription: null };
-    const onChange = vi.fn();
-    render(<NotifyChoices notify={saved} role="admin" onChange={onChange} />);
-    fireEvent.click(all());
-    expect(turnOn).not.toHaveBeenCalled();
-    expect(onChange).not.toHaveBeenCalled();
+    render(<NotifyChoices notify={saved} role="admin" onChange={() => {}} />);
+    expect(screen.getByText(/blocked/)).toBeTruthy();
+    expect(screen.queryByRole('switch')).toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
   });
 });

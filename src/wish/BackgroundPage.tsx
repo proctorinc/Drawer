@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react';
-import { getRouteApi } from '@tanstack/react-router';
+import { useEffect, useRef, useState } from 'react';
+import { getRouteApi, useNavigate } from '@tanstack/react-router';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
   faCheck,
@@ -9,7 +9,14 @@ import {
 import { useList, useSaveArt, useSaveCover } from './api';
 import { artSrc, autoArtMatch, listArtName } from './covers/art';
 import { ART_CATEGORIES, artName, matchedOn } from './covers/categories';
-import { Drawer, FadeImg, ListTitle, Loading, Message } from './ui';
+import {
+  Drawer,
+  FadeImg,
+  ListTitle,
+  Loading,
+  Message,
+  useWide,
+} from './ui';
 import { useSheetParam } from './sheetParam';
 import { mark, useNote } from './motion';
 import * as sound from './sound';
@@ -20,7 +27,8 @@ import { cn } from '@/utils';
 
 // Picking a list's drawn background: the one it wears now up top, then its groups as
 // boards of a few each (holidays, seasons, places…). A board opens a drawer of its group,
-// and tapping one wears it straight away.
+// and tapping one wears it straight away. On a phone it's a page of its own; on a wide
+// screen it sits in the settings page's background tab.
 
 const route = getRouteApi('/wish/$id/settings/background');
 
@@ -184,7 +192,11 @@ const GroupDrawer: FC<{
   );
 };
 
-const Picker: FC<{ list: WishList }> = ({ list }) => {
+export const BackgroundPicker: FC<{
+  list: WishList;
+  /** In the settings page's panel, beside its tabs, rather than a page of its own */
+  embedded?: boolean;
+}> = ({ list, embedded }) => {
   // The group open in its drawer is ?sheet=group-<id>: back closes it
   const drawer = useSheetParam((sheet) => sheet.startsWith(GROUP_SHEET));
   const toPreview = useRef(false);
@@ -222,10 +234,21 @@ const Picker: FC<{ list: WishList }> = ({ list }) => {
   };
 
   return (
-    <div className="wish-page flex flex-col gap-7 w-full max-w-3xl pb-10">
-      <h1 className="text-[2.4rem] leading-[1.05] text-(--w-deep)">
-        background
-      </h1>
+    <div
+      className={cn(
+        'flex flex-col gap-7 w-full',
+        embedded ? 'min-w-0' : 'wish-page max-w-3xl pb-10',
+      )}
+    >
+      {embedded ? (
+        <h2 className="text-[1.9rem] leading-[1.1] text-(--w-deep)">
+          background
+        </h2>
+      ) : (
+        <h1 className="text-[2.4rem] leading-[1.05] text-(--w-deep)">
+          background
+        </h1>
+      )}
 
       <Current
         list={list}
@@ -294,11 +317,24 @@ const Picker: FC<{ list: WishList }> = ({ list }) => {
 const BackgroundPage = () => {
   const { id } = route.useParams();
   const list = useList(id);
+  const navigate = useNavigate();
+  const wide = useWide();
+  // A wide screen picks it in the settings page's own tab
+  useEffect(() => {
+    if (wide)
+      void navigate({
+        to: '/wish/$id/settings',
+        params: { id },
+        search: { sheet: 'setting-background' },
+        replace: true,
+      });
+  }, [wide, id, navigate]);
+  if (wide) return <Loading />;
   if (list.isPending) return <Loading />;
   if (list.isError) return <Message error>{list.error.message}</Message>;
   if (list.data.role !== 'admin')
     return <Message>only the people running this list can change it.</Message>;
-  return <Picker list={list.data} />;
+  return <BackgroundPicker list={list.data} />;
 };
 
 export default BackgroundPage;

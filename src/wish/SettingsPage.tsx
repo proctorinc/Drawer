@@ -55,7 +55,9 @@ import {
   listTitle,
   names,
   useConfirm,
+  useWide,
 } from './ui';
+import { BackgroundPicker } from './BackgroundPage';
 import { KINDS, LINK_SHARING, VISIBILITY, occasionDate } from './words';
 import { isFresh, mark, useNote } from './motion';
 import * as sound from './sound';
@@ -114,6 +116,9 @@ type Setting =
   | 'visibility'
   | 'surprise'
   | 'notify';
+
+/** A tab down the left on a wide screen: a setting, or the background picked in place */
+type Tab = Setting | 'background';
 
 /**
  * Changing one setting: the walkthrough's question for it, a draft of the answer, and
@@ -361,22 +366,9 @@ const SettingPanel: FC<{
   );
 };
 
-/** Wide enough for the tabs and their setting side by side */
-const WIDE = '(min-width: 768px)';
-const useWide = () => {
-  const [wide, setWide] = useState(() => window.matchMedia(WIDE).matches);
-  useEffect(() => {
-    const query = window.matchMedia(WIDE);
-    const update = () => setWide(query.matches);
-    query.addEventListener('change', update);
-    return () => query.removeEventListener('change', update);
-  }, []);
-  return wide;
-};
-
 /** One setting as a tab down the left: what it is and what it's set to now */
 const SettingTab: FC<{
-  setting: Setting | 'background';
+  setting: Tab;
   icon: IconDefinition;
   faces?: ReturnType<typeof listFaces>;
   thumb?: string | null;
@@ -446,16 +438,16 @@ const Settings: FC<{ list: WishList }> = ({ list }) => {
   const drawer = useSheetParam((sheet) => sheet.startsWith(SETTING_SHEET));
   // On a wide screen one tab is always picked, its setting beside the tabs
   // A link to one setting (a list's title bell, to notifications) opens on its tab
-  const [tab, setTab] = useState<Setting>(() =>
+  const [tab, setTab] = useState<Tab>(() =>
     drawer.shown?.startsWith(SETTING_SHEET)
-      ? (drawer.shown.slice(SETTING_SHEET.length) as Setting)
+      ? (drawer.shown.slice(SETTING_SHEET.length) as Tab)
       : 'kind',
   );
   const unsaved = useRef(false);
   const onDirty = useCallback((d: boolean) => {
     unsaved.current = d;
   }, []);
-  const pickTab = (setting: Setting) => {
+  const pickTab = (setting: Tab) => {
     if (setting === tab) return;
     if (!unsaved.current) return setTab(setting);
     void confirm({
@@ -474,7 +466,8 @@ const Settings: FC<{ list: WishList }> = ({ list }) => {
   // Whose a list for "us" is, besides you
   const others = listOwners(list).filter((a) => a.id !== myId);
 
-  // The drawn background it wears, which has a page of its own to pick from
+  // The drawn background it wears. On a phone it has a page of its own to pick from;
+  // on a wide screen it's picked right in its tab, like the rest.
   const art = listArtName(list);
   const openBackground = () =>
     void navigate({
@@ -483,7 +476,7 @@ const Settings: FC<{ list: WishList }> = ({ list }) => {
     });
 
   const cards: Array<{
-    setting: Setting | 'background';
+    setting: Tab;
     icon: IconDefinition;
     /** The people the setting's about, by their faces */
     faces?: ReturnType<typeof listFaces>;
@@ -648,7 +641,7 @@ const Settings: FC<{ list: WishList }> = ({ list }) => {
     );
 
   // A setting that's gone (the surprise, once nothing asks it) falls back to the first
-  const picked: Setting = cards.some((c) => c.setting === tab) ? tab : 'kind';
+  const picked: Tab = cards.some((c) => c.setting === tab) ? tab : 'kind';
 
   if (wide)
     return (
@@ -673,11 +666,7 @@ const Settings: FC<{ list: WishList }> = ({ list }) => {
                   setting={setting}
                   {...card}
                   selected={setting === picked}
-                  onSelect={() =>
-                    setting === 'background'
-                      ? openBackground()
-                      : pickTab(setting)
-                  }
+                  onSelect={() => pickTab(setting)}
                 />
               </div>
             ))}
@@ -685,12 +674,23 @@ const Settings: FC<{ list: WishList }> = ({ list }) => {
           {deleting}
         </div>
         <div className="pt-1">
-          <SettingPanel
-            key={picked}
-            list={list}
-            setting={picked}
-            onDirty={onDirty}
-          />
+          {picked === 'background' ? (
+            <section
+              role="tabpanel"
+              id="wish-setting-panel"
+              aria-labelledby="wish-setting-tab-background"
+              className="min-w-0"
+            >
+              <BackgroundPicker list={list} embedded />
+            </section>
+          ) : (
+            <SettingPanel
+              key={picked}
+              list={list}
+              setting={picked}
+              onDirty={onDirty}
+            />
+          )}
         </div>
       </div>
     );

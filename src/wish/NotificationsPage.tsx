@@ -1,21 +1,19 @@
-import { useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
   faBell,
-  faBellSlash,
   faChevronRight,
 } from '@fortawesome/free-solid-svg-icons';
 import { useNotificationSettings, usePauseNotifications } from './api';
 import {
   Switch,
+  TurnOnNotifications,
   hearing,
   notifyLink,
   notifySummary,
   useDevicePush,
 } from './Notify';
 import {
-  Button,
   ListFace,
   ListTitle,
   Loading,
@@ -67,45 +65,6 @@ const ListCard: FC<{ list: NotifyList }> = ({ list }) => {
   );
 };
 
-/**
- * In place of the whole page until this device has notifications: a bell and a button to
- * turn them on (the browser asks once), or why it can't. Nothing else shows, so nothing
- * looks on while this device won't hear any of it.
- */
-export const TurnOnNotifications: FC = () => {
-  const device = useDevicePush();
-  const [asking, setAsking] = useState(false);
-  const stuck = device.state === 'blocked' || device.state === 'unsupported';
-  return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-5 min-h-[55dvh] px-4 text-center">
-      <span className="grid place-items-center size-20 rounded-full bg-(--w-card) text-3xl text-(--w-deep)">
-        <FontAwesomeIcon icon={stuck ? faBellSlash : faBell} />
-      </span>
-      <p className="max-w-[20rem] text-xl leading-snug text-(--w-deep)">
-        {device.state === 'blocked'
-          ? 'notifications are blocked for wishlist. allow them in your browser’s site settings, then come back.'
-          : device.state === 'unsupported'
-            ? 'this browser can’t get notifications. on an iphone, add wishlist to your home screen and open it from there.'
-            : 'turn on notifications to hear about your lists on this device.'}
-      </p>
-      {!stuck && (
-        <Button
-          icon={faBell}
-          disabled={asking}
-          busy={asking}
-          onClick={() => {
-            setAsking(true);
-            void device.turnOn().finally(() => setAsking(false));
-          }}
-        >
-          enable notifications
-        </Button>
-      )}
-      {device.error && <Message error>{device.error.toLowerCase()}</Message>}
-    </div>
-  );
-};
-
 /** A switch that pauses all of Wishlist's notifications, keeping what each list is set to */
 export const MainSwitch: FC<{ paused: boolean }> = ({ paused }) => {
   const pause = usePauseNotifications();
@@ -148,7 +107,7 @@ const NotificationsPage = () => {
       </h1>
 
       {device.state !== 'on' ? (
-        <TurnOnNotifications />
+        <TurnOnNotifications page />
       ) : (
         <>
           <MainSwitch paused={paused} />

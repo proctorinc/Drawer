@@ -14,16 +14,16 @@ import { useSheetParam } from './sheetParam';
 import { Button, ChoiceCard, Drawer, IconButton, Message } from './ui';
 import type { ListNotify, Notify, Role, WishList } from './types';
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core';
-import type { FC, ReactNode } from 'react';
+import type { FC } from 'react';
 import { useNotifications } from '@/notifications/NotificationContext';
 import { cn } from '@/utils';
 
 // Wishlist's notifications are its own: this device subscribes to them from Wishlist's
 // address, and the Daily Doodle's stay however they were. Until this device has them,
-// nothing here says they're on: the notifications page is only a button to turn them on,
-// and a list's choices all show off. Switching one on asks the browser first, and only
-// saves once it's said yes. After that each list says what you hear of it, and the
-// notifications page pauses the lot.
+// nothing here says they're on: wherever they're set (the notifications page, a list's
+// bell or settings, a new list's last step) there's only a button to turn them on, which
+// asks the browser. After that each list says what you hear of it, and the notifications
+// page pauses the lot.
 
 /** Whether this device gets Wishlist's notifications */
 export type DeviceState = 'checking' | 'unsupported' | 'blocked' | 'off' | 'on';
@@ -50,64 +50,54 @@ export const useDevicePush = () => {
 };
 
 /**
- * What this device needs to get notifications, if anything: a button to turn them on, or
- * why it can't. Nothing once they're on, unless `always`.
+ * In place of notification choices until this device has notifications: a bell and a
+ * button to turn them on (the browser asks once), or why it can't. Nothing else shows,
+ * so nothing looks on while this device won't hear any of it. `page` fills the
+ * notifications page; elsewhere it sits in the section it covers.
  */
-export const DeviceNote: FC<{ always?: boolean }> = ({ always }) => {
-  const { state, turnOn, error } = useDevicePush();
+export const TurnOnNotifications: FC<{ page?: boolean }> = ({ page }) => {
+  const device = useDevicePush();
   const [asking, setAsking] = useState(false);
-  if (state === 'checking') return null;
-  if (state === 'on')
-    return always ? (
-      <Note icon={faBell}>notifications are on for this device.</Note>
-    ) : null;
-  if (state === 'unsupported')
-    return (
-      <Note icon={faBellSlash}>
-        this browser can't get notifications. on an iphone, add wishlist to your
-        home screen first, then open it from there.
-      </Note>
-    );
-  if (state === 'blocked')
-    return (
-      <Note icon={faBellSlash}>
-        notifications are blocked for wishlist. allow them in your browser's
-        site settings, then come back.
-      </Note>
-    );
+  const stuck = device.state === 'blocked' || device.state === 'unsupported';
   return (
-    <div className="flex flex-col gap-3 p-4 rounded-3xl bg-(--w-banner)">
-      <p className="leading-snug">
-        turn on notifications on this device to hear about your lists. it's just
-        wishlist: the daily doodle's stay as they are.
-      </p>
-      <Button
-        size="sm"
-        icon={faBell}
-        className="self-start"
-        disabled={asking}
-        busy={asking}
-        onClick={() => {
-          setAsking(true);
-          void turnOn().finally(() => setAsking(false));
-        }}
+    <div
+      className={cn(
+        'flex flex-col items-center justify-center gap-5 px-4 text-center',
+        page ? 'flex-1 min-h-[55dvh]' : 'py-8 rounded-3xl bg-(--w-banner)',
+      )}
+    >
+      <span
+        className={cn(
+          'grid place-items-center rounded-full bg-(--w-card) text-(--w-deep)',
+          page ? 'size-20 text-3xl' : 'size-16 text-2xl',
+        )}
       >
-        turn on notifications
-      </Button>
-      {error && <Message error>{error.toLowerCase()}</Message>}
+        <FontAwesomeIcon icon={stuck ? faBellSlash : faBell} />
+      </span>
+      <p className="max-w-[20rem] text-xl leading-snug text-(--w-deep)">
+        {device.state === 'blocked'
+          ? 'notifications are blocked for wishlist. allow them in your browser’s site settings, then come back.'
+          : device.state === 'unsupported'
+            ? 'this browser can’t get notifications. on an iphone, add wishlist to your home screen and open it from there.'
+            : 'turn on notifications to hear about your lists on this device.'}
+      </p>
+      {!stuck && (
+        <Button
+          icon={faBell}
+          disabled={asking}
+          busy={asking}
+          onClick={() => {
+            setAsking(true);
+            void device.turnOn().finally(() => setAsking(false));
+          }}
+        >
+          enable notifications
+        </Button>
+      )}
+      {device.error && <Message error>{device.error.toLowerCase()}</Message>}
     </div>
   );
 };
-
-const Note: FC<{ icon: IconDefinition; children: ReactNode }> = ({
-  icon,
-  children,
-}) => (
-  <p className="flex items-start gap-2.5 leading-snug text-(--w-soft)">
-    <FontAwesomeIcon icon={icon} className="mt-1 text-sm" />
-    <span>{children}</span>
-  </p>
-);
 
 /** A list's notification choices, in the order they're shown */
 const KEYS = ['bought', 'added', 'questions'] as const;
@@ -253,8 +243,8 @@ export const notifySummary = (notify: ListNotify, role: Role) => {
 };
 
 /**
- * Changing what you hear about a list, saved as soon as it's picked. The choices have
- * already turned on this device's notifications by then (see `NotifyChoices`).
+ * Changing what you hear about a list, saved as soon as it's picked. The choices only
+ * show once this device has notifications (see `NotifyChoices`).
  */
 export const useNotifyChange = (listId: string) => {
   const save = useSetNotify(listId);
@@ -296,10 +286,8 @@ const NONE: Notify = { bought: false, added: false, questions: false };
  * A list's choices: a switch for all of them at once, then each a card you tap on or off.
  * Switching all of them on turns on every one you may have.
  *
- * They're what this device will hear, so until it has notifications they all show off,
- * whatever's saved. Switching one on then asks the browser first, and changes nothing
- * unless it says yes; where it can't (blocked, or a browser without them) they can't be
- * switched at all, and `DeviceNote` says why.
+ * They're what this device will hear, so until it has notifications they're covered by
+ * `TurnOnNotifications`, which asks the browser; once it says yes they show as saved.
  */
 export const NotifyChoices: FC<{
   notify: ListNotify;
@@ -308,31 +296,18 @@ export const NotifyChoices: FC<{
   youSee?: WishList['youSee'];
   onChange: (next: Notify) => void;
   disabled?: boolean;
-}> = ({ notify: saved, role, youSee, onChange: save, disabled }) => {
+}> = ({ notify, role, youSee, onChange, disabled }) => {
   const device = useDevicePush();
-  const [asking, setAsking] = useState(false);
-  const live = device.state === 'on' || device.state === 'checking';
-  const notify = live ? saved : { ...saved, on: NONE };
-  const stuck = device.state === 'blocked' || device.state === 'unsupported';
-  const onChange = (next: Notify) => {
-    if (live) return save(next);
-    if (stuck || asking) return;
-    setAsking(true);
-    void device
-      .turnOn()
-      .then((ok) => ok && save(next))
-      .finally(() => setAsking(false));
-  };
+  if (device.state === 'checking') return null;
+  if (device.state !== 'on') return <TurnOnNotifications />;
   return (
     <div
       className={cn(
         'flex flex-col gap-2.5',
-        (disabled || stuck || asking) && 'opacity-60',
-        stuck && 'pointer-events-none',
+        disabled && 'opacity-60',
       )}
       role="group"
       aria-label="what you hear about"
-      aria-disabled={stuck || undefined}
     >
       <div className="flex items-center gap-4 px-4 py-3 rounded-3xl bg-(--w-card)">
         <span className="flex-1 text-xl leading-tight text-(--w-deep)">
@@ -364,10 +339,7 @@ export const NotifyChoices: FC<{
             {...words}
             selected={notify.on[key]}
             onSelect={() =>
-              onChange(
-                // Off on this device: switching one on keeps what's saved for the rest
-                { ...(live ? notify.on : saved.on), [key]: !notify.on[key] },
-              )
+              onChange({ ...notify.on, [key]: !notify.on[key] })
             }
           />
         );
@@ -425,7 +397,6 @@ const NotifyDrawer: FC<{
       }
     >
       <div className="flex flex-col gap-4">
-        <DeviceNote />
         <NotifyChoices
           notify={list.notify}
           role={list.role}

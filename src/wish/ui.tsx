@@ -1157,6 +1157,19 @@ type ConfirmOptions = {
 };
 type Ask = (options: ConfirmOptions) => Promise<boolean>;
 
+/** Wide enough for settings' tabs and their setting side by side */
+const WIDE = '(min-width: 768px)';
+export const useWide = () => {
+  const [wide, setWide] = useState(() => window.matchMedia(WIDE).matches);
+  useEffect(() => {
+    const query = window.matchMedia(WIDE);
+    const update = () => setWide(query.matches);
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+  return wide;
+};
+
 const ConfirmContext = createContext<Ask | null>(null);
 
 /** Asks "are you sure?" in Wishlist's own dialog */
