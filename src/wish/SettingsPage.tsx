@@ -49,8 +49,10 @@ import {
   Message,
   SectionHead,
   SettingCard,
+  defaultTitle,
   listFaces,
   listOwners,
+  listTitle,
   names,
   useConfirm,
 } from './ui';
@@ -196,7 +198,13 @@ const useSettingForm = (list: WishList, setting: Setting) => {
     cover: {
       title: 'cover picture',
       sub: 'a picture of your own behind the top of your list, in place of the drawn one. it fades into the page, so the name stays easy to read.',
-      body: <CoverField title={draft.title} draft={cover} change={setCover} />,
+      body: (
+        <CoverField
+          title={draft.title.trim() || defaultTitle(draft.kind, draft.forName)}
+          draft={cover}
+          change={setCover}
+        />
+      ),
     },
     date: {
       title: 'when does it end?',
@@ -432,6 +440,7 @@ const Settings: FC<{ list: WishList }> = ({ list }) => {
   const note = useNote();
   const confirm = useConfirm();
   const myId = useAuth().user?.id ?? '';
+  const title = listTitle(list, myId);
   const wide = useWide();
   // On a phone, the setting open in its drawer is ?sheet=setting-<name>: back closes it
   const drawer = useSheetParam((sheet) => sheet.startsWith(SETTING_SHEET));
@@ -505,7 +514,7 @@ const Settings: FC<{ list: WishList }> = ({ list }) => {
       setting: 'title',
       icon: faPen,
       label: 'name & description',
-      value: saved.title,
+      value: title,
       detail: saved.description || undefined,
     },
     {
@@ -607,7 +616,7 @@ const Settings: FC<{ list: WishList }> = ({ list }) => {
         disabled={remove.isPending}
         onClick={() =>
           void confirm({
-            title: `delete “${list.title}”?`,
+            title: `delete “${title}”?`,
             message: "this can't be undone.",
             confirmLabel: 'delete it',
             cancelLabel: 'keep it',
@@ -617,7 +626,7 @@ const Settings: FC<{ list: WishList }> = ({ list }) => {
               remove.mutate(undefined, {
                 onSuccess: () => {
                   sound.removed();
-                  note(`deleted “${list.title}”`);
+                  note(`deleted “${title}”`);
                   void navigate({ to: '/wish', replace: true });
                 },
               }),

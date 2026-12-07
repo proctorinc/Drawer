@@ -17,6 +17,7 @@ import {
 import {
   Button,
   ListFace,
+  ListTitle,
   Loading,
   Message,
   SectionHead,
@@ -50,7 +51,7 @@ const ListCard: FC<{ list: NotifyList }> = ({ list }) => {
         )}
         <span className="flex flex-col gap-0.5 flex-1 min-w-0">
           <span className="text-xl leading-tight truncate text-(--w-deep)">
-            {list.title}
+            <ListTitle list={list} />
           </span>
           <span className="flex items-center gap-1.5 text-sm leading-snug text-(--w-soft)">
             <FontAwesomeIcon icon={faBell} className="text-xs" />

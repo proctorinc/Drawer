@@ -161,14 +161,15 @@ func (s *Settings) clean() error {
 	if s.Kind == KindMe {
 		s.ForName = ""
 		s.ForUserID = ""
-	} else if s.Kind == KindSomeone && s.ForName == "" {
+	} else if s.Kind == KindSomeone && s.ForName == "" && s.ForUserID == "" {
 		return invalid("Say who the list is for")
+	}
+	// A friend on here is linked, never named: the list shows their name as it is now
+	if s.ForUserID != "" {
+		s.ForName = ""
 	}
 	if s.Kind != KindSomeone || s.ForUserID == "" {
 		s.HiddenFromThem = false
-	}
-	if s.Title == "" {
-		return invalid("Give the list a name")
 	}
 	if utf8.RuneCountInString(s.Title) > maxTitle {
 		return invalid("Keep the name under %d characters", maxTitle)
@@ -813,6 +814,7 @@ func Get(ctx context.Context, db *sql.DB, listID, userID string) (List, error) {
 	if list.ForUser, err = userByID(ctx, db, a.settings.ForUserID); err != nil {
 		return List{}, err
 	}
+	list.ForName = forNameOf(list.ForUser, list.ForName)
 	if list.Cover, err = coverOf(ctx, db, listID); err != nil {
 		return List{}, err
 	}
@@ -924,6 +926,69 @@ func Get(ctx context.Context, db *sql.DB, listID, userID string) (List, error) {
 	return list, nil
 }
 
+// forNameOf is what a list calls who it's for. A friend on here is never named in the
+// list, only linked, so they go by their name as it is now; anyone else, by the name the
+// list was given.
+func forNameOf(forUser *models.User, kept string) string {
+	if forUser == nil {
+		return kept
+	}
+	return firstNameOf(*forUser)
+}
+
+// titleOf is a list's title as viewerID sees it. One left blank is named for whose it is,
+// from everyone's names as they are now, so no one's name is ever kept in it: "my
+// wishlist" to its maker, "Pa's wishlist" to everyone else (src/wish/ui.tsx listTitle).
+func titleOf(title, kind, forName, forUserID string, admins []models.User, viewerID string) string {
+	if title != "" {
+		return title
+	}
+	runs := slices.ContainsFunc(admins, func(u models.User) bool { return u.ID == viewerID })
+	var whose string
+	switch {
+	case kind == KindSomeone:
+		whose = possessive(forName)
+	case runs && kind == KindUs:
+		return "Our wishlist"
+	case runs:
+		return "My wishlist"
+	default:
+		people := make([]string, 0, len(admins)+1)
+		for _, u := range admins {
+			people = append(people, firstNameOf(u))
+		}
+		// The other half of a list for "us", named but not on here
+		if kind == KindUs && forUserID == "" && forName != "" {
+			people = append(people, forName)
+		}
+		whose = possessive(andList(people))
+	}
+	if whose == "" {
+		return "Their wishlist"
+	}
+	return whose + " wishlist"
+}
+
+// possessive is "Pa's", "James'", or "" for no one
+func possessive(name string) string {
+	switch {
+	case name == "":
+		return ""
+	case strings.HasSuffix(name, "s"):
+		return name + "'"
+	default:
+		return name + "'s"
+	}
+}
+
+// andList is "Ann", "Ann & Dee", "Ann, Bo & Dee"
+func andList(names []string) string {
+	if len(names) <= 1 {
+		return strings.Join(names, "")
+	}
+	return strings.Join(names[:len(names)-1], ", ") + " & " + names[len(names)-1]
+}
+
 // userByID is the user with id, or nil for "" or someone who's gone
 func userByID(ctx context.Context, q querier, id string) (*models.User, error) {
 	if id == "" {
@@ -1031,6 +1096,7 @@ func summaries(ctx context.Context, db *sql.DB, role, where string, args ...any)
 		if list[i].ForUser, err = userByID(ctx, db, list[i].ForUserID); err != nil {
 			return nil, err
 		}
+		list[i].ForName = forNameOf(list[i].ForUser, list[i].ForName)
 	}
 	return list, nil
 }

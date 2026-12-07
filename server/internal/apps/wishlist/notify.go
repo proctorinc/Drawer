@@ -335,8 +335,17 @@ type outgoing struct {
 
 // notices is who's to hear of e, and what each is told
 func notices(ctx context.Context, db *sql.DB, e event) ([]outgoing, error) {
-	var title string
-	if err := db.QueryRowContext(ctx, `SELECT title FROM wishlists WHERE id = ?`, e.listID).Scan(&title); err != nil {
+	var title, kind, forName, forUserID string
+	if err := db.QueryRowContext(ctx, `SELECT title, kind, for_name, COALESCE(for_user, '') FROM wishlists WHERE id = ?`, e.listID).Scan(&title, &kind, &forName, &forUserID); err != nil {
+		return nil, err
+	}
+	forUser, err := userByID(ctx, db, forUserID)
+	if err != nil {
+		return nil, err
+	}
+	forName = forNameOf(forUser, forName)
+	listAdmins, err := admins(ctx, db, e.listID)
+	if err != nil {
 		return nil, err
 	}
 	actor, err := userByID(ctx, db, e.actorID)
@@ -384,7 +393,7 @@ func notices(ctx context.Context, db *sql.DB, e event) ([]outgoing, error) {
 		if err != nil {
 			return nil, err
 		}
-		if data, ok := notice(e, a, n.On, id, actorName, title); ok {
+		if data, ok := notice(e, a, n.On, id, actorName, titleOf(title, kind, forName, forUserID, listAdmins, id)); ok {
 			sends = append(sends, outgoing{id, data})
 		}
 	}

@@ -38,6 +38,7 @@ import type {
   Ref,
 } from 'react';
 import type { User } from '@/api/Api';
+import useAuth from '@/auth/hooks/useAuth';
 import { cn } from '@/utils';
 
 type Person = Pick<User, 'id' | 'username' | 'fullName'>;
@@ -161,6 +162,53 @@ export const listOwners = (list: {
   list.kind === 'us' && !list.forUser && list.forName.trim()
     ? [...list.admins, namedPerson(list.forName.trim())]
     : list.admins;
+
+/** "Pa's", "James'", or '' for no one */
+const possessive = (name: string) =>
+  !name ? '' : name.endsWith('s') ? `${name}'` : `${name}'s`;
+
+/**
+ * The title for a list left untitled, as its maker sees it while making it: "My
+ * wishlist", "Pa's wishlist". Nobody's name is kept in a title; it's made from who
+ * the list is for as they are now.
+ */
+export const defaultTitle = (kind: string, forName: string) =>
+  kind === 'me'
+    ? 'My wishlist'
+    : kind === 'us'
+      ? 'Our wishlist'
+      : `${possessive(forName.trim()) || 'Their'} wishlist`;
+
+/**
+ * A list's title as you see it. One left untitled is named for whose it is, from
+ * everyone's names as they are now: "My wishlist" to its maker, "Pa's wishlist" to
+ * everyone else (server/internal/apps/wishlist/lists.go titleOf).
+ */
+export const listTitle = (
+  list: {
+    title: string;
+    kind: string;
+    forName: string;
+    forUser: Person | null;
+    admins: Array<Person>;
+  },
+  myId: string | undefined,
+) => {
+  if (list.title.trim()) return list.title;
+  const runs = list.admins.some((a) => a.id === myId);
+  if (list.kind === 'someone' || runs)
+    return defaultTitle(list.kind, list.forName);
+  return `${possessive(names(listOwners(list))) || 'Their'} wishlist`;
+};
+
+/** listTitle, for you */
+export const useListTitle = (list: Parameters<typeof listTitle>[0]) =>
+  listTitle(list, useAuth().user?.id);
+
+/** A list's title as you see it, as text */
+export const ListTitle: FC<{ list: Parameters<typeof listTitle>[0] }> = ({
+  list,
+}) => <>{useListTitle(list)}</>;
 
 /** Item.forWhom for the other half of a list for "us" who's named but isn't on here */
 const FOR_NAMED = 'named';

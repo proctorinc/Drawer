@@ -16,8 +16,6 @@ import {
   KIND_DEFAULTS,
   LINK_SHARING,
   VISIBILITY,
-  capitalize,
-  whose,
   youAll,
 } from './words';
 import {
@@ -29,6 +27,7 @@ import {
   Message,
   SwitchCard,
   TextField,
+  defaultTitle,
   displayName,
   firstName,
   names,
@@ -262,7 +261,8 @@ export const TitleFields: FC<StepProps & { autoFocus?: boolean }> = ({
     <TextField
       id="wish-title"
       label="title"
-      placeholder={`${capitalize(whose(draft.kind, draft.forName))} wishlist`}
+      hint="optional"
+      placeholder={defaultTitle(draft.kind, draft.forName)}
       autoFocus={autoFocus}
       value={draft.title}
       maxLength={50}
@@ -408,8 +408,7 @@ const descriptionHint = (draft: Draft) =>
       : "what you're into lately, sizes, what you don't need…";
 
 export const detailsDone = (draft: Draft) =>
-  draft.title.trim() !== '' &&
-  (draft.kind !== 'someone' || draft.forName.trim() !== '');
+  draft.kind !== 'someone' || draft.forName.trim() !== '';
 
 // ---- 3. who runs it ----
 

@@ -9,7 +9,7 @@ import {
 import { useList, useSaveArt, useSaveCover } from './api';
 import { artSrc, autoArtMatch, listArtName } from './covers/art';
 import { ART_CATEGORIES, artName, matchedOn } from './covers/categories';
-import { Drawer, FadeImg, Loading, Message } from './ui';
+import { Drawer, FadeImg, ListTitle, Loading, Message } from './ui';
 import { useSheetParam } from './sheetParam';
 import { mark, useNote } from './motion';
 import * as sound from './sound';
@@ -61,7 +61,7 @@ const Current: FC<{ list: WishList; art: string | null; tag: ReactNode }> = ({
       {art && <Art name={art} className="absolute inset-0" />}
       <div className="absolute inset-0 bg-linear-to-b from-transparent from-45% to-(--w-page)" />
       <span className="absolute inset-x-4 bottom-3 text-[1.7rem] leading-[1.05] text-(--w-deep) truncate">
-        {list.title}
+        <ListTitle list={list} />
       </span>
     </div>
     <div className="flex">{tag}</div>

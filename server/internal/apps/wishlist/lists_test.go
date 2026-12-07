@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"drawer-service-backend/internal/db/dbtest"
+	"drawer-service-backend/internal/db/models"
 	"errors"
 	"strings"
 	"testing"
@@ -617,13 +618,42 @@ func TestForAFriend(t *testing.T) {
 	}
 }
 
+// A list for a friend links them and never keeps their name: it goes by their name as it
+// is now, their username until they give one, in the list and on the home page
+func TestForAFriendByName(t *testing.T) {
+	ctx := context.Background()
+	db := newDB(t)
+	s := settings(KindSomeone, VisibleFriends)
+	s.ForName, s.ForUserID = "dee", "dee"
+	id := mustCreate(t, db, NewList{Settings: s})
+	var kept string
+	if err := db.QueryRowContext(ctx, `SELECT for_name FROM wishlists WHERE id = ?`, id).Scan(&kept); err != nil || kept != "" {
+		t.Errorf("kept dee's name %q (%v)", kept, err)
+	}
+	// Linking is enough to say who it's for
+	s.ForName = ""
+	mustCreate(t, db, NewList{Settings: s})
+	if got := mustGet(t, db, id, "ann").ForName; got != "dee" {
+		t.Errorf("before dee gives her name: %q", got)
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE users SET full_name = 'Dee Lane' WHERE id = 'dee'`); err != nil {
+		t.Fatal(err)
+	}
+	if got := mustGet(t, db, id, "ann").ForName; got != "Dee" {
+		t.Errorf("the list calls dee %q", got)
+	}
+	if mine, _ := Mine(ctx, db, "ann"); len(mine) != 2 || mine[0].ForName != "Dee" || mine[1].ForName != "Dee" {
+		t.Errorf("ann's home page: %+v", mine)
+	}
+}
+
 // A list for "us" names its other half: a friend, who runs it with its maker, or just a name
 func TestUsWithSomeone(t *testing.T) {
 	db := newDB(t)
 	s := settings(KindUs, VisibleFriends)
 	s.ForName, s.ForUserID = "Dee", "dee"
 	withDee := mustGet(t, db, mustCreate(t, db, NewList{Settings: s}), "ann")
-	if withDee.ForUser == nil || withDee.ForUser.ID != "dee" || len(withDee.Admins) != 2 || withDee.ForName != "Dee" {
+	if withDee.ForUser == nil || withDee.ForUser.ID != "dee" || len(withDee.Admins) != 2 || withDee.ForName != "dee" {
 		t.Errorf("us with dee: forUser %+v, admins %+v, forName %q", withDee.ForUser, withDee.Admins, withDee.ForName)
 	}
 	s.ForName, s.ForUserID = "Sam", ""
@@ -942,5 +972,32 @@ func TestForWhom(t *testing.T) {
 	dbtest.Exec(t, db, `UPDATE wishlist_items SET for_whom = 'dee' WHERE wishlist_id = ?`, us)
 	if got := mustGet(t, db, us, "bo").Items[0].ForWhom; got != "" {
 		t.Errorf("a thing for someone who left is for %q", got)
+	}
+}
+
+// A list left untitled is named for whose it is, from names as they are now
+func TestTitleOf(t *testing.T) {
+	ann := models.User{ID: "ann", Username: "ann_l", FullName: "Ann Lee"}
+	don := models.User{ID: "don", Username: "don_p", FullName: "Pa Proctor"}
+	james := models.User{ID: "james", Username: "jj"}
+	cases := []struct {
+		title, kind, forName, forUserID string
+		admins                          []models.User
+		viewer, want                    string
+	}{
+		{"Birthday!", KindMe, "", "", []models.User{ann}, "bo", "Birthday!"},
+		{"", KindMe, "", "", []models.User{ann}, "ann", "My wishlist"},
+		{"", KindMe, "", "", []models.User{ann}, "bo", "Ann's wishlist"},
+		{"", KindMe, "", "", []models.User{james}, "bo", "jj's wishlist"},
+		{"", KindSomeone, "Pa", "don", []models.User{ann, don}, "ann", "Pa's wishlist"},
+		{"", KindSomeone, "James", "", []models.User{ann}, "bo", "James' wishlist"},
+		{"", KindUs, "", "", []models.User{ann, don}, "don", "Our wishlist"},
+		{"", KindUs, "", "", []models.User{ann, don}, "bo", "Ann & Pa's wishlist"},
+		{"", KindUs, "Sam", "", []models.User{ann}, "bo", "Ann & Sam's wishlist"},
+	}
+	for _, c := range cases {
+		if got := titleOf(c.title, c.kind, c.forName, c.forUserID, c.admins, c.viewer); got != c.want {
+			t.Errorf("titleOf(%q, %s, %q, to %s) = %q, want %q", c.title, c.kind, c.forName, c.viewer, got, c.want)
+		}
 	}
 }

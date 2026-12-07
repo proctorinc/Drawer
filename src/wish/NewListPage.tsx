@@ -27,7 +27,7 @@ import {
   whoDone,
 } from './steps';
 import { KINDS, occasionDate } from './words';
-import { Button, Message, firstName, names } from './ui';
+import { Button, Message, defaultTitle, firstName, names } from './ui';
 import { useMoment } from './motion';
 import { DeviceNote, NotifyChoices, notifySummary } from './Notify';
 import type { Draft } from './steps';
@@ -117,10 +117,10 @@ const STEPS: Array<Step> = [
       sub: 'what it is, and when it ends.',
     }),
     body: DetailsStep,
-    done: (d) => d.title.trim() !== '',
+    done: () => true,
     answer: (d) => (
       <>
-        {d.title}
+        {d.title.trim() || defaultTitle(d.kind, d.forName)}
         <span className="block text-sm italic text-(--w-soft)">
           {d.date ? `ends after ${occasionDate(d.date)}` : 'keeps going'}
         </span>

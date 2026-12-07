@@ -9,6 +9,7 @@ import { useHome } from './api';
 import {
   HeaderActions,
   ListFace,
+  ListTitle,
   Loading,
   Message,
   PlusIcon,
@@ -63,7 +64,7 @@ const ListCard: FC<{ list: ListSummary; index: number }> = ({
         )}
         <span className="flex flex-col gap-1 flex-1 min-w-0">
           <span className="text-xl leading-tight truncate text-(--w-deep)">
-            {list.title}
+            <ListTitle list={list} />
           </span>
           <span className="flex items-center gap-1.5 text-sm text-(--w-soft) truncate">
             {whose}

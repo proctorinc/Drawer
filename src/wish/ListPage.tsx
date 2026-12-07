@@ -57,6 +57,7 @@ import {
   listOwners,
   names,
   useConfirm,
+  useListTitle,
 } from './ui';
 import { byStore, storeOf } from './stores';
 import { countdown, countdownShort, occasionDay, youAll } from './words';
@@ -161,7 +162,8 @@ const BoughtSeenBy: FC<{ list: WishList }> = ({ list }) => {
 const shareURL = (id: string) => `${window.location.origin}/wish/${id}`;
 
 /** "Robin's birthday" with its last word in italics, the way the list's name is set */
-const Title: FC<{ title: string }> = ({ title }) => {
+const Title: FC<{ list: WishList }> = ({ list }) => {
+  const title = useListTitle(list);
   const words = title.trim().split(/\s+/);
   if (words.length < 2) return <>{title}</>;
   return (
@@ -227,7 +229,7 @@ const StuckTitle: FC<{
           <Avatars users={listFaces(list)} />
           <span className="flex flex-col flex-1 min-w-0">
             <span className="text-lg leading-tight text-(--w-deep) truncate">
-              <Title title={list.title} />
+              <Title list={list} />
             </span>
             <span className="text-sm leading-tight text-(--w-soft) truncate">
               {byline}
@@ -245,13 +247,14 @@ const StuckTitle: FC<{
 
 /** The list's link, to send around: the phone's share sheet, or copied */
 const useShareList = (list: WishList) => {
+  const title = useListTitle(list);
   const [copied, setCopied] = useState(false);
   const share = async () => {
     const url = shareURL(list.id);
     // Not every browser has a share sheet, whatever the types say
     if ('share' in navigator) {
       try {
-        await navigator.share({ title: list.title, url });
+        await navigator.share({ title, url });
         return;
       } catch {
         // Closed the sheet, or it can't share: copy instead
@@ -582,7 +585,7 @@ const ItemCard: FC<{ list: WishList; item: Item }> = ({ list, item }) => {
               {detailTags(item.details, item.category).map((tag) => (
                 <li
                   key={tag}
-                  className="px-2 py-0.5 rounded-full bg-(--w-banner) text-xs leading-snug break-words"
+                  className="px-2 py-0.5 rounded-full bg-(--w-rose) text-(--w-ink) text-xs leading-snug break-words"
                 >
                   {tag}
                 </li>
@@ -1401,7 +1404,7 @@ const ListView: FC<{ list: WishList; justMade: boolean }> = ({
           ref={titleRef}
           className="text-[2.6rem] leading-[1.02] tracking-[-0.01em] text-(--w-deep) text-balance break-words"
         >
-          <Title title={list.title} />
+          <Title list={list} />
           <TitleBell list={list} />
         </h1>
         {/* Who it's for (not who made it) and how long's left, in one row */}
