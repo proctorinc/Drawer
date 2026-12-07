@@ -879,7 +879,8 @@ export const Drawer: FC<{
   /** It's done its job (saved, say), or was taken away: it slides away, then closes */
   done?: boolean;
   children: ReactNode;
-  footer: ReactNode;
+  /** Its buttons along the bottom; none, and what's in it runs to the bottom */
+  footer?: ReactNode;
   /** Its own size, say a set height so it doesn't jump as what's in it changes */
   className?: string;
 }> = ({ title, sub, onClose, done, children, footer, className }) => {
@@ -900,12 +901,19 @@ export const Drawer: FC<{
         </h2>
         {sub && <p className="leading-snug text-(--w-soft)">{sub}</p>}
       </div>
-      <div className="flex-1 min-h-0 overflow-y-auto px-5 pt-4 pb-4">
+      <div
+        className={cn(
+          'flex-1 min-h-0 overflow-y-auto px-5 pt-4',
+          footer ? 'pb-4' : 'pb-[max(1.25rem,env(safe-area-inset-bottom))]',
+        )}
+      >
         {children}
       </div>
-      <div className="flex gap-2 px-5 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
-        {footer}
-      </div>
+      {footer && (
+        <div className="flex gap-2 px-5 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+          {footer}
+        </div>
+      )}
     </Sheet>
   );
 };

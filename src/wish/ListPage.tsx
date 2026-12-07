@@ -307,7 +307,7 @@ const listFacts = (list: WishList) => {
           : 'anyone with the link can see it';
     const claims =
       list.youSee === 'nothing'
-        ? "it's a surprise"
+        ? `${you} won't see what's taken or who's getting it`
         : list.youSee === 'taken'
           ? `${you}'ll see what's taken, not by whom`
           : `${you} see who's getting what`;
