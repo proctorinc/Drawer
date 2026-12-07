@@ -17,7 +17,6 @@ import { artSrc, autoArtMatch, listArtName } from './covers/art';
 import { artName, matchedOn } from './covers/categories';
 import { useSheetParam } from './sheetParam';
 import {
-  DeviceNote,
   NotifyChoices,
   notifySummary,
   useNotifyChange,
@@ -238,7 +237,6 @@ const useSettingForm = (list: WishList, setting: Setting) => {
       title: 'notifications',
       body: (
         <div className="flex flex-col gap-4">
-          <DeviceNote />
           <NotifyChoices
             notify={{ on: notify, can: list.notify.can }}
             role="admin"

@@ -784,7 +784,7 @@ export const ItemSheet: FC<{
   const store = item.url ? storeOf(item.url) : null;
   const answers = detailAnswers(item.details, item.category);
   const ideaOf = item.ideaFrom ?? (item.extra ? null : item.suggestedBy);
-  const bought = !!item.claim && !item.extra;
+  const bought = !!item.claim;
 
   const actions: Array<ReactNode> = [];
   if (isIdea)

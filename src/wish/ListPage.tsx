@@ -913,10 +913,10 @@ const priceOf = (price: string) => {
 };
 
 /**
- * Someone's got it: a claim is always bought, even one only seen as "taken" (a giver's
- * own extra being "bought" is just them bringing it)
+ * Someone's got it: a claim is always bought, even one only seen as "taken", and so is
+ * something posted as bought that wasn't on the list
  */
-const isBought = (item: Item) => !!item.claim && !item.extra;
+const isBought = (item: Item) => !!item.claim;
 
 /**
  * Items in the order picked, with what's been bought always sunk to the bottom; ones
