@@ -118,7 +118,6 @@ const onScreen = (el: Element | null) => {
 
 const CREAM = 'var(--w-cream)';
 const DEEP = 'var(--w-deep)';
-const GOLD = 'var(--w-gold)';
 
 /** The badge's check, drawn once the badge lands */
 const Tick: FC<{ cx: number; cy: number; at: number }> = ({ cx, cy, at }) => (
@@ -154,7 +153,7 @@ const Got: FC = () => (
     <g className="wish-m-pop">
       <circle cx="80" cy="80" r="52" fill={CREAM} />
       <rect x="56" y="82" width="48" height="32" rx="4" fill={PETAL} />
-      <rect x="77" y="82" width="6" height="32" fill={GOLD} />
+      <rect x="77" y="82" width="6" height="32" fill={DEEP} />
       <g className="wish-m-lid">
         <ellipse
           cx="72.5"
@@ -162,7 +161,7 @@ const Got: FC = () => (
           rx="8"
           ry="4.6"
           transform="rotate(-28 72.5 61)"
-          fill={GOLD}
+          fill={DEEP}
         />
         <ellipse
           cx="87.5"
@@ -170,11 +169,11 @@ const Got: FC = () => (
           rx="8"
           ry="4.6"
           transform="rotate(28 87.5 61)"
-          fill={GOLD}
+          fill={DEEP}
         />
         <rect x="51" y="66" width="58" height="15" rx="4" fill={PETAL} />
-        <rect x="77" y="66" width="6" height="15" fill={GOLD} />
-        <circle cx="80" cy="65" r="3.6" fill={GOLD} />
+        <rect x="77" y="66" width="6" height="15" fill={DEEP} />
+        <circle cx="80" cy="65" r="3.6" fill={DEEP} />
       </g>
     </g>
     <g className="wish-m-badge">
@@ -209,7 +208,7 @@ const Added: FC<{ count: number }> = ({ count }) => {
             className="wish-m-row"
             style={{ animationDelay: `${0.28 + i * 0.13}s` }}
           >
-            <circle cx="58" cy={80 + i * 15} r="4" fill={GOLD} />
+            <circle cx="58" cy={80 + i * 15} r="4" fill={PETAL} />
             <line
               x1="68"
               y1={80 + i * 15}
@@ -275,7 +274,7 @@ const Made: FC = () => (
           fill={CREAM}
         />
       ))}
-      <circle cx="80" cy="80" r="13" fill={GOLD} />
+      <circle cx="80" cy="80" r="13" fill={PETAL} />
       <circle cx="80" cy="80" r="8" fill={DEEP} />
     </g>
   </svg>

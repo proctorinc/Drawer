@@ -621,7 +621,7 @@ export const ChoiceCard: FC<{
             className={cn(
               'px-2 py-0.5 rounded-full text-xs italic',
               selected
-                ? 'bg-(--w-gold) text-(--w-ink)'
+                ? 'bg-(--w-rose) text-(--w-cream)'
                 : 'bg-(--w-chip) text-(--w-soft)',
             )}
           >

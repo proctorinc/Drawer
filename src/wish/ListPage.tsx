@@ -155,7 +155,7 @@ const BoughtSeenBy: FC<{ list: WishList }> = ({ list }) => {
         'flex items-center gap-2 px-3 py-2 rounded-xl text-sm',
         hidden
           ? 'bg-(--w-plate) text-(--w-soft)'
-          : 'bg-[#f6e3b4] text-(--w-ink)',
+          : 'bg-(--w-rose) text-(--w-cream)',
       )}
     >
       <FontAwesomeIcon icon={hidden ? faEyeSlash : faEye} className="text-xs" />
@@ -541,7 +541,7 @@ const ItemCard: FC<{ list: WishList; item: Item }> = ({ list, item }) => {
       )}
     >
       {item.starred && (
-        <span className="absolute -top-2.5 left-3 z-10 flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-(--w-gold) text-xs italic">
+        <span className="absolute -top-2.5 left-3 z-10 flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-(--w-rose) text-(--w-cream) text-xs italic">
           <FontAwesomeIcon icon={faStar} className="text-[0.6rem]" />
           must have
         </span>
@@ -1219,7 +1219,7 @@ const StoreFilter: FC<{
 
 /**
  * Its runners' open questions, a round button in the top bar beside sharing and settings,
- * with how many on a badge. A giver asking is someone waiting, so then it's gold.
+ * with how many on a badge. A giver asking is someone waiting, so then it's petal.
  */
 const QuestionsButton: FC<{
   count: number;
@@ -1240,7 +1240,7 @@ const QuestionsButton: FC<{
       className={cn(
         'wish-press wish-in relative grid place-items-center shrink-0 size-9 rounded-full cursor-pointer text-sm',
         loud
-          ? 'bg-(--w-gold) text-(--w-ink)'
+          ? 'bg-(--w-rose) text-(--w-cream)'
           : 'bg-(--w-card) text-(--w-ink) hover:bg-(--w-banner)',
       )}
     >

@@ -504,7 +504,7 @@ const EditBody: FC<{
               className={cn(
                 'wish-press flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm italic leading-none cursor-pointer transition-colors',
                 draft.starred
-                  ? 'bg-(--w-gold) text-(--w-ink)'
+                  ? 'bg-(--w-rose) text-(--w-cream)'
                   : 'border-[1.5px] border-dashed border-(--w-line) text-(--w-soft) hover:text-(--w-ink)',
               )}
             >
@@ -864,7 +864,7 @@ export const ItemSheet: FC<{
         <Picture item={item} />
         <div className="flex-1 min-w-0 flex flex-col gap-1.5">
           {item.starred && (
-            <span className="self-start flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-(--w-gold) text-sm italic">
+            <span className="self-start flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-(--w-rose) text-(--w-cream) text-sm italic">
               <FontAwesomeIcon icon={faStar} className="text-[0.65rem]" />
               must have
             </span>

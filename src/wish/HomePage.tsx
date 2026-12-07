@@ -5,8 +5,13 @@ import {
   faChevronRight,
   faListUl,
 } from '@fortawesome/free-solid-svg-icons';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useHome } from './api';
+import { BAR_FILL, ListCover } from './Cover';
+import homeCover from './home-cover.svg';
+import homeCoverPhone from './home-cover-phone.svg';
 import {
+  HEADER_ACTIONS,
   HeaderActions,
   ListFace,
   ListTitle,
@@ -22,6 +27,7 @@ import { KINDS, countdownLeft, occasionDay } from './words';
 import type { ListSummary } from './types';
 import type { FC } from 'react';
 import useAuth from '@/auth/hooks/useAuth';
+import { cn } from '@/utils';
 
 /** A list on the home page: tap to open it */
 const ListCard: FC<{ list: ListSummary; index: number }> = ({
@@ -111,15 +117,115 @@ const Welcome = () => (
   </div>
 );
 
+/**
+ * The home page's cover: the lists' default drawing with cherry branches in from both
+ * sides. A phone gets its own, narrower one, so it shows as many blossoms as a wide screen.
+ */
+const PHONE = '(width < 40rem)';
+const useHomeArt = () => {
+  const [phone, setPhone] = useState(() => window.matchMedia(PHONE).matches);
+  useEffect(() => {
+    const query = window.matchMedia(PHONE);
+    const update = () => setPhone(query.matches);
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+  return phone ? homeCoverPhone : homeCover;
+};
+
+/**
+ * Like a list's page: the drawing behind the top of the page, and the page's title low on
+ * it, where it's faded into the page. The top bar keeps its usual look over it, and takes
+ * the page's color once the title scrolls up under it.
+ */
+const useHomeCover = (ready: boolean) => {
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const headerRef = useRef<HTMLElement>(null);
+  // How far down the page the title starts, from the cover (ListCover's onTitleLine)
+  const [line, setLine] = useState<number | null>(null);
+  const [pad, setPad] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const header = headerRef.current;
+    if (!ready || line === null || !header) return;
+    const place = () =>
+      setPad(
+        Math.max(
+          8,
+          line - (header.getBoundingClientRect().top + window.scrollY),
+        ),
+      );
+    place();
+    window.addEventListener('resize', place);
+    // The top bar may still be settling to its height on a fresh load
+    const bar = document.getElementById(HEADER_ACTIONS)?.closest('.wish-bar');
+    const watch = new ResizeObserver(place);
+    if (bar) watch.observe(bar);
+    return () => {
+      window.removeEventListener('resize', place);
+      watch.disconnect();
+    };
+  }, [ready, line]);
+  const [underBar, setUnderBar] = useState(false);
+  useEffect(() => {
+    if (!ready) return;
+    const root = document.documentElement;
+    const update = () => {
+      const title = titleRef.current;
+      const bar = document.getElementById(HEADER_ACTIONS)?.closest('header');
+      if (!title || !bar) return;
+      const under =
+        title.getBoundingClientRect().top < bar.getBoundingClientRect().bottom;
+      root.style.setProperty(BAR_FILL, under ? '1' : '0');
+      setUnderBar(under);
+    };
+    update();
+    window.addEventListener('scroll', update, { passive: true });
+    window.addEventListener('resize', update);
+    return () => {
+      window.removeEventListener('scroll', update);
+      window.removeEventListener('resize', update);
+      root.style.removeProperty(BAR_FILL);
+    };
+  }, [ready]);
+  return { titleRef, headerRef, pad, setLine, underBar };
+};
+
 const HomePage = () => {
   const home = useHome();
   // Yours whose day has passed sit at the bottom; friends' that have ended aren't sent
   const current = home.data?.mine.filter((l) => !l.ended) ?? [];
   const past = home.data?.mine.filter((l) => l.ended) ?? [];
+  const cover = useHomeCover(!home.isPending);
+  const art = useHomeArt();
 
   if (home.isPending) return <Loading />;
   return (
-    <div className="wish-page flex flex-col gap-7 w-full pt-2 pb-28 sm:pb-10">
+    <div className="wish-page flex flex-col gap-7 w-full pb-28 sm:pb-10">
+      <ListCover
+        src={art}
+        y={20}
+        drawn
+        short
+        past={cover.underBar}
+        onTitleLine={cover.setLine}
+      />
+      {/* As on a list's page: the title sits low, where the drawing has faded into the page */}
+      <header
+        ref={cover.headerRef}
+        className={cn(
+          'flex flex-col gap-2 pt-2',
+          cover.pad === null && 'pt-[10rem] sm:pt-[12.5rem]',
+        )}
+        style={cover.pad !== null ? { paddingTop: cover.pad } : undefined}
+      >
+        <h1
+          ref={cover.titleRef}
+          // On a phone, its first line runs side to side (two in all); one line on a wide screen
+          className="text-[clamp(1.25rem,calc((100vw-2rem)/11),2.25rem)] leading-tight tracking-[-0.01em] text-(--w-deep)"
+        >
+          make your wish list, share with friends
+        </h1>
+      </header>
       {/* Everything you hear from Wishlist, list by list */}
       <HeaderActions>
         <Link

@@ -9,7 +9,6 @@ import { cn } from '@/utils';
 const ROSE = '#cf7f6a'; // the mark's petals
 const SAGE = '#a3ad86';
 const DEEP = 'var(--w-deep)';
-const GOLD = 'var(--w-gold)';
 const CREAM = 'var(--w-cream)';
 const LINE = 'var(--w-line)';
 /**
@@ -65,7 +64,7 @@ const ART: Record<Category, ReactNode> = {
         fill={ROSE}
       />
       <rect x="10" y="20" width="28" height="5" fill={LINE} />
-      <circle cx="24" cy="25" r="2.4" fill={GOLD} />
+      <circle cx="24" cy="25" r="2.4" fill={CREAM} />
     </>
   ),
   jewelry: (
@@ -75,19 +74,19 @@ const ART: Record<Category, ReactNode> = {
         cy="30"
         r="9.5"
         fill="none"
-        stroke={GOLD}
+        stroke={ROSE}
         strokeWidth="4"
       />
-      <path d="M24 9 30.5 14.5 24 22 17.5 14.5Z" fill={ROSE} />
+      <path d="M24 9 30.5 14.5 24 22 17.5 14.5Z" fill={SAGE} />
       <path d="M17.5 14.5H30.5" stroke={CREAM} strokeWidth="1.2" />
     </>
   ),
   beauty: (
     <>
       <path d="M14.5 21V13.5L21.5 9.5V21Z" fill={ROSE} />
-      <rect x="14" y="20" width="8" height="7" fill={GOLD} />
+      <rect x="14" y="20" width="8" height="7" fill={CREAM} />
       <rect x="12.5" y="26" width="11" height="14" rx="2" fill={DEEP} />
-      <rect x="31" y="13" width="6" height="6" rx="1" fill={GOLD} />
+      <rect x="31" y="13" width="6" height="6" rx="1" fill={ROSE} />
       <rect x="27" y="18" width="14" height="22" rx="4.5" fill={LINE} />
       <rect x="30" y="26" width="8" height="6" rx="1" fill={CREAM} />
     </>
@@ -113,14 +112,14 @@ const ART: Record<Category, ReactNode> = {
       />
       <rect x="12.75" y="19" width="2.5" height="8" rx=".5" fill={DEEP} />
       <rect x="10" y="21.75" width="8" height="2.5" rx=".5" fill={DEEP} />
-      <circle cx="33" cy="21" r="1.9" fill={GOLD} />
+      <circle cx="33" cy="21" r="1.9" fill={DEEP} />
       <circle cx="37" cy="24.5" r="1.9" fill={CREAM} />
     </>
   ),
   toys: (
     <>
       <rect x="7" y="26" width="15" height="14" rx="2.5" fill={ROSE} />
-      <rect x="25" y="26" width="15" height="14" rx="2.5" fill={GOLD} />
+      <rect x="25" y="26" width="15" height="14" rx="2.5" fill={DEEP} />
       <rect
         x="16"
         y="11"
@@ -140,7 +139,7 @@ const ART: Record<Category, ReactNode> = {
       <rect x="35" y="33.5" width="4" height="4.5" fill={CREAM} />
       <rect x="10" y="24.5" width="29" height="7.5" rx="1.5" fill={SAGE} />
       <rect x="33" y="26" width="4" height="4.5" fill={CREAM} />
-      <rect x="8.5" y="17" width="30" height="7.5" rx="1.5" fill={GOLD} />
+      <rect x="8.5" y="17" width="30" height="7.5" rx="1.5" fill={LINE} />
       <rect x="32.5" y="18.5" width="4" height="4.5" fill={CREAM} />
       <rect x="12" y="17" width="2" height="7.5" fill={DEEP} opacity=".35" />
     </>
@@ -170,7 +169,7 @@ const ART: Record<Category, ReactNode> = {
   ),
   home: (
     <>
-      <path d="M24 7Q30 13.5 24 17 18 13.5 24 7Z" fill={GOLD} />
+      <path d="M24 7Q30 13.5 24 17 18 13.5 24 7Z" fill={SAGE} />
       <path d="M24 17V21" stroke={DEEP} strokeWidth="1.6" />
       <rect x="13" y="20" width="22" height="20" rx="5" fill={ROSE} />
       <rect x="17.5" y="26.5" width="13" height="7" rx="1.5" fill={CREAM} />
@@ -211,7 +210,7 @@ const ART: Record<Category, ReactNode> = {
         fill={LINE}
       />
       <circle cx="15" cy="21" r="3.2" fill={ROSE} />
-      <circle cx="22.5" cy="15" r="3.2" fill={GOLD} />
+      <circle cx="22.5" cy="15" r="3.2" fill={DEEP} />
       <circle cx="31.5" cy="16.5" r="3.2" fill={SAGE} />
       <circle cx="15.5" cy="30.5" r="3.2" fill={CREAM} />
     </>
@@ -227,7 +226,7 @@ const ART: Record<Category, ReactNode> = {
   baby: (
     <>
       <path d="M20 15Q20 7 24 7T28 15Z" fill={LINE} />
-      <rect x="16" y="14" width="16" height="5.5" rx="1.5" fill={GOLD} />
+      <rect x="16" y="14" width="16" height="5.5" rx="1.5" fill={DEEP} />
       <rect x="17" y="18.5" width="14" height="22" rx="4.5" fill={ROSE} />
       <g stroke={CREAM} strokeWidth="1.6" strokeLinecap="round">
         <path d="M20.5 25H24" />
@@ -271,7 +270,7 @@ const ART: Record<Category, ReactNode> = {
   ),
   food: (
     <>
-      <path d="M13 26H35L32 40H16Z" fill={GOLD} />
+      <path d="M13 26H35L32 40H16Z" fill={LINE} />
       <g stroke={DEEP} strokeWidth="1.2" opacity=".35">
         <path d="M19.5 27 20.5 40" />
         <path d="M24 27V40" />
@@ -297,17 +296,17 @@ const ART: Record<Category, ReactNode> = {
       />
       <path
         d="M19 18.5 20.8 22.2 24.8 22.7 21.9 25.4 22.6 29.4 19 27.5 15.4 29.4 16.1 25.4 13.2 22.7 17.2 22.2Z"
-        fill={GOLD}
+        fill={CREAM}
       />
     </g>
   ),
   giftcard: (
     <>
       <rect x="6" y="13" width="36" height="24" rx="3.5" fill={ROSE} />
-      <rect x="14" y="13" width="4" height="24" fill={GOLD} />
+      <rect x="14" y="13" width="4" height="24" fill={DEEP} />
       <path
         d="M16 15Q10 8 9 13 9 16 16 15ZM16 15Q22 8 23 13 23 16 16 15Z"
-        fill={GOLD}
+        fill={DEEP}
       />
       <rect x="26" y="29" width="11" height="3" rx="1.5" fill={CREAM} />
     </>
@@ -316,10 +315,10 @@ const ART: Record<Category, ReactNode> = {
     <>
       <rect x="10" y="22" width="28" height="18" rx="2" fill={ROSE} />
       <rect x="8" y="16" width="32" height="7.5" rx="2" fill={LINE} />
-      <rect x="22" y="16" width="4" height="24" fill={GOLD} />
+      <rect x="22" y="16" width="4" height="24" fill={DEEP} />
       <path
         d="M24 16Q17 6 13.5 10.5 12 14.5 24 16ZM24 16Q31 6 34.5 10.5 36 14.5 24 16Z"
-        fill={GOLD}
+        fill={DEEP}
       />
     </>
   ),

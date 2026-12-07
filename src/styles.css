@@ -519,17 +519,17 @@
     opacity: 0;
   }
 }
-/* A card just put on the list: settles in with a gold ring that fades */
+/* A card just put on the list: settles in with a petal ring that fades */
 @keyframes wish-arrive {
   0% {
     opacity: 0;
     scale: 0.94;
-    box-shadow: 0 0 0 3px var(--w-gold);
+    box-shadow: 0 0 0 3px var(--w-rose);
   }
   35% {
     opacity: 1;
     scale: 1;
-    box-shadow: 0 0 0 3px var(--w-gold);
+    box-shadow: 0 0 0 3px var(--w-rose);
   }
   100% {
     box-shadow: 0 0 0 3px transparent;
@@ -959,7 +959,6 @@
 .wish-theme {
   --w-ink: #2b2520;
   --w-cream: #f7f2eb;
-  --w-gold: #f1d78a;
   --w-page: #efd9cf;
   --w-deep: #5e3a2e;
   --w-soft: #8c5f51;

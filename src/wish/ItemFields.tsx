@@ -244,7 +244,7 @@ export const ItemFields: FC<{
           className={cn(
             'flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm italic leading-none cursor-pointer transition-colors',
             item.starred
-              ? 'bg-(--w-gold) text-(--w-ink)'
+              ? 'bg-(--w-rose) text-(--w-cream)'
               : 'bg-(--w-banner) text-(--w-soft) hover:text-(--w-ink)',
           )}
         >
