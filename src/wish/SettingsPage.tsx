@@ -6,12 +6,15 @@ import {
   faCalendarDay,
   faImage,
   faInfinity,
+  faPalette,
   faPen,
   faTrash,
   faUserGroup,
 } from '@fortawesome/free-solid-svg-icons';
 import { useChangeList, useDeleteList, useList, useSaveCover } from './api';
 import { CUSTOM_COVERS, CoverField, coverDraft } from './Cover';
+import { artSrc, autoArtMatch, listArtName } from './covers/art';
+import { artName, matchedOn } from './covers/categories';
 import { useSheetParam } from './sheetParam';
 import {
   DeviceNote,
@@ -365,14 +368,15 @@ const useWide = () => {
 
 /** One setting as a tab down the left: what it is and what it's set to now */
 const SettingTab: FC<{
-  setting: Setting;
+  setting: Setting | 'background';
   icon: IconDefinition;
   faces?: ReturnType<typeof listFaces>;
+  thumb?: string | null;
   label: string;
   value: ReactNode;
   selected: boolean;
   onSelect: () => void;
-}> = ({ setting, icon, faces, label, value, selected, onSelect }) => (
+}> = ({ setting, icon, faces, thumb, label, value, selected, onSelect }) => (
   <button
     type="button"
     role="tab"
@@ -387,7 +391,13 @@ const SettingTab: FC<{
         : 'text-(--w-ink) hover:bg-(--w-card)',
     )}
   >
-    {faces && faces.length > 0 ? (
+    {thumb ? (
+      <img
+        src={thumb}
+        alt=""
+        className="shrink-0 size-10 rounded-xl object-cover object-[50%_30%]"
+      />
+    ) : faces && faces.length > 0 ? (
       <ListFace users={faces} />
     ) : (
       <span
@@ -455,11 +465,21 @@ const Settings: FC<{ list: WishList }> = ({ list }) => {
   // Whose a list for "us" is, besides you
   const others = listOwners(list).filter((a) => a.id !== myId);
 
+  // The drawn background it wears, which has a page of its own to pick from
+  const art = listArtName(list);
+  const openBackground = () =>
+    void navigate({
+      to: '/wish/$id/settings/background',
+      params: { id: list.id },
+    });
+
   const cards: Array<{
-    setting: Setting;
+    setting: Setting | 'background';
     icon: IconDefinition;
     /** The people the setting's about, by their faces */
     faces?: ReturnType<typeof listFaces>;
+    /** A small picture of it, in place of its icon */
+    thumb?: string | null;
     label: string;
     value: ReactNode;
     detail?: ReactNode;
@@ -487,6 +507,17 @@ const Settings: FC<{ list: WishList }> = ({ list }) => {
       label: 'name & description',
       value: saved.title,
       detail: saved.description || undefined,
+    },
+    {
+      setting: 'background',
+      icon: faPalette,
+      thumb: art && artSrc(art),
+      label: 'background',
+      value: art ? artName(art) : 'none',
+      detail:
+        list.art && list.art !== autoArtMatch(list)?.art
+          ? undefined
+          : matchedOn(autoArtMatch(list)?.word ?? null),
     },
     // Picking a picture of its own is hidden for now (CUSTOM_COVERS)
     ...(CUSTOM_COVERS
@@ -600,12 +631,15 @@ const Settings: FC<{ list: WishList }> = ({ list }) => {
   );
 
   // The drawer's setting, if it's one this list has (a link could name any)
-  const opened = cards.find(
-    (c) => SETTING_SHEET + c.setting === drawer.shown,
-  )?.setting;
+  const opened = cards
+    .map((c) => c.setting)
+    .find(
+      (s): s is Setting =>
+        s !== 'background' && SETTING_SHEET + s === drawer.shown,
+    );
 
   // A setting that's gone (the surprise, once nothing asks it) falls back to the first
-  const picked = cards.some((c) => c.setting === tab) ? tab : cards[0].setting;
+  const picked: Setting = cards.some((c) => c.setting === tab) ? tab : 'kind';
 
   if (wide)
     return (
@@ -630,7 +664,11 @@ const Settings: FC<{ list: WishList }> = ({ list }) => {
                   setting={setting}
                   {...card}
                   selected={setting === picked}
-                  onSelect={() => pickTab(setting)}
+                  onSelect={() =>
+                    setting === 'background'
+                      ? openBackground()
+                      : pickTab(setting)
+                  }
                 />
               </div>
             ))}
@@ -663,7 +701,11 @@ const Settings: FC<{ list: WishList }> = ({ list }) => {
           >
             <SettingCard
               {...card}
-              onOpen={() => drawer.open(SETTING_SHEET + setting)}
+              onOpen={() =>
+                setting === 'background'
+                  ? openBackground()
+                  : drawer.open(SETTING_SHEET + setting)
+              }
             />
           </li>
         ))}

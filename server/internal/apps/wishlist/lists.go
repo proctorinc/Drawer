@@ -484,6 +484,9 @@ type List struct {
 	Items []Item `json:"items"`
 	// Its own cover picture, behind the top of the list; nil when it has none
 	Cover *Cover `json:"cover"`
+	// The drawn background its runners picked (src/wish/covers/art); "" leaves it to the
+	// list's words
+	Art string `json:"art"`
 	// What the person asking hears about it
 	Notify ListNotify `json:"notify"`
 }
@@ -811,6 +814,9 @@ func Get(ctx context.Context, db *sql.DB, listID, userID string) (List, error) {
 		return List{}, err
 	}
 	if list.Cover, err = coverOf(ctx, db, listID); err != nil {
+		return List{}, err
+	}
+	if err := db.QueryRowContext(ctx, `SELECT art FROM wishlists WHERE id = ?`, listID).Scan(&list.Art); err != nil {
 		return List{}, err
 	}
 	if list.Notify, err = notifySettings(ctx, db, listID, userID, a); err != nil {

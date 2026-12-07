@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { EVENTS, THEMES, pickArt } from '../covers/pick';
+import { EVENTS, THEMES, pickArt, pickArtMatch } from '../covers/pick';
 
 const all = () => true;
 const list = (
@@ -63,5 +63,44 @@ describe('pickArt', () => {
   it('names no art twice', () => {
     const names = [...EVENTS, ...THEMES].map((r) => r.art);
     expect(new Set(names).size).toBe(names.length);
+  });
+});
+
+describe('pickArtMatch', () => {
+  it('says what matched: a word, the occasion, the month, or nothing', () => {
+    expect(pickArtMatch(list('Xmas haul'), all)).toEqual({
+      art: 'christmas',
+      word: 'xmas',
+    });
+    expect(pickArtMatch(list('gifts', { occasion: 'birthday' }), all)).toEqual({
+      art: 'birthday',
+      word: 'birthday',
+    });
+    expect(pickArtMatch(list('gifts', { date: '2027-01-10' }), all)).toEqual({
+      art: 'winter',
+      word: 'january',
+    });
+    expect(pickArtMatch(list('gifts'), all)).toEqual({
+      art: 'default',
+      word: null,
+    });
+  });
+});
+
+describe('the newer backgrounds', () => {
+  it('are matched by their words, after the holidays and occasion', () => {
+    expect(pickArt(list('Cabin weekend'), all)).toBe('mountains');
+    expect(pickArt(list('New York wishlist'), all)).toBe('city');
+    expect(pickArt(list('Joshua Tree trip'), all)).toBe('desert');
+    expect(pickArt(list('Stargazing gear'), all)).toBe('night-sky');
+    expect(pickArt(list('Picnic things'), all)).toBe('gingham');
+    expect(pickArt(list('Road trip'), all)).toBe('travel');
+    expect(pickArt(list('Graduation party'), all)).toBe('graduation');
+    expect(pickArt(list('Holiday party', { occasion: 'christmas' }), all)).toBe(
+      'christmas',
+    );
+    expect(pickArt(list('Party supplies'), all)).toBe('confetti');
+    // "moon" is a whole word, not inside "honeymoon"
+    expect(pickArt(list('Honeymoon fund'), all)).toBe('wedding');
   });
 });

@@ -662,14 +662,22 @@ export const SettingCard: FC<{
   label: string;
   value: ReactNode;
   detail?: ReactNode;
+  /** A setting about a picture shows it, small, instead of its icon */
+  thumb?: string | null;
   onOpen: () => void;
-}> = ({ icon, faces, label, value, detail, onOpen }) => (
+}> = ({ icon, faces, label, value, detail, thumb, onOpen }) => (
   <button
     type="button"
     onClick={onOpen}
     className="wish-press [--press:0.985] flex items-center gap-3.5 w-full p-4 text-left rounded-3xl bg-(--w-card) cursor-pointer hover:bg-(--w-banner)"
   >
-    {faces && faces.length > 0 ? (
+    {thumb ? (
+      <img
+        src={thumb}
+        alt=""
+        className="shrink-0 size-10 rounded-xl object-cover object-[50%_30%]"
+      />
+    ) : faces && faces.length > 0 ? (
       <ListFace users={faces} />
     ) : (
       <span className="grid place-items-center shrink-0 size-10 rounded-full bg-(--w-plate) text-sm text-(--w-deep)">

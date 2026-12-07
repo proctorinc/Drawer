@@ -117,6 +117,19 @@ export const THEMES: Array<Rule> = [
       'fishing',
     ],
   },
+  // A place named beats a trip in general: "Colorado trip" is the mountains
+  {
+    art: 'mountains',
+    words: ['mountain', 'mountains', 'cabin', 'alps', 'rockies', 'colorado'],
+  },
+  {
+    art: 'city',
+    words: ['city', 'nyc', 'new york', 'downtown', 'urban', 'loft'],
+  },
+  {
+    art: 'desert',
+    words: ['desert', 'arizona', 'vegas', 'palm springs', 'joshua tree'],
+  },
   {
     art: 'travel',
     words: ['travel', 'trip', 'vacation', 'road trip', 'packing'],
@@ -249,6 +262,16 @@ export const THEMES: Array<Rule> = [
       'living room',
     ],
   },
+  {
+    art: 'night-sky',
+    words: ['stars', 'stargazing', 'astronomy', 'telescope', 'space', 'moon'],
+  },
+  // After the holidays and the occasion, so a "christmas party" is still Christmas
+  {
+    art: 'confetti',
+    words: ['party', 'celebrate', 'celebration', 'congrats'],
+  },
+  { art: 'gingham', words: ['picnic'] },
   { art: 'winter', words: ['winter', 'snow', 'ski', 'skiing', 'snowboard'] },
   { art: 'spring', words: ['spring'] },
   { art: 'summer', words: ['summer'] },
@@ -267,14 +290,56 @@ const seasonOf = (date: string) => {
 
 const escape = (word: string) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/** The first rule with a word in text, as a whole word ("tea" isn't in "team") */
+/** The first rule with a word in text, as a whole word ("tea" isn't in "team"), and the word */
 const matching = (rules: Array<Rule>, text: string) => {
   const words = text.toLowerCase().replace(/[’‘]/g, "'");
-  return rules.find((rule) =>
-    rule.words.some((word) =>
-      new RegExp(`(^|[^a-z0-9'])${escape(word)}($|[^a-z0-9])`).test(words),
-    ),
-  )?.art;
+  for (const rule of rules) {
+    const word = rule.words.find((w) =>
+      new RegExp(`(^|[^a-z0-9'])${escape(w)}($|[^a-z0-9])`).test(words),
+    );
+    if (word) return { art: rule.art, word };
+  }
+  return null;
+};
+
+const MONTHS = [
+  'january',
+  'february',
+  'march',
+  'april',
+  'may',
+  'june',
+  'july',
+  'august',
+  'september',
+  'october',
+  'november',
+  'december',
+];
+
+/**
+ * The drawn background a list's words pick, and what picked it: the word in its title or
+ * description, its occasion, or its date's month. null word for the default.
+ */
+export const pickArtMatch = (
+  list: Pick<WishList, 'title' | 'description' | 'occasion' | 'date'>,
+  has: (art: string) => boolean,
+): { art: string; word: string | null } | null => {
+  const season = list.date ? seasonOf(list.date) : null;
+  const occasion = OCCASIONS[list.occasion];
+  return (
+    [
+      matching(EVENTS, list.title),
+      occasion ? { art: occasion, word: list.occasion } : null,
+      matching(EVENTS, list.description),
+      matching(THEMES, list.title),
+      matching(THEMES, list.description),
+      season
+        ? { art: season, word: MONTHS[Number(list.date.slice(5, 7)) - 1] }
+        : null,
+      { art: 'default', word: null },
+    ].find((m) => !!m && has(m.art)) ?? null
+  );
 };
 
 /**
@@ -284,13 +349,4 @@ const matching = (rules: Array<Rule>, text: string) => {
 export const pickArt = (
   list: Pick<WishList, 'title' | 'description' | 'occasion' | 'date'>,
   has: (art: string) => boolean,
-): string | null =>
-  [
-    matching(EVENTS, list.title),
-    OCCASIONS[list.occasion],
-    matching(EVENTS, list.description),
-    matching(THEMES, list.title),
-    matching(THEMES, list.description),
-    list.date ? seasonOf(list.date) : null,
-    'default',
-  ].find((art): art is string => !!art && has(art)) ?? null;
+): string | null => pickArtMatch(list, has)?.art ?? null;

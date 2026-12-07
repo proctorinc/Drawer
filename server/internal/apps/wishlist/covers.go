@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"net/http"
+	"regexp"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -181,4 +182,40 @@ func (h handlers) cover(c *gin.Context) {
 	// The page reads its colors to tint the top bar over it, from wherever it's served
 	c.Header("Access-Control-Allow-Origin", "*")
 	c.Data(http.StatusOK, kind, image)
+}
+
+// artName is what a drawn background's name may be: its file's, in src/wish/covers/art
+var artName = regexp.MustCompile(`^[a-z0-9-]{1,40}$`)
+
+// SetArt picks the drawn background a list wears, by name, or "" to go back to the one
+// its words pick. Which names are drawn is the app's to know; anything it doesn't have
+// falls back to the words there. Only the list's admins may.
+func SetArt(ctx context.Context, db *sql.DB, listID, userID, art string) error {
+	a, err := load(ctx, db, listID, userID)
+	if err != nil {
+		return err
+	}
+	if !a.admin {
+		return ErrForbidden
+	}
+	if art != "" && !artName.MatchString(art) {
+		return invalid("That isn't one of the backgrounds")
+	}
+	_, err = db.ExecContext(ctx, `UPDATE wishlists SET art = ? WHERE id = ?`, art, listID)
+	return err
+}
+
+func (h handlers) setArt(c *gin.Context) {
+	var in struct {
+		Art string `json:"art"`
+	}
+	if err := c.ShouldBindJSON(&in); err != nil {
+		fail(c, "setArt", invalid("That didn't come through right"))
+		return
+	}
+	if err := SetArt(c.Request.Context(), h.db, c.Param("id"), me(c), in.Art); err != nil {
+		fail(c, "setArt", err)
+		return
+	}
+	h.respondWithList(c, c.Param("id"))
 }

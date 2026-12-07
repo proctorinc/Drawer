@@ -84,3 +84,39 @@ func TestCovers(t *testing.T) {
 		t.Fatalf("covers left after deleting: %d %v", left, err)
 	}
 }
+
+func TestArt(t *testing.T) {
+	ctx := context.Background()
+	db := newDB(t)
+	id := mustCreate(t, db, NewList{Settings: settings(KindMe, VisibleLink)})
+
+	if art := mustGet(t, db, id, "ann").Art; art != "" {
+		t.Fatalf("a new list's background is left to its words: %q", art)
+	}
+	if err := SetArt(ctx, db, id, "bob", "beach"); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("a giver picking the background: %v", err)
+	}
+	var bad InvalidError
+	if err := SetArt(ctx, db, id, "ann", "../../etc"); !errors.As(err, &bad) {
+		t.Fatalf("a name that isn't a background's: %v", err)
+	}
+	if err := SetArt(ctx, db, id, "ann", "lunar-new-year"); err != nil {
+		t.Fatal(err)
+	}
+	if art := mustGet(t, db, id, "bob").Art; art != "lunar-new-year" {
+		t.Fatalf("givers see the picked background: %q", art)
+	}
+	// Changing the list's other settings keeps it
+	if err := Change(ctx, db, id, "ann", Update{Settings: settings(KindMe, VisibleFriends)}); err != nil {
+		t.Fatal(err)
+	}
+	if art := mustGet(t, db, id, "ann").Art; art != "lunar-new-year" {
+		t.Fatalf("kept through a settings change: %q", art)
+	}
+	if err := SetArt(ctx, db, id, "ann", ""); err != nil {
+		t.Fatal(err)
+	}
+	if art := mustGet(t, db, id, "ann").Art; art != "" {
+		t.Fatalf("back to its words: %q", art)
+	}
+}

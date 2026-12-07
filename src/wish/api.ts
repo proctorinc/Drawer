@@ -165,6 +165,12 @@ export const useSaveCover = (id: string) =>
           }),
   );
 
+/** Picking a list's drawn background by name, or '' to leave it to the list's words */
+export const useSaveArt = (id: string) =>
+  useListMutation(id, (art: string) =>
+    call<WishList>('PUT', `/wishlist/lists/${id}/art`, { art }),
+  );
+
 export const useDeleteList = (id: string) => {
   const queryClient = useQueryClient();
   return useMutation({

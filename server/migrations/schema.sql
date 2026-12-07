@@ -220,7 +220,7 @@ CREATE TABLE wishlists (
     -- or nothing (a surprise)
     admins_see TEXT NOT NULL CHECK (admins_see IN ('everything', 'taken', 'nothing')),
     created_by TEXT NOT NULL,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, occasion TEXT NOT NULL DEFAULT '', for_user TEXT, hidden_from_them INTEGER NOT NULL DEFAULT 0, no_suggestions INTEGER NOT NULL DEFAULT 0, link_shared INTEGER NOT NULL DEFAULT 0,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, occasion TEXT NOT NULL DEFAULT '', for_user TEXT, hidden_from_them INTEGER NOT NULL DEFAULT 0, no_suggestions INTEGER NOT NULL DEFAULT 0, link_shared INTEGER NOT NULL DEFAULT 0, art TEXT NOT NULL DEFAULT '',
     FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE CASCADE
 );
 CREATE INDEX idx_wishlists_created_by ON wishlists (created_by);

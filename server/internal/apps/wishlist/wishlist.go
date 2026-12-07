@@ -37,6 +37,8 @@ func routes(r apps.Routers) {
 	g.GET("/lists/:id", h.get)
 	g.PUT("/lists/:id", h.change)
 	g.DELETE("/lists/:id", h.delete)
+	// The drawn background its runners picked, or "" to leave it to the list's words
+	g.PUT("/lists/:id/art", h.setArt)
 	// A list's own cover picture (hidden in the app for now)
 	g.PUT("/lists/:id/cover", h.setCover)
 	g.DELETE("/lists/:id/cover", h.removeCover)

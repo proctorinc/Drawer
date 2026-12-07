@@ -82,6 +82,7 @@ import WishHomePage from './wish/HomePage.tsx';
 import NewListPage from './wish/NewListPage.tsx';
 import WishListPage from './wish/ListPage.tsx';
 import WishSettingsPage from './wish/SettingsPage.tsx';
+import WishBackgroundPage from './wish/BackgroundPage.tsx';
 import WishNotificationsPage from './wish/NotificationsPage.tsx';
 import { seedWishHistory } from './wish/back.ts';
 import { sheetParam } from './wish/sheetParam.ts';
@@ -570,6 +571,14 @@ const wishPages = [
     // sheet: the setting open in a drawer on a phone (setting-<name>), so back closes it
     validateSearch: sheetParam,
     component: WishSettingsPage,
+  }),
+  // Picking a list's drawn background. sheet: the group open in a drawer (group-<id>),
+  // so back closes it
+  createRoute({
+    getParentRoute: () => wishRoute,
+    path: '$id/settings/background',
+    validateSearch: sheetParam,
+    component: WishBackgroundPage,
   }),
 ];
 

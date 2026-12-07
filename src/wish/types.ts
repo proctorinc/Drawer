@@ -167,6 +167,11 @@ export type WishList = ListSettings & {
   items: Array<Item>;
   /** Its own cover picture, in place of its drawn background; null when it has none */
   cover: Cover | null;
+  /**
+   * The drawn background its runners picked (src/wish/covers/art); '' leaves it to the
+   * list's words
+   */
+  art: string;
   /** What you hear about it */
   notify: ListNotify;
 };
