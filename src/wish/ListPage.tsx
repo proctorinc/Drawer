@@ -1321,7 +1321,16 @@ const ListView: FC<{ list: WishList; justMade: boolean }> = ({
       );
     place();
     window.addEventListener('resize', place);
-    return () => window.removeEventListener('resize', place);
+    // The header starts under the top bar, which on a fresh load is still settling to its
+    // height when this first measures: measured then, the name sat too high on the
+    // cover, above its fade. Measure again whenever the bar changes height.
+    const bar = document.getElementById(HEADER_ACTIONS)?.closest('.wish-bar');
+    const watch = new ResizeObserver(place);
+    if (bar) watch.observe(bar);
+    return () => {
+      window.removeEventListener('resize', place);
+      watch.disconnect();
+    };
   }, [hasCover, scene]);
   // Over a cover, the top bar fills in with the page's color as the list's name rises
   // toward it, and empties as it comes back down: as much as it's scrolled, not all at once
