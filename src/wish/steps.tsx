@@ -40,6 +40,7 @@ import type {
   ListSettings,
   Notify,
   Visibility,
+  WishList,
 } from './types';
 import type { FC, ReactNode } from 'react';
 import type { User } from '@/api/Api';
@@ -84,6 +85,44 @@ export const emptyDraft = (): Draft => ({
   adminSees: {},
   // Everything you can hear about your own list, to start
   notify: { bought: true, added: true, questions: true },
+});
+
+/** A made list's settings as a draft, for changing them */
+export const listDraft = (list: WishList, myId: string): Draft => ({
+  kind: list.kind,
+  title: list.title,
+  description: list.description,
+  forName: list.forName,
+  date: list.date,
+  visibility: list.visibility,
+  linkShared: list.linkShared,
+  occasion: list.occasion,
+  hiddenFromThem: list.hiddenFromThem,
+  noSuggestions: list.noSuggestions,
+  // You're one of them already; the rest run it with you
+  forUser: list.forUser,
+  admins: list.admins.filter((a) => a.id !== myId && a.id !== list.forUser?.id),
+  viewers: list.viewers,
+  youSee: list.adminSees[myId] ?? 'nothing',
+  adminSees: list.adminSees,
+});
+
+/** What the server takes, from a draft */
+export const draftChanges = (draft: Draft, myId: string) => ({
+  kind: draft.kind,
+  title: draft.title,
+  description: draft.description,
+  forName: draft.forName,
+  forUserId: (draft.kind !== 'me' && draft.forUser?.id) || '',
+  hiddenFromThem: draft.hiddenFromThem,
+  noSuggestions: draft.noSuggestions,
+  date: draft.date,
+  visibility: draft.visibility,
+  linkShared: draft.linkShared,
+  adminSees: sendSees(draft, myId),
+  occasion: draft.occasion,
+  admins: draft.admins.map((u) => u.id),
+  viewers: draft.visibility === 'chosen' ? draft.viewers.map((u) => u.id) : [],
 });
 
 /** Everyone running it with you: the friend it's for (or the other half), then the rest */
@@ -353,7 +392,9 @@ export const DateField: FC<
           aria-label="the last day"
           value={draft.date}
           // A day that's passed would end it, showing everyone who got what
-          min={draft.date && draft.date < localToday() ? draft.date : localToday()}
+          min={
+            draft.date && draft.date < localToday() ? draft.date : localToday()
+          }
           onChange={(e) => change({ date: e.target.value })}
           className="wish-field"
         />
@@ -509,19 +550,19 @@ export const teamQuestion = (draft: Draft) =>
             sub: `not ${draft.forName.trim() || firstName(hiddenFrom(draft)!)}: it's hidden from them.`,
           }
         : draft.kind === 'someone' && draft.forUser
-        ? {
-            question: 'anyone else running it with you?',
-            sub: `${firstName(draft.forUser)}'s on it already, since it's for them.`,
-          }
-        : draft.kind === 'someone'
           ? {
-              question: 'anyone running it with you?',
-              sub: `like ${draft.forName.trim() || 'their'}${draft.forName.trim() ? "'s" : ''} other parent.`,
+              question: 'anyone else running it with you?',
+              sub: `${firstName(draft.forUser)}'s on it already, since it's for them.`,
             }
-          : {
-              question: 'anyone helping you run it?',
-              sub: 'they can add things too.',
-            };
+          : draft.kind === 'someone'
+            ? {
+                question: 'anyone running it with you?',
+                sub: `like ${draft.forName.trim() || 'their'}${draft.forName.trim() ? "'s" : ''} other parent.`,
+              }
+            : {
+                question: 'anyone helping you run it?',
+                sub: 'they can add things too.',
+              };
 
 export const TeamStep: FC<
   StepProps & {

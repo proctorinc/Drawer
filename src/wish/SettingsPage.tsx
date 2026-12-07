@@ -6,38 +6,32 @@ import {
   faCalendarDay,
   faImage,
   faInfinity,
-  faPalette,
   faPen,
   faTrash,
-  faUserGroup,
 } from '@fortawesome/free-solid-svg-icons';
 import { useChangeList, useDeleteList, useList, useSaveCover } from './api';
 import { CUSTOM_COVERS, CoverField, coverDraft } from './Cover';
-import { artSrc, autoArtMatch, listArtName } from './covers/art';
-import { artName, matchedOn } from './covers/categories';
+import { artSrc, listArtName } from './covers/art';
 import { useSheetParam } from './sheetParam';
-import {
-  NotifyChoices,
-  notifySummary,
-  useNotifyChange,
-} from './Notify';
+import { NotifyChoices, notifySummary, useNotifyChange } from './Notify';
 import {
   DateField,
   ForWhomFields,
   KindStep,
   SurpriseStep,
   TeamStep,
-  TitleFields,
   VisibilityStep,
   asksSurprise,
   detailsDone,
+  draftChanges,
   hiddenFrom,
+  listDraft,
   revealNote,
   runningWithYou,
-  sendSees,
   surpriseFor,
   surpriseQuestion,
   surpriseSummary,
+  teamQuestion,
   visibilityDone,
 } from './steps';
 import {
@@ -58,7 +52,7 @@ import {
   useConfirm,
   useWide,
 } from './ui';
-import { BackgroundPicker } from './BackgroundPage';
+import { NameAndBackground } from './BackgroundPage';
 import { KINDS, LINK_SHARING, occasionDate, visibilityLook } from './words';
 import { isFresh, mark, useNote } from './motion';
 import * as sound from './sound';
@@ -71,55 +65,13 @@ import { cn } from '@/utils';
 
 const route = getRouteApi('/wish/$id/settings');
 
-const toDraft = (list: WishList, myId: string): Draft => ({
-  kind: list.kind,
-  title: list.title,
-  description: list.description,
-  forName: list.forName,
-  date: list.date,
-  visibility: list.visibility,
-  linkShared: list.linkShared,
-  occasion: list.occasion,
-  hiddenFromThem: list.hiddenFromThem,
-  noSuggestions: list.noSuggestions,
-  // You're one of them already; the rest run it with you
-  forUser: list.forUser,
-  admins: list.admins.filter((a) => a.id !== myId && a.id !== list.forUser?.id),
-  viewers: list.viewers,
-  youSee: list.adminSees[myId] ?? 'nothing',
-  adminSees: list.adminSees,
-});
+type Setting = 'kind' | 'cover' | 'date' | 'visibility' | 'surprise' | 'notify';
 
-/** What the server takes, from a draft */
-const toChanges = (draft: Draft, myId: string) => ({
-  kind: draft.kind,
-  title: draft.title,
-  description: draft.description,
-  forName: draft.forName,
-  forUserId: (draft.kind !== 'me' && draft.forUser?.id) || '',
-  hiddenFromThem: draft.hiddenFromThem,
-  noSuggestions: draft.noSuggestions,
-  date: draft.date,
-  visibility: draft.visibility,
-  linkShared: draft.linkShared,
-  adminSees: sendSees(draft, myId),
-  occasion: draft.occasion,
-  admins: draft.admins.map((u) => u.id),
-  viewers: draft.visibility === 'chosen' ? draft.viewers.map((u) => u.id) : [],
-});
-
-type Setting =
-  | 'kind'
-  | 'title'
-  | 'cover'
-  | 'date'
-  | 'team'
-  | 'visibility'
-  | 'surprise'
-  | 'notify';
-
-/** A tab down the left on a wide screen: a setting, or the background picked in place */
-type Tab = Setting | 'background';
+/**
+ * A tab down the left on a wide screen: a setting, or the name and background, changed
+ * in place (on a phone, on a page of their own)
+ */
+type Tab = Setting | 'title';
 
 /**
  * Changing one setting: the walkthrough's question for it, a draft of the answer, and
@@ -140,7 +92,7 @@ const useSettingForm = (list: WishList, setting: Setting) => {
   const [notify, setNotify] = useState(list.notify.on);
   const note = useNote();
   const myId = useAuth().user?.id ?? '';
-  const [draft, setDraft] = useState<Draft>(() => toDraft(list, myId));
+  const [draft, setDraft] = useState<Draft>(() => listDraft(list, myId));
   const [cover, setCover] = useState(() => coverDraft(list.cover));
   // Saved: a word that it took, and its card flashes
   const saved = {
@@ -153,7 +105,7 @@ const useSettingForm = (list: WishList, setting: Setting) => {
   const saveIt = () => {
     if (setting === 'notify') return void notifyChange.change(notify, saved);
     if (setting !== 'cover')
-      return changeList.mutate(toChanges(draft, myId), saved);
+      return changeList.mutate(draftChanges(draft, myId), saved);
     saveCover.mutate(
       cover.src === null
         ? { remove: true }
@@ -164,7 +116,7 @@ const useSettingForm = (list: WishList, setting: Setting) => {
   const change = (changes: Partial<Draft>) =>
     setDraft((d) => ({ ...d, ...changes }));
   const reset = () => {
-    setDraft(toDraft(list, myId));
+    setDraft(listDraft(list, myId));
     setCover(coverDraft(list.cover));
     setNotify(list.notify.on);
   };
@@ -178,40 +130,51 @@ const useSettingForm = (list: WishList, setting: Setting) => {
   const othersPickTheirOwn =
     draft.kind !== 'someone' && surpriseFor(draft).length > 1;
   const valid =
-    !kindLocked &&
-    (setting === 'notify' ||
+    setting === 'notify' ||
     (setting === 'cover'
       ? cover.src !== null || list.cover !== null
-      : detailsDone(draft) && visibilityDone(draft)));
+      : detailsDone(draft) && visibilityDone(draft));
   const dirty =
     setting === 'notify'
       ? JSON.stringify(notify) !== JSON.stringify(list.notify.on)
       : setting === 'cover'
         ? JSON.stringify(cover) !== JSON.stringify(coverDraft(list.cover))
-        : JSON.stringify(toChanges(draft, myId)) !==
-          JSON.stringify(toChanges(toDraft(list, myId), myId));
+        : JSON.stringify(draftChanges(draft, myId)) !==
+          JSON.stringify(draftChanges(listDraft(list, myId), myId));
 
   const asked: { title: ReactNode; sub?: ReactNode; body: ReactNode } = {
+    // Who it's for and who runs it, together: who's running it hangs on who it's for
     kind: {
       title: "who's it for?",
-      body: kindLocked ? (
-        <Message>
-          {`only ${maker ? firstName(maker) : 'whoever made it'} can change who it's for${hiddenFrom(draft) ? ', or that it’s hidden from ' + draft.forName : ''}.`}
-        </Message>
-      ) : (
-        <div className="flex flex-col gap-5">
-          <KindStep draft={draft} change={change} keepAnswers />
-          {draft.kind !== 'me' && (
-            <ForWhomFields draft={draft} change={change} autoFocus={false} />
-          )}
-        </div>
-      ),
-    },
-    title: {
-      title: 'name & description',
       body: (
-        <div className="flex flex-col gap-5">
-          <TitleFields draft={draft} change={change} />
+        <div className="flex flex-col gap-8">
+          {kindLocked ? (
+            <Message>
+              {`only ${maker ? firstName(maker) : 'whoever made it'} can change who it's for${hiddenFrom(draft) ? ', or that it’s hidden from ' + draft.forName : ''}.`}
+            </Message>
+          ) : (
+            <div className="flex flex-col gap-5">
+              <KindStep draft={draft} change={change} keepAnswers />
+              {draft.kind !== 'me' && (
+                <ForWhomFields
+                  draft={draft}
+                  change={change}
+                  autoFocus={false}
+                />
+              )}
+            </div>
+          )}
+          <section className="flex flex-col gap-3">
+            <div className="flex flex-col gap-1">
+              <h3 className="text-2xl leading-tight text-(--w-deep)">
+                who runs it?
+              </h3>
+              <p className="leading-snug text-(--w-soft)">
+                {teamQuestion(draft).sub}
+              </p>
+            </div>
+            <TeamStep draft={draft} change={change} maker={maker} />
+          </section>
         </div>
       ),
     },
@@ -229,16 +192,6 @@ const useSettingForm = (list: WishList, setting: Setting) => {
     date: {
       title: 'when does it end?',
       body: <DateField draft={draft} change={change} labelled={false} />,
-    },
-    team: {
-      title: 'who runs it?',
-      body: (
-        <TeamStep
-          draft={draft}
-          change={change}
-          maker={list.admins.find((a) => a.id === list.createdBy)}
-        />
-      ),
     },
     visibility: {
       title: 'who can see it?',
@@ -404,7 +357,7 @@ const SettingTab: FC<{
     className={cn(
       'wish-press [--press:0.985] flex items-center gap-3 w-full px-3 py-2.5 text-left rounded-2xl cursor-pointer',
       selected
-        ? 'bg-(--w-ink) text-(--w-cream)'
+        ? 'bg-(--w-rose) text-white'
         : 'text-(--w-ink) hover:bg-(--w-card)',
     )}
   >
@@ -421,7 +374,7 @@ const SettingTab: FC<{
         className={cn(
           'grid place-items-center shrink-0 size-10 rounded-full text-sm',
           selected
-            ? 'bg-(--w-cream)/15 text-(--w-cream)'
+            ? 'bg-(--w-deep)/30 text-white'
             : 'bg-(--w-plate) text-(--w-deep)',
         )}
       >
@@ -430,10 +383,7 @@ const SettingTab: FC<{
     )}
     <span className="flex flex-col flex-1 min-w-0">
       <span
-        className={cn(
-          'text-sm',
-          selected ? 'text-(--w-cream)/75' : 'text-(--w-soft)',
-        )}
+        className={cn('text-sm', selected ? 'text-white' : 'text-(--w-soft)')}
       >
         {label}
       </span>
@@ -474,7 +424,7 @@ const Settings: FC<{ list: WishList }> = ({ list }) => {
       cancelLabel: 'keep editing',
     }).then((ok) => ok && setTab(setting));
   };
-  const saved = toDraft(list, myId);
+  const saved = listDraft(list, myId);
   const team = runningWithYou(saved);
   const kind = KINDS.find((k) => k.kind === saved.kind)!;
   const visibility = visibilityLook(saved.visibility, saved.linkShared);
@@ -483,14 +433,17 @@ const Settings: FC<{ list: WishList }> = ({ list }) => {
   // Whose a list for "us" is, besides you
   const others = listOwners(list).filter((a) => a.id !== myId);
 
-  // The drawn background it wears. On a phone it has a page of its own to pick from;
-  // on a wide screen it's picked right in its tab, like the rest.
+  // The drawn background it wears. On a phone its name and background have a page of
+  // their own; on a wide screen they're changed right in their tab, like the rest.
   const art = listArtName(list);
-  const openBackground = () =>
+  const openTitle = () =>
     void navigate({
       to: '/wish/$id/settings/background',
       params: { id: list.id },
     });
+
+  const runners =
+    team.length > 0 ? `run by you & ${names(team)}` : 'just you running it';
 
   const cards: Array<{
     setting: Tab;
@@ -506,8 +459,8 @@ const Settings: FC<{ list: WishList }> = ({ list }) => {
     {
       setting: 'kind',
       icon: kind.icon,
-      faces: saved.kind === 'me' ? me : listFaces(list),
-      label: "who it's for",
+      faces: saved.kind === 'me' ? [...me, ...team] : listFaces(list),
+      label: "who it's for & runs it",
       value:
         saved.kind === 'us' && others.length > 0
           ? `you & ${names(others)}`
@@ -516,27 +469,22 @@ const Settings: FC<{ list: WishList }> = ({ list }) => {
             : list.forUser?.id === myId
               ? 'a wishlist for you'
               : `you're making a wishlist for ${saved.forName}`,
-      detail: hiddenFrom(saved)
-        ? `hidden from ${saved.forName}: they can't see it at all`
-        : undefined,
+      detail: (
+        <span className="flex flex-col gap-1">
+          <span>{runners}</span>
+          {hiddenFrom(saved) && (
+            <span>{`hidden from ${saved.forName}: they can't see it at all`}</span>
+          )}
+        </span>
+      ),
     },
     {
       setting: 'title',
       icon: faPen,
-      label: 'name & description',
+      thumb: art && artSrc(art),
+      label: 'name & background',
       value: title,
       detail: saved.description || undefined,
-    },
-    {
-      setting: 'background',
-      icon: faPalette,
-      thumb: art && artSrc(art),
-      label: 'background',
-      value: art ? artName(art) : 'none',
-      detail:
-        list.art && list.art !== autoArtMatch(list)?.art
-          ? undefined
-          : matchedOn(autoArtMatch(list)?.word ?? null),
     },
     // Picking a picture of its own is hidden for now (CUSTOM_COVERS)
     ...(CUSTOM_COVERS
@@ -556,13 +504,6 @@ const Settings: FC<{ list: WishList }> = ({ list }) => {
       value: occasionDate(saved.date) || 'never ends',
       // Only a list that ends has an after
       detail: (saved.date && revealNote(saved)) || undefined,
-    },
-    {
-      setting: 'team',
-      icon: faUserGroup,
-      faces: [...me, ...team],
-      label: 'who runs it',
-      value: team.length > 0 ? `you & ${names(team)}` : 'just you',
     },
     {
       setting: 'visibility',
@@ -600,7 +541,7 @@ const Settings: FC<{ list: WishList }> = ({ list }) => {
           {
             setting: 'surprise' as const,
             icon: surprise.icon,
-            label: 'the surprise',
+            label: "who sees what's bought",
             value: surprise.title,
           },
         ]
@@ -659,8 +600,7 @@ const Settings: FC<{ list: WishList }> = ({ list }) => {
   const opened = cards
     .map((c) => c.setting)
     .find(
-      (s): s is Setting =>
-        s !== 'background' && SETTING_SHEET + s === drawer.shown,
+      (s): s is Setting => s !== 'title' && SETTING_SHEET + s === drawer.shown,
     );
 
   // A setting that's gone (the surprise, once nothing asks it) falls back to the first
@@ -697,14 +637,14 @@ const Settings: FC<{ list: WishList }> = ({ list }) => {
           {deleting}
         </div>
         <div className="pt-1">
-          {picked === 'background' ? (
+          {picked === 'title' ? (
             <section
               role="tabpanel"
               id="wish-setting-panel"
-              aria-labelledby="wish-setting-tab-background"
+              aria-labelledby="wish-setting-tab-title"
               className="min-w-0"
             >
-              <BackgroundPicker list={list} embedded />
+              <NameAndBackground list={list} embedded onDirty={onDirty} />
             </section>
           ) : (
             <SettingPanel
@@ -734,8 +674,8 @@ const Settings: FC<{ list: WishList }> = ({ list }) => {
             <SettingCard
               {...card}
               onOpen={() =>
-                setting === 'background'
-                  ? openBackground()
+                setting === 'title'
+                  ? openTitle()
                   : drawer.open(SETTING_SHEET + setting)
               }
             />

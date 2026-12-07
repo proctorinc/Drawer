@@ -335,7 +335,7 @@ export const Switch: FC<{
     onClick={onToggle}
     className={cn(
       'wish-press relative shrink-0 w-14 h-8 rounded-full cursor-pointer transition-colors',
-      on ? 'bg-(--w-ink)' : 'bg-(--w-line)',
+      on ? 'bg-(--w-rose)' : 'bg-(--w-line)',
     )}
   >
     <span

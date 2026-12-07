@@ -536,7 +536,7 @@ export const IconButton: FC<{
     className={cn(
       'wish-press grid place-items-center shrink-0 size-9 rounded-full cursor-pointer text-sm',
       active
-        ? 'bg-(--w-ink) text-(--w-cream)'
+        ? 'bg-(--w-rose) text-white'
         : 'bg-(--w-card) text-(--w-ink) hover:bg-(--w-banner)',
       className,
     )}
@@ -559,7 +559,7 @@ export const Chip: FC<
     className={cn(
       'wish-press flex items-center gap-2 px-3.5 py-2 rounded-full leading-none cursor-pointer',
       on
-        ? 'bg-(--w-ink) text-(--w-cream)'
+        ? 'bg-(--w-rose) text-white'
         : dashed
           ? 'border-[1.5px] border-dashed border-(--w-line) text-(--w-ink) hover:bg-(--w-card)'
           : 'bg-(--w-card) text-(--w-ink) hover:bg-(--w-banner)',
@@ -572,7 +572,7 @@ export const Chip: FC<
 );
 
 /**
- * One answer to a question, as a soft card you tap: the picked one turns ink. Each is a
+ * One answer to a question, as a soft card you tap: the picked one turns petal. Each is a
  * radio (or, with multi, a checkbox) for screen readers.
  */
 export const ChoiceCard: FC<{
@@ -593,9 +593,9 @@ export const ChoiceCard: FC<{
     aria-checked={selected}
     onClick={onSelect}
     className={cn(
-      'wish-press [--press:0.985] flex items-start gap-3.5 w-full p-4 text-left rounded-3xl cursor-pointer',
+      'wish-press [--press:0.985] flex items-center gap-3.5 w-full p-4 text-left rounded-3xl cursor-pointer',
       selected
-        ? 'bg-(--w-ink) text-(--w-cream)'
+        ? 'bg-(--w-rose) text-white'
         : 'bg-(--w-card) text-(--w-ink) hover:bg-(--w-banner)',
     )}
   >
@@ -606,7 +606,7 @@ export const ChoiceCard: FC<{
         className={cn(
           'grid place-items-center shrink-0 size-10 rounded-full text-sm',
           selected
-            ? 'bg-(--w-cream)/15 text-(--w-cream)'
+            ? 'bg-(--w-deep)/30 text-white'
             : 'bg-(--w-plate) text-(--w-deep)',
         )}
       >
@@ -621,7 +621,7 @@ export const ChoiceCard: FC<{
             className={cn(
               'px-2 py-0.5 rounded-full text-xs italic',
               selected
-                ? 'bg-(--w-rose) text-(--w-cream)'
+                ? 'bg-(--w-deep)/30 text-white'
                 : 'bg-(--w-chip) text-(--w-soft)',
             )}
           >
@@ -633,7 +633,7 @@ export const ChoiceCard: FC<{
         <span
           className={cn(
             'leading-snug text-[0.95rem]',
-            selected ? 'text-(--w-cream)/80' : 'text-(--w-soft)',
+            selected ? 'text-white' : 'text-(--w-soft)',
           )}
         >
           {description}
@@ -643,10 +643,10 @@ export const ChoiceCard: FC<{
     <span
       aria-hidden="true"
       className={cn(
-        'grid place-items-center shrink-0 size-6 mt-2 text-[0.65rem]',
+        'grid place-items-center shrink-0 size-6 text-[0.65rem]',
         multi ? 'rounded-lg' : 'rounded-full',
         selected
-          ? 'bg-(--w-cream) text-(--w-ink)'
+          ? 'bg-(--w-deep)/45 text-white'
           : 'border-[1.5px] border-(--w-line)',
       )}
     >
@@ -671,7 +671,7 @@ export const SwitchCard: FC<{
     role="switch"
     aria-checked={on}
     onClick={() => onChange(!on)}
-    className="wish-press [--press:0.985] flex items-start gap-3.5 w-full p-4 text-left rounded-3xl cursor-pointer bg-(--w-card) text-(--w-ink) hover:bg-(--w-banner)"
+    className="wish-press [--press:0.985] flex items-center gap-3.5 w-full p-4 text-left rounded-3xl cursor-pointer bg-(--w-card) text-(--w-ink) hover:bg-(--w-banner)"
   >
     <span className="grid place-items-center shrink-0 size-10 rounded-full text-sm bg-(--w-plate) text-(--w-deep)">
       <FontAwesomeIcon icon={icon} />
@@ -687,8 +687,10 @@ export const SwitchCard: FC<{
     <span
       aria-hidden="true"
       className={cn(
-        'relative shrink-0 w-11 h-6 mt-2 rounded-full transition-colors duration-200',
-        on ? 'bg-(--w-ink)' : 'bg-(--w-plate) border-[1.5px] border-(--w-line)',
+        'relative shrink-0 w-11 h-6 rounded-full transition-colors duration-200',
+        on
+          ? 'bg-(--w-rose)'
+          : 'bg-(--w-plate) border-[1.5px] border-(--w-line)',
       )}
     >
       <span
