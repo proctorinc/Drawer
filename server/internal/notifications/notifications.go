@@ -72,9 +72,31 @@ func sendWebPush(sub models.PushSubscription, message []byte, cfg *config.Config
 	return nil
 }
 
-// SendNotificationToUser sends a notification to every device the user has subscribed
+// The apps a browser subscribes to pushes from, each at its own address. A notification
+// goes only to its own app's subscriptions, so turning on one app's notifications never
+// turns on another's.
+const (
+	AppDoodle    = "doodle"
+	AppCrossword = "crossword"
+	AppWishlist  = "wishlist"
+)
+
+// KnownApp is whether app is one of the apps above
+func KnownApp(app string) bool {
+	return app == AppDoodle || app == AppCrossword || app == AppWishlist
+}
+
+// SendNotificationToUser sends a Daily Doodle notification to every device the user has
+// subscribed to the Daily Doodle's
 func SendNotificationToUser(repo *sql.DB, userID string, data models.NotificationData, cfg *config.Config) error {
 	_, err := DeliverToUser(repo, userID, data, cfg)
+	return err
+}
+
+// SendAppNotification sends one app's notification to every device the user has
+// subscribed to that app's, unless they've paused it
+func SendAppNotification(repo *sql.DB, app, userID string, data models.NotificationData, cfg *config.Config) error {
+	_, err := DeliverToApp(repo, app, userID, data, cfg)
 	return err
 }
 
@@ -82,12 +104,22 @@ func SendNotificationToUser(repo *sql.DB, userID string, data models.Notificatio
 // push services accepted the notification for. Dead subscriptions are deleted
 // and count as neither delivered nor failed.
 func DeliverToUser(repo *sql.DB, userID string, data models.NotificationData, cfg *config.Config) (int, error) {
+	return DeliverToApp(repo, AppDoodle, userID, data, cfg)
+}
+
+// DeliverToApp is DeliverToUser for one app's subscriptions. Nothing goes out while the
+// user has paused that app's notifications.
+func DeliverToApp(repo *sql.DB, app, userID string, data models.NotificationData, cfg *config.Config) (int, error) {
 	if cfg.VAPIDPublicKey == "" || cfg.VAPIDPrivateKey == "" {
 		return 0, errors.New("VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY must be set to send push notifications")
 	}
 
 	ctx := context.Background()
-	subscriptions, err := queries.GetUserPushSubscriptions(repo, ctx, userID)
+	paused, err := queries.AppNotificationsPaused(repo, ctx, userID, app)
+	if err != nil || paused {
+		return 0, err
+	}
+	subscriptions, err := queries.GetUserPushSubscriptions(repo, ctx, userID, app)
 	if err != nil {
 		return 0, err
 	}

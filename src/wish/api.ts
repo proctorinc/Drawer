@@ -4,8 +4,11 @@ import type {
   Cover,
   ItemInput,
   LinkPreview,
+  ListNotify,
   ListSettings,
   ListSummary,
+  Notifications,
+  Notify,
   WishList,
 } from './types';
 import type { User } from '@/api/Api';
@@ -18,6 +21,7 @@ export const wishKeys = {
   home: ['wish', 'home'] as const,
   friends: ['wish', 'friends'] as const,
   list: (id: string) => ['wish', 'list', id] as const,
+  notifications: ['wish', 'notifications'] as const,
 };
 
 /** A failed request, with its HTTP status so a 404 can read as "not shared with you" */
@@ -103,6 +107,8 @@ export type NewList = ListSettings & {
    */
   adminSees: AdminSees;
   viewers: Array<string>;
+  /** What you'll hear about a new list; left out, you hear everything you may */
+  notify?: Notify;
 };
 
 /** Every change to a list answers with the list as it is now */
@@ -266,3 +272,43 @@ export const fetchImages = async (q: string) =>
       `/wishlist/images?q=${encodeURIComponent(q)}`,
     )
   ).images;
+
+/** Everything you hear from Wishlist, list by list */
+export const useNotificationSettings = () =>
+  useQuery({
+    queryKey: wishKeys.notifications,
+    queryFn: () => call<Notifications>('GET', '/wishlist/notifications'),
+  });
+
+/** Pausing all of Wishlist's notifications, on every device, or unpausing them */
+export const usePauseNotifications = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (paused: boolean) =>
+      call<Notifications>('PUT', '/wishlist/notifications', { paused }),
+    onSuccess: (all) => queryClient.setQueryData(wishKeys.notifications, all),
+  });
+};
+
+/** What you hear about one list: saved as soon as it's picked */
+export const useSetNotify = (id: string) => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (notify: Notify) =>
+      call<ListNotify>('PUT', `/wishlist/lists/${id}/notify`, notify),
+    onSuccess: (notify) => {
+      queryClient.setQueryData<WishList>(
+        wishKeys.list(id),
+        (list) => list && { ...list, notify },
+      );
+      queryClient.setQueryData<Notifications>(
+        wishKeys.notifications,
+        (all) =>
+          all && {
+            ...all,
+            lists: all.lists.map((l) => (l.id === id ? { ...l, notify } : l)),
+          },
+      );
+    },
+  });
+};

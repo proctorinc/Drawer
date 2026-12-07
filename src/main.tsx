@@ -82,6 +82,7 @@ import WishHomePage from './wish/HomePage.tsx';
 import NewListPage from './wish/NewListPage.tsx';
 import WishListPage from './wish/ListPage.tsx';
 import WishSettingsPage from './wish/SettingsPage.tsx';
+import WishNotificationsPage from './wish/NotificationsPage.tsx';
 import { seedWishHistory } from './wish/back.ts';
 import { sheetParam } from './wish/sheetParam.ts';
 import DrawProfilePicPage from './pages/profile/DrawProfilePicPage.tsx';
@@ -543,6 +544,12 @@ const wishPages = [
     getParentRoute: () => wishRoute,
     path: 'new',
     component: NewListPage,
+  }),
+  // Everything you hear from Wishlist, list by list, and a switch to pause it all
+  createRoute({
+    getParentRoute: () => wishRoute,
+    path: 'notifications',
+    component: WishNotificationsPage,
   }),
   createRoute({
     getParentRoute: () => wishRoute,

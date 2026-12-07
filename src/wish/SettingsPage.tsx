@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { getRouteApi, useNavigate } from '@tanstack/react-router';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
+  faBell,
   faCalendarDay,
   faImage,
   faInfinity,
@@ -12,6 +13,12 @@ import {
 import { useChangeList, useDeleteList, useList, useSaveCover } from './api';
 import { CUSTOM_COVERS, CoverField, coverDraft } from './Cover';
 import { useSheetParam } from './sheetParam';
+import {
+  DeviceNote,
+  NotifyChoices,
+  notifySummary,
+  useNotifyChange,
+} from './Notify';
 import {
   DateField,
   ForWhomFields,
@@ -44,7 +51,7 @@ import {
   names,
   useConfirm,
 } from './ui';
-import { KINDS, VISIBILITY, occasionDate } from './words';
+import { KINDS, LINK_SHARING, VISIBILITY, occasionDate } from './words';
 import { isFresh, mark, useNote } from './motion';
 import * as sound from './sound';
 import type { Draft } from './steps';
@@ -63,6 +70,7 @@ const toDraft = (list: WishList, myId: string): Draft => ({
   forName: list.forName,
   date: list.date,
   visibility: list.visibility,
+  linkShared: list.linkShared,
   occasion: list.occasion,
   hiddenFromThem: list.hiddenFromThem,
   noSuggestions: list.noSuggestions,
@@ -85,6 +93,7 @@ const toChanges = (draft: Draft, myId: string) => ({
   noSuggestions: draft.noSuggestions,
   date: draft.date,
   visibility: draft.visibility,
+  linkShared: draft.linkShared,
   adminSees: sendSees(draft, myId),
   occasion: draft.occasion,
   admins: draft.admins.map((u) => u.id),
@@ -98,7 +107,8 @@ type Setting =
   | 'date'
   | 'team'
   | 'visibility'
-  | 'surprise';
+  | 'surprise'
+  | 'notify';
 
 /**
  * Changing one setting: the walkthrough's question for it, a draft of the answer, and
@@ -108,7 +118,15 @@ const useSettingForm = (list: WishList, setting: Setting) => {
   const changeList = useChangeList(list.id);
   // A picture of its own saves apart from the rest of the settings
   const saveCover = useSaveCover(list.id);
-  const save = setting === 'cover' ? saveCover : changeList;
+  // What you hear about it is yours alone, and saves apart too
+  const notifyChange = useNotifyChange(list.id);
+  const save =
+    setting === 'cover'
+      ? saveCover
+      : setting === 'notify'
+        ? notifyChange.save
+        : changeList;
+  const [notify, setNotify] = useState(list.notify.on);
   const note = useNote();
   const myId = useAuth().user?.id ?? '';
   const [draft, setDraft] = useState<Draft>(() => toDraft(list, myId));
@@ -122,6 +140,7 @@ const useSettingForm = (list: WishList, setting: Setting) => {
     },
   };
   const saveIt = () => {
+    if (setting === 'notify') return void notifyChange.change(notify, saved);
     if (setting !== 'cover')
       return changeList.mutate(toChanges(draft, myId), saved);
     saveCover.mutate(
@@ -136,16 +155,20 @@ const useSettingForm = (list: WishList, setting: Setting) => {
   const reset = () => {
     setDraft(toDraft(list, myId));
     setCover(coverDraft(list.cover));
+    setNotify(list.notify.on);
   };
   const valid =
-    setting === 'cover'
+    setting === 'notify' ||
+    (setting === 'cover'
       ? cover.src !== null || list.cover !== null
-      : detailsDone(draft) && visibilityDone(draft);
+      : detailsDone(draft) && visibilityDone(draft));
   const dirty =
-    setting === 'cover'
-      ? JSON.stringify(cover) !== JSON.stringify(coverDraft(list.cover))
-      : JSON.stringify(toChanges(draft, myId)) !==
-        JSON.stringify(toChanges(toDraft(list, myId), myId));
+    setting === 'notify'
+      ? JSON.stringify(notify) !== JSON.stringify(list.notify.on)
+      : setting === 'cover'
+        ? JSON.stringify(cover) !== JSON.stringify(coverDraft(list.cover))
+        : JSON.stringify(toChanges(draft, myId)) !==
+          JSON.stringify(toChanges(toDraft(list, myId), myId));
 
   const asked: { title: ReactNode; sub?: ReactNode; body: ReactNode } = {
     kind: {
@@ -194,6 +217,20 @@ const useSettingForm = (list: WishList, setting: Setting) => {
       ...surpriseQuestion(draft),
       title: surpriseQuestion(draft).question,
       body: <SurpriseStep draft={draft} change={change} />,
+    },
+    notify: {
+      title: 'notifications',
+      body: (
+        <div className="flex flex-col gap-4">
+          <DeviceNote />
+          <NotifyChoices
+            notify={{ on: notify, can: list.notify.can }}
+            role="admin"
+            youSee={list.youSee}
+            onChange={setNotify}
+          />
+        </div>
+      ),
     },
   }[setting];
 
@@ -389,7 +426,12 @@ const Settings: FC<{ list: WishList }> = ({ list }) => {
   // On a phone, the setting open in its drawer is ?sheet=setting-<name>: back closes it
   const drawer = useSheetParam((sheet) => sheet.startsWith(SETTING_SHEET));
   // On a wide screen one tab is always picked, its setting beside the tabs
-  const [tab, setTab] = useState<Setting>('kind');
+  // A link to one setting (a list's title bell, to notifications) opens on its tab
+  const [tab, setTab] = useState<Setting>(() =>
+    drawer.shown?.startsWith(SETTING_SHEET)
+      ? (drawer.shown.slice(SETTING_SHEET.length) as Setting)
+      : 'kind',
+  );
   const unsaved = useRef(false);
   const onDirty = useCallback((d: boolean) => {
     unsaved.current = d;
@@ -478,10 +520,20 @@ const Settings: FC<{ list: WishList }> = ({ list }) => {
       label: 'who can see it',
       value: visibility.title,
       detail:
-        saved.visibility === 'chosen' ? (
-          <span className="flex items-center gap-2">
-            <Avatars users={saved.viewers} size="xs" />
-            {names(saved.viewers)}
+        saved.visibility === 'chosen' || saved.linkShared ? (
+          <span className="flex flex-col gap-1">
+            {saved.visibility === 'chosen' && (
+              <span className="flex items-center gap-2">
+                <Avatars users={saved.viewers} size="xs" />
+                {names(saved.viewers)}
+              </span>
+            )}
+            {saved.linkShared && (
+              <span className="flex items-center gap-2">
+                <FontAwesomeIcon icon={LINK_SHARING.icon} className="text-xs" />
+                and anyone with the link
+              </span>
+            )}
           </span>
         ) : undefined,
     },
@@ -497,6 +549,12 @@ const Settings: FC<{ list: WishList }> = ({ list }) => {
           },
         ]
       : []),
+    {
+      setting: 'notify',
+      icon: faBell,
+      label: 'notifications',
+      value: notifySummary(list.notify, 'admin'),
+    },
   ];
 
   const header = (

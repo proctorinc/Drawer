@@ -14,6 +14,7 @@ import {
   ADMINS_SEE,
   KINDS,
   KIND_DEFAULTS,
+  LINK_SHARING,
   VISIBILITY,
   capitalize,
   whose,
@@ -26,6 +27,7 @@ import {
   FieldLabel,
   Loading,
   Message,
+  SwitchCard,
   TextField,
   displayName,
   firstName,
@@ -36,6 +38,7 @@ import type {
   AdminsSee,
   ListKind,
   ListSettings,
+  Notify,
   Visibility,
 } from './types';
 import type { FC, ReactNode } from 'react';
@@ -57,6 +60,8 @@ export type Draft = ListSettings & {
   viewers: Array<User>;
   /** What you see of what's bought; a list for someone's maker sees everything anyway */
   youSee: AdminsSee;
+  /** What you'll hear about it, on a new list (a made list keeps its own, apart) */
+  notify?: Notify;
   /** What each of the others running it sees, by id; anyone missing sees nothing */
   adminSees: AdminSees;
 };
@@ -68,6 +73,7 @@ export const emptyDraft = (): Draft => ({
   forName: '',
   date: '',
   visibility: 'friends',
+  linkShared: true,
   occasion: '',
   hiddenFromThem: false,
   noSuggestions: false,
@@ -76,6 +82,8 @@ export const emptyDraft = (): Draft => ({
   viewers: [],
   youSee: 'nothing',
   adminSees: {},
+  // Everything you can hear about your own list, to start
+  notify: { bought: true, added: true, questions: true },
 });
 
 /** Everyone running it with you: the friend it's for (or the other half), then the rest */
@@ -595,8 +603,28 @@ export const VisibilityStep: FC<StepProps> = ({ draft, change }) => (
         />
       </div>
     )}
+    <div className="pt-3">
+      <SwitchCard
+        icon={LINK_SHARING.icon}
+        title={LINK_SHARING.title}
+        description={LINK_SHARING.description}
+        on={draft.linkShared}
+        onChange={(linkShared) => change({ linkShared })}
+      />
+    </div>
   </div>
 );
+
+/** Who can see it, in a few words: which friends, and anyone with the link */
+export const seenBy = (
+  draft: Pick<Draft, 'visibility' | 'viewers' | 'linkShared'>,
+) => {
+  const friends =
+    draft.visibility === 'chosen'
+      ? names(draft.viewers)
+      : VISIBILITY[draft.visibility].title;
+  return draft.linkShared ? `${friends} + anyone with the link` : friends;
+};
 
 export const visibilityDone = (draft: Draft) =>
   draft.visibility !== 'chosen' || draft.viewers.length > 0;

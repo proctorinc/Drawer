@@ -547,10 +547,14 @@ export const apiClient = {
     return publicKey;
   },
 
-  subscribePush: async (subscription: PushSubscription): Promise<void> => {
+  /** app: which app's notifications this device gets (each app has its own) */
+  subscribePush: async (
+    subscription: PushSubscription,
+    app: 'doodle' | 'crossword' | 'wishlist',
+  ): Promise<void> => {
     const response = await fetchAPI('POST', '/notifications/subscribe', {
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(subscription),
+      body: JSON.stringify({ ...subscription.toJSON(), app }),
     });
     if (!response.ok) {
       throw new Error('Failed to subscribe to push notifications');

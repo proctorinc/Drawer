@@ -50,7 +50,10 @@ func TestSendNotificationToUser(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if _, err := db.Exec(`CREATE TABLE push_subscriptions (id TEXT, user_id TEXT, endpoint TEXT UNIQUE, p256dh TEXT, auth TEXT, created_at TIMESTAMP)`); err != nil {
+	// Every connection to :memory: is a database of its own: keep to one
+	db.SetMaxOpenConns(1)
+	if _, err := db.Exec(`CREATE TABLE push_subscriptions (id TEXT, user_id TEXT, endpoint TEXT UNIQUE, p256dh TEXT, auth TEXT, created_at TIMESTAMP, app TEXT NOT NULL DEFAULT 'doodle');
+		CREATE TABLE notification_settings (user_id TEXT, app TEXT, paused INTEGER, PRIMARY KEY (user_id, app))`); err != nil {
 		t.Fatal(err)
 	}
 	for _, path := range []string{"/ok", "/gone", "/old-key", "/rejected"} {
@@ -95,5 +98,61 @@ func TestSendNotificationToUserWithoutKeys(t *testing.T) {
 	err := SendNotificationToUser(nil, "ann", models.NotificationData{}, &config.Config{})
 	if err == nil || !strings.Contains(err.Error(), "VAPID") {
 		t.Errorf("want a VAPID configuration error, got %v", err)
+	}
+}
+
+// One app's notifications reach only that app's subscriptions, and none while it's paused
+func TestDeliverToApp(t *testing.T) {
+	hits := map[string]int{}
+	pushService := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits[r.URL.Path]++
+		w.WriteHeader(http.StatusCreated)
+	}))
+	defer pushService.Close()
+
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	if _, err := db.Exec(`CREATE TABLE push_subscriptions (id TEXT, user_id TEXT, endpoint TEXT UNIQUE, p256dh TEXT, auth TEXT, created_at TIMESTAMP, app TEXT NOT NULL DEFAULT 'doodle');
+		CREATE TABLE notification_settings (user_id TEXT, app TEXT, paused INTEGER, PRIMARY KEY (user_id, app))`); err != nil {
+		t.Fatal(err)
+	}
+	for _, app := range []string{AppDoodle, AppWishlist} {
+		p256dh, auth := browserKeys(t)
+		if _, err := db.Exec(`INSERT INTO push_subscriptions (id, user_id, endpoint, p256dh, auth, app) VALUES (?, 'ann', ?, ?, ?, ?)`,
+			app, pushService.URL+"/"+app, p256dh, auth, app); err != nil {
+			t.Fatal(err)
+		}
+	}
+	private, public, err := webpush.GenerateVAPIDKeys()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := &config.Config{VAPIDPublicKey: public, VAPIDPrivateKey: private, VAPIDSubject: "https://example.com"}
+
+	if n, err := DeliverToApp(db, AppWishlist, "ann", models.NotificationData{Title: "hi"}, cfg); n != 1 || err != nil {
+		t.Fatalf("wishlist: %d delivered, %v", n, err)
+	}
+	if hits["/wishlist"] != 1 || hits["/doodle"] != 0 {
+		t.Fatalf("want only the wishlist device, got %v", hits)
+	}
+	if n, err := DeliverToUser(db, "ann", models.NotificationData{Title: "hi"}, cfg); n != 1 || err != nil {
+		t.Fatalf("doodle: %d delivered, %v", n, err)
+	}
+	if hits["/wishlist"] != 1 || hits["/doodle"] != 1 {
+		t.Fatalf("want only the doodle device, got %v", hits)
+	}
+
+	if _, err := db.Exec(`INSERT INTO notification_settings (user_id, app, paused) VALUES ('ann', 'wishlist', 1)`); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := DeliverToApp(db, AppWishlist, "ann", models.NotificationData{Title: "hi"}, cfg); n != 0 || err != nil {
+		t.Fatalf("paused wishlist: %d delivered, %v", n, err)
+	}
+	if n, _ := DeliverToUser(db, "ann", models.NotificationData{Title: "hi"}, cfg); n != 1 {
+		t.Fatalf("pausing wishlist paused the doodle too")
 	}
 }

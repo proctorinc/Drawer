@@ -20,7 +20,7 @@ import {
   faStar,
   faStore,
 } from '@fortawesome/free-solid-svg-icons';
-import { ListCover, coverFor } from './Cover';
+import { BAR_FILL, FIXED_COVER, ListCover, coverFor } from './Cover';
 import { isNotFound, useAddItems, useList, useRemoveItem } from './api';
 import { AddThings, isSearchPicture, seedAddThings } from './AddThings';
 import {
@@ -32,6 +32,7 @@ import {
 import { CategoryArt } from './CategoryArt';
 import { detailTags } from './questions';
 import { BOUGHT_BAR, ItemSheet } from './ItemSheet';
+import { BellButton, TitleBell } from './Notify';
 import { useSheetParam } from './sheetParam';
 import { MARK } from './brand';
 import {
@@ -54,6 +55,7 @@ import {
   listFaces,
   listOwners,
   names,
+  useConfirm,
 } from './ui';
 import { byStore, storeOf } from './stores';
 import { countdown, countdownShort, occasionDay, youAll } from './words';
@@ -210,14 +212,14 @@ const StuckTitle: FC<{
       // Tucked away, its countdown can't be tabbed to
       inert={!shown}
       className={cn(
-        'grid transition-[grid-template-rows] duration-200 ease-out',
+        'grid transition-[grid-template-rows] duration-[380ms] ease-[cubic-bezier(0.22,1,0.36,1)]',
         shown ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]',
       )}
     >
       <div className="overflow-hidden">
         <div
           className={cn(
-            'flex items-center gap-2.5 px-4 sm:px-6 lg:px-8 pt-1 pb-2.5 border-b border-(--w-line)/50 transition-[opacity,translate] duration-200 ease-out',
+            'flex items-center gap-2.5 px-4 sm:px-6 lg:px-8 pt-1 pb-2.5 border-b border-(--w-line)/50 transition-[opacity,translate] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
             shown ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-2',
           )}
         >
@@ -261,16 +263,42 @@ const useShareList = (list: WishList) => {
   return { share, copied };
 };
 
-/** Sharing and settings, small in the top bar: the runners' tools */
+/**
+ * Sharing and settings, small in the top bar: the runners' tools. A list only for friends
+ * picked has no link to send unless its link is shared; one for all their friends says
+ * first who the link will work for.
+ */
 const ListTools: FC<{ list: WishList }> = ({ list }) => {
   const { share, copied } = useShareList(list);
+  const confirm = useConfirm();
+  const myId = useAuth().user?.id ?? '';
+  const others = list.admins.filter((a) => a.id !== myId);
+  const canShare = list.linkShared || list.visibility !== 'chosen';
+  const shareIt = async () => {
+    if (
+      !list.linkShared &&
+      !(await confirm({
+        title: 'only friends can open it',
+        message:
+          others.length > 0
+            ? `link sharing is off, so the link only works for your friends and ${names(others)}'s. to send it to anyone, turn on “anyone with the link” in settings.`
+            : 'link sharing is off, so the link only works for your friends. to send it to anyone, turn on “anyone with the link” in settings.',
+        confirmLabel: 'share it anyway',
+        cancelLabel: 'never mind',
+      }))
+    )
+      return;
+    await share();
+  };
   return (
     <>
-      <IconButton
-        icon={copied ? faCheck : faShareNodes}
-        label={copied ? 'link copied' : 'share the link'}
-        onClick={() => void share()}
-      />
+      {canShare && (
+        <IconButton
+          icon={copied ? faCheck : faShareNodes}
+          label={copied ? 'link copied' : 'share the link'}
+          onClick={() => void shareIt()}
+        />
+      )}
       <Link
         to="/wish/$id/settings"
         params={{ id: list.id }}
@@ -298,12 +326,13 @@ const listFacts = (list: WishList) => {
       : '';
   if (list.role === 'admin') {
     const you = list.kind === 'someone' ? 'you' : youAll(list.admins.length);
-    const seenBy =
+    const friends =
       list.visibility === 'chosen'
-        ? `just ${names(list.viewers)} can see it`
-        : list.visibility === 'friends'
-          ? 'your friends can see it'
-          : 'anyone with the link can see it';
+        ? `just ${names(list.viewers)}`
+        : 'your friends';
+    const seenBy = list.linkShared
+      ? `${friends} and anyone with the link can see it`
+      : `${friends} can see it`;
     const claims =
       list.youSee === 'nothing'
         ? `${you} won't see what's taken or who's getting it`
@@ -1198,6 +1227,9 @@ const QuestionsButton: FC<{
   );
 };
 
+/** Over how much scrolling the top bar fills in, as the list's name nears it, in px */
+const BAR_FADE = 120;
+
 const ListView: FC<{ list: WishList; justMade: boolean }> = ({
   list,
   justMade,
@@ -1265,7 +1297,6 @@ const ListView: FC<{ list: WishList; justMade: boolean }> = ({
           : `${them}'s list`;
   const titleRef = useRef<HTMLHeadingElement>(null);
   const scrolledPast = useScrolledPast(titleRef);
-  // The cover gives the top bar its color back once the header slides up under it
   const headerRef = useRef<HTMLElement>(null);
   // Its own picture, or the drawn background its words pick
   const cover = coverFor(list);
@@ -1287,7 +1318,37 @@ const ListView: FC<{ list: WishList; justMade: boolean }> = ({
     window.addEventListener('resize', place);
     return () => window.removeEventListener('resize', place);
   }, [hasCover, scene]);
-  const underBar = useScrolledPast(headerRef, 'top');
+  // Over a cover, the top bar fills in with the page's color as the list's name rises
+  // toward it, and empties as it comes back down: as much as it's scrolled, not all at once
+  const [underBar, setUnderBar] = useState(false);
+  useEffect(() => {
+    if (!hasCover) return;
+    const root = document.documentElement;
+    const update = () => {
+      const title = titleRef.current;
+      const bar = document.getElementById(HEADER_ACTIONS)?.closest('header');
+      if (!title || !bar) return;
+      const barBottom = bar.getBoundingClientRect().bottom;
+      const gap = title.getBoundingClientRect().top - barBottom;
+      // A cover that stays put: the bar stays see-through till the name has gone up under
+      // it, then fills in with the name that slides down under it (StuckTitle)
+      const fill = FIXED_COVER
+        ? title.getBoundingClientRect().bottom < barBottom
+          ? 1
+          : 0
+        : Math.min(1, Math.max(0, 1 - gap / BAR_FADE));
+      root.style.setProperty(BAR_FILL, fill.toFixed(3));
+      setUnderBar(fill >= 1);
+    };
+    update();
+    window.addEventListener('scroll', update, { passive: true });
+    window.addEventListener('resize', update);
+    return () => {
+      window.removeEventListener('scroll', update);
+      window.removeEventListener('resize', update);
+      root.style.removeProperty(BAR_FILL);
+    };
+  }, [hasCover]);
   // Its runners' open questions (a sweater's size), gone through one at a time
   const questionsOpen = openCount(askable(list));
   // How many of those a giver asked, waiting on an answer
@@ -1315,6 +1376,13 @@ const ListView: FC<{ list: WishList; justMade: boolean }> = ({
           <ListTools list={list} />
         </HeaderActions>
       )}
+      {/* A giver's bell: what they hear about the list. Its runners pick theirs in
+        its settings. */}
+      {!isAdmin && (
+        <HeaderActions>
+          <BellButton list={list} />
+        </HeaderActions>
+      )}
       {cover && <ListCover {...cover} past={underBar} onTitleLine={setScene} />}
       {/* Over a cover, the name sits low, where the picture has faded into the page */}
       <header
@@ -1332,6 +1400,7 @@ const ListView: FC<{ list: WishList; justMade: boolean }> = ({
           className="text-[2.6rem] leading-[1.02] tracking-[-0.01em] text-(--w-deep) text-balance break-words"
         >
           <Title title={list.title} />
+          <TitleBell list={list} />
         </h1>
         {/* Who it's for (not who made it) and how long's left, in one row */}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-(--w-deep)">

@@ -12,6 +12,7 @@ import (
 	"log"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 )
@@ -24,7 +25,7 @@ var App = apps.App{
 }
 
 func routes(r apps.Routers) {
-	h := handlers{db: r.DB, previews: newPreviewer(false), imageSearch: sharedImageSearcher()}
+	h := handlers{db: r.DB, previews: newPreviewer(false), imageSearch: sharedImageSearcher(), notify: notifier{db: r.DB, cfg: r.Cfg}}
 	g := r.Authed.Group("/wishlist")
 	g.GET("/friends", h.friends)
 	// What a pasted link is selling: its name, picture and price
@@ -52,12 +53,17 @@ func routes(r apps.Routers) {
 	g.POST("/lists/:id/items/:item/questions", h.itemAction("askQuestion", h.ask))
 	g.PUT("/lists/:id/items/:item/questions/:question", h.itemAction("answerQuestion", h.answer))
 	g.DELETE("/lists/:id/items/:item/questions/:question", h.itemAction("removeQuestion", h.removeQuestion))
+	// What you hear about one list, and about all of them (Wishlist's alone)
+	g.PUT("/lists/:id/notify", h.setNotify)
+	g.GET("/notifications", h.notifications)
+	g.PUT("/notifications", h.setPaused)
 }
 
 type handlers struct {
 	db          *sql.DB
 	previews    *previewer
 	imageSearch *imageSearcher
+	notify      notifier
 }
 
 // fail answers with what went wrong: the person's own mistakes in words, the rest logged
@@ -160,6 +166,7 @@ func (h handlers) addItem(c *gin.Context) {
 		fail(c, "addItem", err)
 		return
 	}
+	h.notifyAdded(c, []ItemInput{in})
 	h.respondWithList(c, c.Param("id"))
 }
 
@@ -175,7 +182,30 @@ func (h handlers) addItems(c *gin.Context) {
 		fail(c, "addItems", err)
 		return
 	}
+	h.notifyAdded(c, in.Items)
 	h.respondWithList(c, c.Param("id"))
+}
+
+// notifyAdded tells a list's people things were added: a runner's are new on the list, a
+// giver's are gifts they got that weren't on it
+func (h handlers) notifyAdded(c *gin.Context, items []ItemInput) {
+	ctx := c.Request.Context()
+	listID := c.Param("id")
+	a, err := load(ctx, h.db, listID, me(c))
+	if err != nil || len(items) == 0 {
+		return
+	}
+	e := event{kind: eventAdded, listID: listID, actorID: me(c), itemName: strings.TrimSpace(items[0].Name), count: len(items)}
+	if !a.admin {
+		e.kind = eventGot
+	}
+	if len(items) == 1 {
+		// The thing just added: the newest of this person's on the list
+		_ = h.db.QueryRowContext(ctx, `
+			SELECT id FROM wishlist_items WHERE wishlist_id = ? AND added_by = ? ORDER BY id DESC LIMIT 1`,
+			listID, me(c)).Scan(&e.itemID)
+	}
+	h.notify.send(ctx, e)
 }
 
 // itemAction runs one of the item changes on the :item in the path, then answers with the
@@ -212,7 +242,31 @@ func (h handlers) accept(c *gin.Context, listID string, itemID int64) error {
 }
 
 func (h handlers) claim(c *gin.Context, listID string, itemID int64) error {
-	return ClaimItem(c.Request.Context(), h.db, listID, itemID, me(c))
+	ctx := c.Request.Context()
+	var before sql.NullString
+	if err := h.db.QueryRowContext(ctx, `SELECT claimed_by FROM wishlist_items WHERE id = ?`, itemID).Scan(&before); err != nil && err != sql.ErrNoRows {
+		return err
+	}
+	if err := ClaimItem(ctx, h.db, listID, itemID, me(c)); err != nil {
+		return err
+	}
+	// Claiming what you already have isn't news
+	if before.String != me(c) {
+		h.notifyItem(c, event{kind: eventClaimed, listID: listID, actorID: me(c), itemID: itemID})
+	}
+	return nil
+}
+
+// notifyItem sends e, about one thing, with the thing's name
+func (h handlers) notifyItem(c *gin.Context, e event) {
+	ctx := c.Request.Context()
+	name, err := itemName(ctx, h.db, e.itemID)
+	if err != nil {
+		log.Printf("wishlist notify %s: %v", e.kind, err)
+		return
+	}
+	e.itemName = name
+	h.notify.send(ctx, e)
 }
 
 func (h handlers) unclaim(c *gin.Context, listID string, itemID int64) error {
@@ -235,7 +289,11 @@ func (h handlers) ask(c *gin.Context, listID string, itemID int64) error {
 	if err := c.ShouldBindJSON(&in); err != nil {
 		return invalid("That didn't come through right")
 	}
-	return AskQuestion(c.Request.Context(), h.db, listID, itemID, me(c), in.Question)
+	if err := AskQuestion(c.Request.Context(), h.db, listID, itemID, me(c), in.Question); err != nil {
+		return err
+	}
+	h.notifyItem(c, event{kind: eventAsked, listID: listID, actorID: me(c), itemID: itemID, question: strings.TrimSpace(in.Question)})
+	return nil
 }
 
 func (h handlers) answer(c *gin.Context, listID string, itemID int64) error {
@@ -249,7 +307,57 @@ func (h handlers) answer(c *gin.Context, listID string, itemID int64) error {
 	if err := c.ShouldBindJSON(&in); err != nil {
 		return invalid("That didn't come through right")
 	}
-	return AnswerQuestion(c.Request.Context(), h.db, listID, itemID, id, me(c), in.Answer)
+	askedBy, question, before, err := questionBefore(c.Request.Context(), h.db, id)
+	if err != nil && err != sql.ErrNoRows {
+		return err
+	}
+	if err := AnswerQuestion(c.Request.Context(), h.db, listID, itemID, id, me(c), in.Answer); err != nil {
+		return err
+	}
+	// Only its first answer: changing the words isn't news
+	if before == "" {
+		h.notifyItem(c, event{kind: eventAnswered, listID: listID, actorID: me(c), itemID: itemID,
+			question: question, answer: strings.TrimSpace(in.Answer), askerID: askedBy})
+	}
+	return nil
+}
+
+func (h handlers) setNotify(c *gin.Context) {
+	var in Notify
+	if err := c.ShouldBindJSON(&in); err != nil {
+		fail(c, "setNotify", invalid("That didn't come through right"))
+		return
+	}
+	n, err := SetNotify(c.Request.Context(), h.db, c.Param("id"), me(c), in)
+	if err != nil {
+		fail(c, "setNotify", err)
+		return
+	}
+	c.JSON(http.StatusOK, n)
+}
+
+func (h handlers) notifications(c *gin.Context) {
+	all, err := AllNotifications(c.Request.Context(), h.db, me(c))
+	if err != nil {
+		fail(c, "notifications", err)
+		return
+	}
+	c.JSON(http.StatusOK, all)
+}
+
+func (h handlers) setPaused(c *gin.Context) {
+	var in struct {
+		Paused bool `json:"paused"`
+	}
+	if err := c.ShouldBindJSON(&in); err != nil {
+		fail(c, "setPaused", invalid("That didn't come through right"))
+		return
+	}
+	if err := SetPaused(c.Request.Context(), h.db, me(c), in.Paused); err != nil {
+		fail(c, "setPaused", err)
+		return
+	}
+	h.notifications(c)
 }
 
 func (h handlers) removeQuestion(c *gin.Context, listID string, itemID int64) error {

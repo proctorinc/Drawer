@@ -27,14 +27,17 @@ const (
 	KindUs = "us"
 )
 
-// Who can see a list (src/wish/types.ts Visibility)
+// Which of its admins' friends see a list, on their home pages and by its link
+// (src/wish/types.ts Visibility). Anyone else sees it only when its link is shared
+// (Settings.LinkShared).
 const (
-	// VisibleLink is anyone who has the link
-	VisibleLink = "link"
 	// VisibleFriends is any friend of any of the list's admins
 	VisibleFriends = "friends"
 	// VisibleChosen is just the people the admins picked
 	VisibleChosen = "chosen"
+	// VisibleLink is how lists were once shared with anyone who had the link. It's still
+	// taken in, and read from older rows, as VisibleFriends with the link shared.
+	VisibleLink = "link"
 )
 
 // What one of a list's admins sees of what's been claimed (src/wish/types.ts AdminsSee).
@@ -111,6 +114,9 @@ type Settings struct {
 	// The occasion's day, YYYY-MM-DD: the list ends after it. "" keeps it going.
 	Date       string `json:"date"`
 	Visibility string `json:"visibility"`
+	// Anyone with the link can open it, friends or not, and it's kept on their home page
+	// once they have
+	LinkShared bool `json:"linkShared"`
 	// What it's for (src/wish/words.ts OCCASIONS): it picks the list's colors. "" for
 	// lists made before occasions were kept
 	Occasion string `json:"occasion"`
@@ -123,6 +129,14 @@ type Settings struct {
 	// No longer used: givers only ever post what they already bought off the list. Kept
 	// so older pages and the column still round-trip.
 	NoSuggestions bool `json:"noSuggestions"`
+}
+
+// read takes in a row's visibility: an older 'link' list is its admins' friends', with
+// its link shared
+func (s *Settings) read() {
+	if s.Visibility == VisibleLink {
+		s.Visibility, s.LinkShared = VisibleFriends, true
+	}
 }
 
 // occasions are the occasions a list can be for; anything else is kept as ""
@@ -171,7 +185,9 @@ func (s *Settings) clean() error {
 		}
 	}
 	switch s.Visibility {
-	case VisibleLink, VisibleFriends, VisibleChosen:
+	case VisibleLink:
+		s.Visibility, s.LinkShared = VisibleFriends, true
+	case VisibleFriends, VisibleChosen:
 	default:
 		return invalid("Pick who can see the list")
 	}
@@ -381,6 +397,8 @@ type NewList struct {
 	// Who can see it, when Visibility is VisibleChosen: their friends
 	Viewers []string    `json:"viewers"`
 	Items   []ItemInput `json:"items"`
+	// What its maker will hear about it, picked as it's made; nil is everything they may
+	Notify *Notify `json:"notify"`
 }
 
 // Summary is a list as it shows on the home page (src/wish/types.ts ListSummary)
@@ -466,6 +484,8 @@ type List struct {
 	Items []Item `json:"items"`
 	// Its own cover picture, behind the top of the list; nil when it has none
 	Cover *Cover `json:"cover"`
+	// What the person asking hears about it
+	Notify ListNotify `json:"notify"`
 }
 
 // idAlphabet leaves out look-alikes (0/o, 1/l/i), since people read links aloud
@@ -611,9 +631,9 @@ func Create(ctx context.Context, db *sql.DB, userID string, in NewList) (string,
 	defer tx.Rollback()
 	s := in.Settings
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO wishlists (id, kind, title, description, for_name, occasion_date, visibility, admins_see, occasion, for_user, hidden_from_them, no_suggestions, created_by)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		id, s.Kind, s.Title, s.Description, s.ForName, nullable(s.Date), s.Visibility, legacyAdminsSee(s.Kind, userID, sees), s.Occasion, nullable(s.ForUserID), s.HiddenFromThem, s.NoSuggestions, userID); err != nil {
+		INSERT INTO wishlists (id, kind, title, description, for_name, occasion_date, visibility, link_shared, admins_see, occasion, for_user, hidden_from_them, no_suggestions, created_by)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, s.Kind, s.Title, s.Description, s.ForName, nullable(s.Date), s.Visibility, s.LinkShared, legacyAdminsSee(s.Kind, userID, sees), s.Occasion, nullable(s.ForUserID), s.HiddenFromThem, s.NoSuggestions, userID); err != nil {
 		return "", err
 	}
 	if err := insertAdmins(ctx, tx, id, admins, sees); err != nil {
@@ -628,6 +648,16 @@ func Create(ctx context.Context, db *sql.DB, userID string, in NewList) (string,
 		if err := insertItem(ctx, tx, id, userID, item); err != nil {
 			return "", err
 		}
+	}
+	if in.Notify != nil {
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO wishlist_notify (wishlist_id, user_id, bought, added, questions) VALUES (?, ?, ?, ?, ?)`,
+			id, userID, in.Notify.Bought, in.Notify.Added, in.Notify.Questions); err != nil {
+			return "", err
+		}
+	}
+	if err := muteSurprises(ctx, tx, id); err != nil {
+		return "", err
 	}
 	return id, tx.Commit()
 }
@@ -722,8 +752,8 @@ func (a access) shown() string {
 const canSee = `(
 	NOT (w.hidden_from_them = 1 AND COALESCE(w.for_user, '') = ?) AND (
 	EXISTS (SELECT 1 FROM wishlist_admins a WHERE a.wishlist_id = w.id AND a.user_id = ?)
-	OR w.visibility = 'link'
-	OR (w.visibility = 'friends' AND EXISTS (
+	OR w.link_shared = 1 OR w.visibility = 'link'
+	OR (w.visibility IN ('link', 'friends') AND EXISTS (
 		SELECT 1 FROM wishlist_admins a WHERE a.wishlist_id = w.id AND a.user_id IN (` + friendsOf + `)))
 	OR (w.visibility = 'chosen' AND EXISTS (
 		SELECT 1 FROM wishlist_viewers v WHERE v.wishlist_id = w.id AND v.user_id = ?)))
@@ -737,12 +767,12 @@ func load(ctx context.Context, q querier, listID, userID string) (access, error)
 	var a access
 	var occasionDate, forUser, adminSees sql.NullString
 	err := q.QueryRowContext(ctx, `
-		SELECT w.kind, w.title, w.description, w.for_name, w.occasion_date, w.visibility, w.occasion, w.for_user, w.hidden_from_them, w.no_suggestions, w.created_by,
+		SELECT w.kind, w.title, w.description, w.for_name, w.occasion_date, w.visibility, w.link_shared, w.occasion, w.for_user, w.hidden_from_them, w.no_suggestions, w.created_by,
 			(SELECT a.sees FROM wishlist_admins a WHERE a.wishlist_id = w.id AND a.user_id = ?)
 		FROM wishlists w WHERE w.id = ? AND `+canSee,
 		append([]any{userID, listID}, canSeeArgs(userID)...)...).Scan(
 		&a.settings.Kind, &a.settings.Title, &a.settings.Description, &a.settings.ForName, &occasionDate,
-		&a.settings.Visibility, &a.settings.Occasion, &forUser, &a.settings.HiddenFromThem, &a.settings.NoSuggestions, &a.createdBy, &adminSees)
+		&a.settings.Visibility, &a.settings.LinkShared, &a.settings.Occasion, &forUser, &a.settings.HiddenFromThem, &a.settings.NoSuggestions, &a.createdBy, &adminSees)
 	if err == sql.ErrNoRows {
 		return access{}, ErrNotFound
 	}
@@ -751,6 +781,7 @@ func load(ctx context.Context, q querier, listID, userID string) (access, error)
 	a.maker = a.createdBy == userID
 	a.settings.ForUserID = forUser.String
 	a.settings.Date = occasionDate.String
+	a.settings.read()
 	return a, err
 }
 
@@ -780,6 +811,9 @@ func Get(ctx context.Context, db *sql.DB, listID, userID string) (List, error) {
 		return List{}, err
 	}
 	if list.Cover, err = coverOf(ctx, db, listID); err != nil {
+		return List{}, err
+	}
+	if list.Notify, err = notifySettings(ctx, db, listID, userID, a); err != nil {
 		return List{}, err
 	}
 	if a.admin && a.settings.Visibility == VisibleChosen {
@@ -952,14 +986,14 @@ func Shared(ctx context.Context, db *sql.DB, userID string) ([]Summary, error) {
 				SELECT 1 FROM wishlist_admins a WHERE a.wishlist_id = w.id AND a.user_id IN (`+friendsOf+`)))
 			OR (w.visibility = 'chosen' AND EXISTS (
 				SELECT 1 FROM wishlist_viewers v WHERE v.wishlist_id = w.id AND v.user_id = ?))
-			OR (w.visibility = 'link' AND EXISTS (
+			OR ((w.link_shared = 1 OR w.visibility = 'link') AND EXISTS (
 				SELECT 1 FROM wishlist_saved s WHERE s.wishlist_id = w.id AND s.user_id = ?))
 		)`, userID, userID, userID, userID, userID, userID, today(), userID, userID, userID, userID)
 }
 
 func summaries(ctx context.Context, db *sql.DB, role, where string, args ...any) ([]Summary, error) {
 	rows, err := db.QueryContext(ctx, `
-		SELECT w.id, w.kind, w.title, w.description, w.for_name, w.occasion_date, w.visibility, w.occasion, COALESCE(w.for_user, ''), w.hidden_from_them,
+		SELECT w.id, w.kind, w.title, w.description, w.for_name, w.occasion_date, w.visibility, w.link_shared, w.occasion, COALESCE(w.for_user, ''), w.hidden_from_them,
 			(SELECT COUNT(*) FROM wishlist_items i WHERE i.wishlist_id = w.id AND i.added_by IN (
 				SELECT user_id FROM wishlist_admins a WHERE a.wishlist_id = w.id))
 		FROM wishlists w WHERE `+where+`
@@ -971,11 +1005,12 @@ func summaries(ctx context.Context, db *sql.DB, role, where string, args ...any)
 	for rows.Next() {
 		s := Summary{Role: role}
 		var occasionDate sql.NullString
-		if err := rows.Scan(&s.ID, &s.Kind, &s.Title, &s.Description, &s.ForName, &occasionDate, &s.Visibility, &s.Occasion, &s.ForUserID, &s.HiddenFromThem, &s.ItemCount); err != nil {
+		if err := rows.Scan(&s.ID, &s.Kind, &s.Title, &s.Description, &s.ForName, &occasionDate, &s.Visibility, &s.LinkShared, &s.Occasion, &s.ForUserID, &s.HiddenFromThem, &s.ItemCount); err != nil {
 			rows.Close()
 			return nil, err
 		}
 		s.Date = occasionDate.String
+		s.Settings.read()
 		s.Ended = ended(s.Date)
 		list = append(list, s)
 	}
@@ -1090,8 +1125,8 @@ func Change(ctx context.Context, db *sql.DB, listID, userID string, in Update) e
 	defer tx.Rollback()
 	s := in.Settings
 	if _, err := tx.ExecContext(ctx, `
-		UPDATE wishlists SET kind = ?, title = ?, description = ?, for_name = ?, occasion_date = ?, visibility = ?, admins_see = ?, occasion = ?, for_user = ?, hidden_from_them = ?, no_suggestions = ?
-		WHERE id = ?`, s.Kind, s.Title, s.Description, s.ForName, nullable(s.Date), s.Visibility, legacyAdminsSee(s.Kind, a.createdBy, sees), s.Occasion, nullable(s.ForUserID), s.HiddenFromThem, s.NoSuggestions, listID); err != nil {
+		UPDATE wishlists SET kind = ?, title = ?, description = ?, for_name = ?, occasion_date = ?, visibility = ?, link_shared = ?, admins_see = ?, occasion = ?, for_user = ?, hidden_from_them = ?, no_suggestions = ?
+		WHERE id = ?`, s.Kind, s.Title, s.Description, s.ForName, nullable(s.Date), s.Visibility, s.LinkShared, legacyAdminsSee(s.Kind, a.createdBy, sees), s.Occasion, nullable(s.ForUserID), s.HiddenFromThem, s.NoSuggestions, listID); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM wishlist_admins WHERE wishlist_id = ?`, listID); err != nil {
@@ -1107,6 +1142,9 @@ func Change(ctx context.Context, db *sql.DB, listID, userID string, in Update) e
 		if _, err := tx.ExecContext(ctx, `INSERT INTO wishlist_viewers (wishlist_id, user_id) VALUES (?, ?)`, listID, viewer); err != nil {
 			return err
 		}
+	}
+	if err := muteSurprises(ctx, tx, listID); err != nil {
+		return err
 	}
 	return tx.Commit()
 }

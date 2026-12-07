@@ -119,7 +119,7 @@ func InitRouter(cfg *config.Config, repo *sql.DB, enabled []apps.App) *gin.Engin
 
 					// Get user's subscriptions
 					log.Println("🔔 Getting subscriptions...")
-					subscriptions, err := queries.GetUserPushSubscriptions(repo, c.Request.Context(), user.ID)
+					subscriptions, err := queries.GetUserPushSubscriptions(repo, c.Request.Context(), user.ID, "")
 					if err != nil {
 						log.Printf("🔔 Error getting subscriptions: %v", err)
 						c.JSON(500, gin.H{"error": "Failed to get subscriptions: " + err.Error()})

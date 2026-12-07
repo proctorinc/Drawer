@@ -199,7 +199,7 @@ const SignInGate = ({ children }: { children: ReactNode }) => {
 const Ready = ({ children }: { children: ReactNode }) => {
   const listId = useRouterState({
     select: (state) =>
-      /^\/wish\/(?!new(?:\/|$))([^/]+)(?:\/settings)?\/?$/.exec(
+      /^\/wish\/(?!(?:new|notifications)(?:\/|$))([^/]+)(?:\/settings)?\/?$/.exec(
         state.location.pathname,
       )?.[1],
   });
@@ -261,7 +261,7 @@ const MonoMark = () => {
     <svg
       viewBox="0 0 32 32"
       aria-hidden="true"
-      className="wish-mark-mono hidden size-6"
+      className="wish-mark-mono size-6 [grid-area:1/1]"
     >
       <mask id={mask}>
         <rect width="32" height="32" fill="white" />
@@ -304,7 +304,10 @@ const WishShell = () => {
   const wide = useRouterState({
     select: (state) => {
       const path = state.location.pathname.replace(/\/$/, '');
-      return path === '/wish' || /^\/wish\/(?!new$)[^/]+$/.test(path);
+      return (
+        path === '/wish' ||
+        /^\/wish\/(?!(?:new|notifications)$)[^/]+$/.test(path)
+      );
     },
   });
   // Settings spread into tabs and a panel on a wide screen; a phone's width on a phone
@@ -325,7 +328,7 @@ const WishShell = () => {
           <div className="relative flex flex-col w-full max-w-7xl">
             {/* The top bar stays put; a page can hang more under it (the list's name, once
               it's scrolled past). Over a cover it's see-through until the list scrolls up. */}
-            <div className="wish-bar sticky top-0 z-30 bg-(--w-page)">
+            <div className="wish-bar sticky top-0 z-30">
               <header className="flex items-center gap-2 px-4 sm:px-6 lg:px-8 pt-[max(1rem,env(safe-area-inset-top))] pb-2">
                 {back && (
                   <IconButton
@@ -340,7 +343,11 @@ const WishShell = () => {
                 >
                   {/* The mark on its own, no circle: the name sits up beside it */}
                   <span className="grid place-items-center h-9 ml-1.5">
-                    <img src={MARK} alt="" className="wish-mark-color size-6" />
+                    <img
+                      src={MARK}
+                      alt=""
+                      className="wish-mark-color size-6 [grid-area:1/1]"
+                    />
                     <MonoMark />
                   </span>
                   <span className="text-xl font-medium">

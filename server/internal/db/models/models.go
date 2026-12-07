@@ -247,6 +247,8 @@ const (
 	NotificationTypeDailyPrompt      NotificationType = "daily_prompt"
 	// Something needs an admin's attention, like a mini crossword that's missing
 	NotificationTypeAdminAlert NotificationType = "admin_alert"
+	// Something happened on a wishlist: a claim, a new thing, a question or its answer
+	NotificationTypeWishlist NotificationType = "wishlist"
 )
 
 type NotificationData struct {

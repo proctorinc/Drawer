@@ -18,6 +18,7 @@ import {
   emptyDraft,
   hiddenFrom,
   runningWithYou,
+  seenBy,
   sendSees,
   surpriseQuestion,
   surpriseSummary,
@@ -25,10 +26,12 @@ import {
   visibilityDone,
   whoDone,
 } from './steps';
-import { KINDS, VISIBILITY, occasionDate } from './words';
+import { KINDS, occasionDate } from './words';
 import { Button, Message, firstName, names } from './ui';
 import { useMoment } from './motion';
+import { DeviceNote, NotifyChoices, notifySummary } from './Notify';
 import type { Draft } from './steps';
+import type { ListNotify } from './types';
 import type { FC, ReactNode } from 'react';
 import useAuth from '@/auth/hooks/useAuth';
 import { cn } from '@/utils';
@@ -50,6 +53,44 @@ type Step = {
   /** Whether this draft gets the question at all */
   asked?: (draft: Draft) => boolean;
 };
+
+/**
+ * What you may hear about a list being made, as the list's settings will work it out: what's
+ * bought unless it's a surprise to you (a list for someone's maker sees everything), and
+ * what's added only when someone else runs it with you
+ */
+const draftNotify = (draft: Draft): ListNotify => {
+  const can = {
+    bought: draft.kind === 'someone' || draft.youSee !== 'nothing',
+    added: runningWithYou(draft).length > 0,
+    questions: true,
+  };
+  const on = draft.notify ?? can;
+  return {
+    can,
+    on: {
+      bought: on.bought && can.bought,
+      added: on.added && can.added,
+      questions: on.questions && can.questions,
+    },
+  };
+};
+
+/** The last question: what you'll hear about the list, the same as its settings */
+const NotifyStep: FC<{
+  draft: Draft;
+  change: (changes: Partial<Draft>) => void;
+}> = ({ draft, change }) => (
+  <div className="flex flex-col gap-4">
+    <DeviceNote />
+    <NotifyChoices
+      notify={draftNotify(draft)}
+      role="admin"
+      youSee={draft.kind === 'someone' ? 'everything' : draft.youSee}
+      onChange={(notify) => change({ notify })}
+    />
+  </div>
+);
 
 const STEPS: Array<Step> = [
   {
@@ -109,10 +150,7 @@ const STEPS: Array<Step> = [
     }),
     body: VisibilityStep,
     done: visibilityDone,
-    answer: (d) =>
-      d.visibility === 'chosen'
-        ? names(d.viewers)
-        : VISIBILITY[d.visibility].title,
+    answer: seenBy,
   },
   {
     id: 'surprise',
@@ -126,6 +164,16 @@ const STEPS: Array<Step> = [
     body: SurpriseStep,
     asked: asksSurprise,
     answer: (d) => surpriseSummary(d).title,
+  },
+  {
+    id: 'notify',
+    label: 'tell you',
+    question: () => ({
+      question: 'what should we tell you about?',
+      sub: 'all of it to start. turn off what you don’t want.',
+    }),
+    body: NotifyStep,
+    answer: (d) => notifySummary(draftNotify(d), 'admin'),
   },
 ];
 
@@ -250,11 +298,13 @@ const NewListPage = () => {
         noSuggestions: draft.noSuggestions,
         date: draft.date,
         visibility: draft.visibility,
+        linkShared: draft.linkShared,
         adminSees: sendSees(draft, myId),
         occasion: draft.occasion,
         admins: draft.admins.map((u) => u.id),
         viewers:
           draft.visibility === 'chosen' ? draft.viewers.map((u) => u.id) : [],
+        notify: draftNotify(draft).on,
       },
       {
         // Made: the petal color fills the screen from the button with the flower

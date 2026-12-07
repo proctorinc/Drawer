@@ -4,8 +4,11 @@ import type { User } from '@/api/Api';
 /** Who a list is for: the maker, someone they shop for (a kid), or the makers together */
 export type ListKind = 'me' | 'someone' | 'us';
 
-/** Who can see a list: anyone with the link, the admins' friends, or friends picked */
-export type Visibility = 'link' | 'friends' | 'chosen';
+/**
+ * Which friends see a list on their home pages: all the admins' friends, or just the
+ * ones picked. Anyone else sees it only when its link is shared (linkShared).
+ */
+export type Visibility = 'friends' | 'chosen';
 
 /** What one of a list's admins sees of what's been claimed */
 export type AdminsSee = 'everything' | 'taken' | 'nothing';
@@ -27,6 +30,8 @@ export type ListSettings = {
   /** The occasion's day, YYYY-MM-DD: the list ends after it. '' keeps it going */
   date: string;
   visibility: Visibility;
+  /** Anyone with the link can open it too, friends or not */
+  linkShared: boolean;
   /** What it's for (words.ts OCCASIONS), which picks its colors; '' on older lists */
   occasion: string;
   /**
@@ -162,6 +167,24 @@ export type WishList = ListSettings & {
   items: Array<Item>;
   /** Its own cover picture, in place of its drawn background; null when it has none */
   cover: Cover | null;
+  /** What you hear about it */
+  notify: ListNotify;
+};
+
+/**
+ * What you hear about one list (server/internal/apps/wishlist/notify.go Notify):
+ * something bought, things its runners add, and questions (a runner hears a giver asked;
+ * a giver hears one was answered)
+ */
+export type Notify = { bought: boolean; added: boolean; questions: boolean };
+
+/** What you hear about a list, and what you could */
+export type ListNotify = { on: Notify; can: Notify };
+
+/** Everything you hear from Wishlist: all of it paused, and list by list */
+export type Notifications = {
+  paused: boolean;
+  lists: Array<ListSummary & { notify: ListNotify }>;
 };
 
 /** A list's own cover picture (server/internal/apps/wishlist/covers.go Cover) */

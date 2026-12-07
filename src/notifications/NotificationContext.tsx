@@ -23,6 +23,17 @@ function usesKey(subscription: PushSubscription, key: Uint8Array) {
 }
 
 /**
+ * The app this page is, by its path: each app (at its own address) has its own push
+ * subscription and gets only its own notifications
+ */
+function currentApp() {
+  const path = window.location.pathname;
+  if (/^\/wish(\/|$)/.test(path)) return 'wishlist' as const;
+  if (/^\/mini(\/|$)/.test(path)) return 'crossword' as const;
+  return 'doodle' as const;
+}
+
+/**
  * Makes sure this browser is subscribed with the server's current VAPID key
  * and that the server has the subscription. A subscription made with a
  * different key can never receive pushes, so it is replaced.
@@ -40,7 +51,7 @@ async function syncSubscription(registration: ServiceWorkerRegistration) {
     applicationServerKey: key,
   });
 
-  await apiClient.subscribePush(subscription);
+  await apiClient.subscribePush(subscription, currentApp());
   return subscription;
 }
 

@@ -1,8 +1,13 @@
 import { Link } from '@tanstack/react-router';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faChevronRight, faListUl } from '@fortawesome/free-solid-svg-icons';
+import {
+  faBell,
+  faChevronRight,
+  faListUl,
+} from '@fortawesome/free-solid-svg-icons';
 import { useHome } from './api';
 import {
+  HeaderActions,
   ListFace,
   Loading,
   Message,
@@ -106,6 +111,17 @@ const HomePage = () => {
   if (home.isPending) return <Loading />;
   return (
     <div className="wish-page flex flex-col gap-7 w-full pt-2 pb-28 sm:pb-10">
+      {/* Everything you hear from Wishlist, list by list */}
+      <HeaderActions>
+        <Link
+          to="/wish/notifications"
+          aria-label="notifications"
+          title="notifications"
+          className="wish-press grid place-items-center size-9 rounded-full bg-(--w-card) text-sm hover:bg-(--w-banner)"
+        >
+          <FontAwesomeIcon icon={faBell} />
+        </Link>
+      </HeaderActions>
       {/* On a phone it floats in the corner, in thumb's reach, over the lists */}
       <Link
         to="/wish/new"
