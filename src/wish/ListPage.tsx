@@ -291,7 +291,12 @@ const ListTools: FC<{ list: WishList }> = ({ list }) => {
  * people won't see
  */
 const listFacts = (list: WishList) => {
-  const others = keptFrom(list);
+  // Kept from who it's for altogether, said first so it's never missed: its runners
+  // know, and givers know to keep it quiet
+  const hidden =
+    list.kind === 'someone' && list.hiddenFromThem
+      ? `hidden from ${list.forName} · `
+      : '';
   if (list.role === 'admin') {
     const you = list.kind === 'someone' ? 'you' : youAll(list.admins.length);
     const seenBy =
@@ -316,14 +321,15 @@ const listFacts = (list: WishList) => {
             ? ` · ${names(taken)} just ${taken.length === 1 ? 'sees' : 'see'} what's taken`
             : '')
         : '';
-    // Kept from who it's for altogether, said first so it's never missed
-    const hidden =
-      list.kind === 'someone' && list.hiddenFromThem
-        ? `hidden from ${list.forName} · `
-        : '';
     return `${hidden}${seenBy} · ${claims}${theirs}`;
   }
   if (list.ended) return '';
+  return hidden + givenFacts(list);
+};
+
+/** For a giver, how much the list's people see of what's claimed */
+const givenFacts = (list: WishList) => {
+  const others = keptFrom(list);
   if (allSee(list)) return `${names(list.admins)} can see who's getting what`;
   const nothing = seeing(list, 'nothing');
   const taken = seeing(list, 'taken');
