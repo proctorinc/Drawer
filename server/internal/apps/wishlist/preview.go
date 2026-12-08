@@ -106,10 +106,15 @@ func newPreviewer(allowPrivate bool) *previewer {
 			if req.URL.Scheme != "http" && req.URL.Scheme != "https" {
 				return errBlocked
 			}
-			// Amazon's short links (a.co/d/…) go to its product page, which often turns
-			// us away: where they were headed is still the product
+			// Amazon's short links (a.co/d/…, amzn.to/…) go to its product page, which
+			// answers a request that came by way of them with its robot check (a 503) when
+			// it shows the same page to a fresh request for it: stop here, and Preview
+			// fetches the product's own link
 			if seen, ok := req.Context().Value(amazonLandingKey{}).(*url.URL); ok && isAmazon(req.URL) && asinPath.MatchString(req.URL.Path) {
 				*seen = *req.URL
+				if !isAmazon(via[0].URL) {
+					return http.ErrUseLastResponse
+				}
 			}
 			return nil
 		},
@@ -176,6 +181,11 @@ func (p *previewer) Preview(ctx context.Context, raw string) (Preview, error) {
 
 	landing := &url.URL{}
 	preview, err := p.fetch(context.WithValue(ctx, amazonLandingKey{}, landing), u)
+	// A short link stopped at the Amazon product it leads to: that product's page, as if
+	// its own link had been pasted
+	if landing.Host != "" && !isAmazon(u) {
+		preview, err = p.fetch(ctx, tidyURL(landing))
+	}
 	if err != nil {
 		// A shop that turned us away (Amazon often does) still leaves a usable link, and
 		// a short link that got as far as an Amazon product keeps that product's
@@ -193,6 +203,15 @@ func (p *previewer) Preview(ctx context.Context, raw string) (Preview, error) {
 		if name := nameFromLink(u); name != "" {
 			preview.Name = name
 		}
+	}
+	// Amazon shows previewers its robot check, not the product. A short link (a.co/d/…)
+	// that led to one keeps the name in the address it led to, if that had one
+	// (amazon.com/Sony-WH-1000XM5-Headphones/dp/…), and Amazon's own picture of it.
+	if preview.Name == "" && landing.Host != "" {
+		preview.Name = amazonSlugName(landing)
+	}
+	if preview.Image == "" {
+		preview.Image = p.amazonImage(ctx, preview.URL)
 	}
 
 	p.mu.Lock()
@@ -289,6 +308,48 @@ var asinPath = regexp.MustCompile(`/(?:dp|gp/product|gp/aw/d|exec/obidos/ASIN|d)
 func isAmazon(u *url.URL) bool {
 	host := strings.TrimPrefix(u.Hostname(), "www.")
 	return strings.HasPrefix(host, "amazon.") || strings.HasPrefix(host, "smile.amazon.")
+}
+
+// amazonImageHost serves Amazon's pictures of a product by its ASIN, apart from its
+// pages: a test points it at its own server
+var amazonImageHost = "https://m.media-amazon.com"
+
+// amazonImage is Amazon's main picture of the product an Amazon link is to, or "". Its
+// image server answers an ASIN it has no picture for with a 1×1 GIF, so that isn't one.
+func (p *previewer) amazonImage(ctx context.Context, link string) string {
+	u, err := url.Parse(link)
+	if err != nil || !isAmazon(u) {
+		return ""
+	}
+	m := asinPath.FindStringSubmatch(u.Path)
+	if m == nil {
+		return ""
+	}
+	img := amazonImageHost + "/images/P/" + m[1] + ".01.LZZZZZZZ.jpg"
+	req, err := http.NewRequestWithContext(ctx, http.MethodHead, img, nil)
+	if err != nil {
+		return ""
+	}
+	res, err := p.client.Do(req)
+	if err != nil {
+		return ""
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK || res.Header.Get("Content-Type") != "image/jpeg" {
+		return ""
+	}
+	return img
+}
+
+// amazonSlugName is the name in an Amazon product link's words before its /dp/<ASIN>
+// (amazon.com/Sony-WH-1000XM5-Headphones/dp/B09XS7JWHH/ref=… → "sony wh 1000xm5
+// headphones"), not its tracking after it. "" for a link without any.
+func amazonSlugName(u *url.URL) string {
+	loc := asinPath.FindStringIndex(u.Path)
+	if loc == nil {
+		return ""
+	}
+	return nameFromLink(&url.URL{Path: u.Path[:loc[0]]})
 }
 
 // linkFor is the link an item keeps: the one pasted, tidied. A shop may redirect a
@@ -507,7 +568,7 @@ func parsePreview(body string, at *url.URL) Preview {
 
 	preview.Name = firstOf(product.name, pg.amzTitle, meta("og:title", "twitter:title"), pg.title)
 	site := meta("og:site_name")
-	preview.Name = trimSiteName(cleanText(preview.Name), site)
+	preview.Name = trimSiteName(cleanText(unescapeText(preview.Name)), site)
 	// A page that only names its shop (a store's home page, an app that draws itself
 	// later) hasn't said what the thing is
 	if (site != "" && strings.EqualFold(preview.Name, site)) ||
@@ -664,6 +725,19 @@ func shortName(name string) string {
 }
 
 // cleanText squeezes a name's whitespace to single spaces
+// unescapeText decodes the HTML entities a shop left in a name, even escaped twice over:
+// Zappos's JSON-LD has "Clifton 9 GTX&amp;#174;" for "Clifton 9 GTX®"
+func unescapeText(s string) string {
+	for range 3 {
+		decoded := html.UnescapeString(s)
+		if decoded == s {
+			break
+		}
+		s = decoded
+	}
+	return s
+}
+
 func cleanText(s string) string {
 	return strings.Join(strings.Fields(s), " ")
 }

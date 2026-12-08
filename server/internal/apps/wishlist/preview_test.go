@@ -2,7 +2,9 @@ package wishlist
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -67,6 +69,12 @@ func TestParsePreview(t *testing.T) {
 			body: `<meta property="og:site_name" content="Allbirds"><meta property="og:title" content="Allbirds">
 				<meta property="og:image" content="https://www.allbirds.com/cdn/shop/files/logo-seo.jpg?v=1">`,
 			want: Preview{URL: "https://www.allbirds.com/collections/mens"},
+		},
+		{
+			name: "a name with its entities escaped twice over",
+			at:   "https://www.zappos.com/p/clifton",
+			body: `<script type="application/ld+json">{"@type":"Product","name":"Clifton 9 GTX&amp;#174; &amp;amp; Co"}</script>`,
+			want: Preview{URL: "https://www.zappos.com/p/clifton", Name: "Clifton 9 GTX® & Co"},
 		},
 		{
 			name: "just a title",
@@ -223,30 +231,73 @@ func TestCleanLinkFromShareText(t *testing.T) {
 	}
 }
 
-// A short link whose Amazon product page turns us away keeps the product's link
+// A short link whose Amazon product page turns us away keeps the product's link, the
+// name in the address it led to, and Amazon's picture of it
 func TestPreviewKeepsAmazonProductFromShortLink(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.Host, "www.amazon.com") {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.Host, "m.media-amazon.com"):
+			// A picture for the product, the 1×1 GIF for any other
+			if r.URL.Path == "/images/P/B000000001.01.LZZZZZZZ.jpg" {
+				w.Header().Set("Content-Type", "image/jpeg")
+			} else {
+				w.Header().Set("Content-Type", "image/gif")
+			}
+		case strings.HasPrefix(r.Host, "www.amazon.com") && r.URL.Path == "/dp/B000000003" && r.URL.RawQuery == "" && r.Referer() == "":
+			// The page a fresh request for the product's own link gets
+			fmt.Fprint(w, `<html><head><title>Amazon.com</title></head><body>
+				<span id="productTitle"> Lego Botanicals Bonsai Tree </span>
+				<img id="landingImage" src="https://m.media-amazon.com/bonsai.jpg"></body></html>`)
+		case strings.HasPrefix(r.Host, "www.amazon.com"):
 			http.Error(w, "robot check", http.StatusServiceUnavailable)
-			return
+		case r.URL.Path == "/d/works":
+			http.Redirect(w, r, "https://www.amazon.com/dp/B000000003?ref_=cm_sw_r_cp_ud_dp&th=1", http.StatusMovedPermanently)
+		case r.URL.Path == "/d/noSlug":
+			http.Redirect(w, r, "https://www.amazon.com/dp/B000000002?ref_=cm_sw_r", http.StatusMovedPermanently)
+		default:
+			http.Redirect(w, r, "https://www.amazon.com/Stunt-Kite-Dual-Line/dp/B000000001/ref=cm_sw_r_cp?th=1", http.StatusMovedPermanently)
 		}
-		http.Redirect(w, r, "http://www.amazon.com/Kite/dp/B000000001?ref_=cm_sw_r", http.StatusMovedPermanently)
 	}))
 	defer srv.Close()
+	defer func(host string) { amazonImageHost = host }(amazonImageHost)
+	amazonImageHost = "https://m.media-amazon.com"
 
 	p := newPreviewer(true)
 	// Every address goes to the test server, Amazon's included
 	addr := srv.Listener.Addr().String()
-	p.client.Transport = &http.Transport{DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, network, addr)
-	}}
+	p.client.Transport = &http.Transport{
+		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, network, addr)
+		},
+		// The test server's certificate isn't Amazon's
+		TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
+	}
 
 	got, err := p.Preview(context.Background(), "Check out this item on Amazon\nKite "+srv.URL+"/d/0aBcDeF")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.URL != "https://www.amazon.com/dp/B000000001" {
-		t.Errorf("short link's preview: %+v", got)
+	want := Preview{URL: "https://www.amazon.com/dp/B000000001", Name: "stunt kite dual line", Image: "https://m.media-amazon.com/images/P/B000000001.01.LZZZZZZZ.jpg"}
+	if got != want {
+		t.Errorf("short link's preview: %+v, want %+v", got, want)
+	}
+
+	// One whose product page Amazon shows to a fresh request: the page's name and picture
+	got, err = p.Preview(context.Background(), srv.URL+"/d/works")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (Preview{URL: "https://www.amazon.com/dp/B000000003", Name: "Lego Botanicals Bonsai Tree", Image: "https://m.media-amazon.com/bonsai.jpg"}); got != want {
+		t.Errorf("short link to a page Amazon shows: %+v, want %+v", got, want)
+	}
+
+	// One that led to a product Amazon has no picture of, by an address with no words
+	got, err = p.Preview(context.Background(), srv.URL+"/d/noSlug")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (Preview{URL: "https://www.amazon.com/dp/B000000002"}); got != want {
+		t.Errorf("short link with no picture: %+v, want %+v", got, want)
 	}
 }
 
