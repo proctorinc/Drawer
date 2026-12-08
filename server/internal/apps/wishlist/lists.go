@@ -457,6 +457,9 @@ type Item struct {
 	Starred bool   `json:"starred"`
 	// How many of it the list wants
 	Quantity int `json:"quantity"`
+	// A giver's "I got some": the thing on the list it's some of. Always an Extra; nil
+	// for the rest, and for one whose thing was taken off.
+	OfItem *int64 `json:"ofItem"`
 	// Its answers to its questions, as ItemInput.Details: never nil. Only those who can
 	// change it get the skipped (blank) ones.
 	Details map[string]string `json:"details"`
@@ -858,7 +861,7 @@ func Get(ctx context.Context, db *sql.DB, listID, userID string) (List, error) {
 	forWhoms := forWhomsOf(a.settings, list.Admins)
 
 	rows, err := db.QueryContext(ctx, `
-		SELECT i.id, i.name, i.url, i.image_url, i.drawn, i.price, i.note, i.starred, i.quantity, i.details, i.extra, i.suggested_by, COALESCE(i.for_whom, ''),
+		SELECT i.id, i.name, i.url, i.image_url, i.drawn, i.price, i.note, i.starred, i.quantity, i.of_item, i.details, i.extra, i.suggested_by, COALESCE(i.for_whom, ''),
 			`+userColumns+`,
 			c.id, c.username, c.full_name, c.created_at, c.avatar_type, c.avatar_url, c.decoration, c.color_hue
 		FROM wishlist_items i
@@ -876,16 +879,20 @@ func Get(ctx context.Context, db *sql.DB, listID, userID string) (List, error) {
 		var item Item
 		var details string
 		var ideaFrom sql.NullString
+		var ofItem sql.NullInt64
 		var adder models.User
 		var claimer struct {
 			ID, Username, FullName, AvatarType, AvatarURL, Decoration sql.NullString
 			CreatedAt                                                 sql.NullTime
 			ColorHue                                                  sql.NullInt64
 		}
-		if err := rows.Scan(append(append([]any{&item.ID, &item.Name, &item.URL, &item.Image, &item.Drawn, &item.Price, &item.Note, &item.Starred, &item.Quantity, &details, &item.Extra, &ideaFrom, &item.ForWhom},
+		if err := rows.Scan(append(append([]any{&item.ID, &item.Name, &item.URL, &item.Image, &item.Drawn, &item.Price, &item.Note, &item.Starred, &item.Quantity, &ofItem, &details, &item.Extra, &ideaFrom, &item.ForWhom},
 			userFields(&adder)...),
 			&claimer.ID, &claimer.Username, &claimer.FullName, &claimer.CreatedAt, &claimer.AvatarType, &claimer.AvatarURL, &claimer.Decoration, &claimer.ColorHue)...); err != nil {
 			return List{}, err
+		}
+		if ofItem.Valid {
+			item.OfItem = &ofItem.Int64
 		}
 		item.Details = parseDetails(details)
 		item.Category = CategoryOf(item.Name, item.URL)
@@ -1361,6 +1368,8 @@ type item struct {
 	suggestion bool
 	extra      bool
 	claimedBy  string
+	// The thing a giver's "I got some" is some of, or 0
+	ofItem int64
 }
 
 func loadItem(ctx context.Context, db *sql.DB, listID string, itemID int64, userID string) (item, error) {
@@ -1371,9 +1380,9 @@ func loadItem(ctx context.Context, db *sql.DB, listID string, itemID int64, user
 	it := item{access: a}
 	var claimedBy sql.NullString
 	err = db.QueryRowContext(ctx, `
-		SELECT i.added_by, i.claimed_by, i.extra,
+		SELECT i.added_by, i.claimed_by, i.extra, COALESCE(i.of_item, 0),
 			i.extra OR NOT EXISTS (SELECT 1 FROM wishlist_admins a WHERE a.wishlist_id = i.wishlist_id AND a.user_id = i.added_by)
-		FROM wishlist_items i WHERE i.id = ? AND i.wishlist_id = ?`, itemID, listID).Scan(&it.addedBy, &claimedBy, &it.extra, &it.suggestion)
+		FROM wishlist_items i WHERE i.id = ? AND i.wishlist_id = ?`, itemID, listID).Scan(&it.addedBy, &claimedBy, &it.extra, &it.ofItem, &it.suggestion)
 	if err == sql.ErrNoRows {
 		return item{}, ErrNotFound
 	}
@@ -1491,4 +1500,79 @@ func Unclaim(ctx context.Context, db *sql.DB, listID string, itemID int64, userI
 	_, err = db.ExecContext(ctx, `
 		UPDATE wishlist_items SET claimed_by = NULL, claimed_at = NULL, bought_at = NULL WHERE id = ?`, itemID)
 	return err
+}
+
+// maxWhich is the longest a giver's "which one" can be
+const maxWhich = 120
+
+// GetSome is a giver's "I got some" of a thing, leaving it open for the others: one kind
+// of coffee beans, say. It's posted as a gift they got (an extra, so it's kept from the
+// list's runners just as those are), pointing at the thing, and named for which one
+// they got, or for the thing itself. Anything open can be got some of by anyone who can
+// claim it, and a thing they're getting themselves can be turned into some of it, which
+// lets go of their claim. It answers with the new gift's id.
+func GetSome(ctx context.Context, db *sql.DB, listID string, itemID int64, userID, which string) (int64, error) {
+	it, err := loadItem(ctx, db, listID, itemID, userID)
+	if err != nil {
+		return 0, err
+	}
+	if !it.canClaim() || it.extra {
+		return 0, ErrForbidden
+	}
+	if ended(it.settings.Date) {
+		return 0, errEnded
+	}
+	if it.claimedBy != "" && it.claimedBy != userID {
+		return 0, ErrTaken
+	}
+	which = strings.TrimSpace(which)
+	if len([]rune(which)) > maxWhich {
+		return 0, invalid("Say which in %d letters or fewer", maxWhich)
+	}
+	var count int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM wishlist_items WHERE wishlist_id = ?`, listID).Scan(&count); err != nil {
+		return 0, err
+	}
+	if count >= maxItems {
+		return 0, invalid("This list is full")
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	// Theirs: they let go of the whole of it. Anyone else's claim since: too late.
+	res, err := tx.ExecContext(ctx, `
+		UPDATE wishlist_items SET claimed_by = NULL, claimed_at = NULL, bought_at = NULL
+		WHERE id = ? AND (claimed_by IS NULL OR claimed_by = ?)`, itemID, userID)
+	if err != nil {
+		return 0, err
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return 0, err
+	} else if n == 0 {
+		return 0, ErrTaken
+	}
+	// The thing's own picture and link come along when it's the thing itself; a kind of
+	// it named keeps the picture only, as the link may be to another kind
+	res, err = tx.ExecContext(ctx, `
+		INSERT INTO wishlist_items (wishlist_id, name, url, image_url, drawn, for_whom, added_by, extra, of_item,
+			claimed_by, claimed_at, bought_at)
+		SELECT wishlist_id, COALESCE(NULLIF(?, ''), name), CASE WHEN ? = '' THEN url ELSE '' END, image_url, drawn, for_whom, ?, 1, id,
+			?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+		FROM wishlist_items WHERE id = ?`, which, which, userID, userID, itemID)
+	if err != nil {
+		return 0, err
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return 0, err
+	}
+	// Its picture is the thing's: the backfill leaves it be
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO wishlist_image_searches (item_id, provider, found, searched_at)
+		VALUES (?, '', ?, CURRENT_TIMESTAMP)`, id, personChose); err != nil {
+		return 0, err
+	}
+	return id, tx.Commit()
 }

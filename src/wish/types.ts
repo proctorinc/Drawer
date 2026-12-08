@@ -119,6 +119,11 @@ export type Item = {
   /** How many of it the list wants: 1 unless asked for more */
   quantity: number;
   /**
+   * A giver's "I got some": the thing on the list it's some of. Always an extra; null for
+   * the rest.
+   */
+  ofItem: number | null;
+  /**
    * Its answers to the questions for its kind (questions.ts): question key to answer,
    * only the answered ones
    */

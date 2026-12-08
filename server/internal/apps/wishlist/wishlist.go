@@ -52,6 +52,8 @@ func routes(r apps.Routers) {
 	g.POST("/lists/:id/items/:item/accept", h.itemAction("acceptSuggestion", h.accept))
 	g.POST("/lists/:id/items/:item/claim", h.itemAction("claim", h.claim))
 	g.DELETE("/lists/:id/items/:item/claim", h.itemAction("unclaim", h.unclaim))
+	// "I got some": one kind of it, leaving it open for the others
+	g.POST("/lists/:id/items/:item/some", h.itemAction("getSome", h.getSome))
 	g.POST("/lists/:id/items/:item/questions", h.itemAction("askQuestion", h.ask))
 	g.PUT("/lists/:id/items/:item/questions/:question", h.itemAction("answerQuestion", h.answer))
 	g.DELETE("/lists/:id/items/:item/questions/:question", h.itemAction("removeQuestion", h.removeQuestion))
@@ -273,6 +275,29 @@ func (h handlers) notifyItem(c *gin.Context, e event) {
 		return
 	}
 	h.notify.send(ctx, e)
+}
+
+func (h handlers) getSome(c *gin.Context, listID string, itemID int64) error {
+	var in struct {
+		// Which one they got: "" for the thing itself
+		Which string `json:"which"`
+	}
+	if err := c.ShouldBindJSON(&in); err != nil {
+		return invalid("That didn't come through right")
+	}
+	ctx := c.Request.Context()
+	id, err := GetSome(ctx, h.db, listID, itemID, me(c), in.Which)
+	if err != nil {
+		return err
+	}
+	// Named for what they got, opening the thing it's some of
+	name, err := itemName(ctx, h.db, id)
+	if err != nil {
+		log.Printf("wishlist notify %s: %v", eventGotSome, err)
+		return nil
+	}
+	h.notify.send(ctx, event{kind: eventGotSome, listID: listID, actorID: me(c), itemID: itemID, itemName: name, hidden: true})
+	return nil
 }
 
 func (h handlers) unclaim(c *gin.Context, listID string, itemID int64) error {

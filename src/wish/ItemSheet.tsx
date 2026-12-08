@@ -24,7 +24,15 @@ import {
   faXmark,
 } from '@fortawesome/free-solid-svg-icons';
 import { faStar as faStarOutline } from '@fortawesome/free-regular-svg-icons';
-import { isForbidden, useAcceptIdea, useEditItem, useGotIt } from './api';
+import {
+  isForbidden,
+  useAcceptIdea,
+  useEditItem,
+  useGetSome,
+  useGotIt,
+  useRemoveItem,
+} from './api';
+import { gotSomeOf } from './gotSome';
 import { STAND_IN_WASH, isStandIn } from './AddThings';
 import { CategoryArt } from './CategoryArt';
 import { LinkedText } from './LinkedText';
@@ -148,6 +156,56 @@ const ClaimLine: FC<{ item: Item }> = ({ item }) => {
         : `${firstName(claim.by)} is getting it`}
       {!item.extra && <FontAwesomeIcon icon={faCheck} className="text-xs" />}
     </p>
+  );
+};
+
+/**
+ * The givers' "I got some"s of a thing, each with which one they got when they said: so
+ * the next giver picks another kind. Your own can be taken back.
+ */
+const GotSomeLines: FC<{ list: WishList; item: Item }> = ({ list, item }) => {
+  const gets = gotSomeOf(list, item);
+  const remove = useRemoveItem(list.id);
+  const note = useNote();
+  if (gets.length === 0) return null;
+  return (
+    <ul className="flex flex-col gap-2">
+      {gets.map((got) => {
+        const by = got.claim?.by;
+        const mine = !!got.claim?.mine;
+        return (
+          <li
+            key={got.id}
+            className="flex items-center gap-2 min-w-0 text-(--w-soft)"
+          >
+            {by && <Avatar user={by} size="xs" />}
+            <span className="min-w-0 break-words">
+              {mine ? 'you' : by ? firstName(by) : 'someone'} got some
+              {got.name !== item.name && (
+                <span className="text-(--w-ink)"> · {got.name}</span>
+              )}
+            </span>
+            {mine && (
+              <button
+                type="button"
+                disabled={remove.isPending}
+                onClick={() =>
+                  remove.mutate(got.id, {
+                    onSuccess: () => {
+                      sound.removed();
+                      note('taken back');
+                    },
+                  })
+                }
+                className="shrink-0 ml-auto px-2 py-0.5 text-sm underline underline-offset-2 hover:text-(--w-ink) cursor-pointer disabled:opacity-50"
+              >
+                undo
+              </button>
+            )}
+          </li>
+        );
+      })}
+    </ul>
   );
 };
 
@@ -601,6 +659,7 @@ const EditBody: FC<{
         </div>
 
         <ClaimLine item={item} />
+        <GotSomeLines list={list} item={item} />
 
         <GrowingText
           aria-label="note"
@@ -635,6 +694,14 @@ export const ItemSheet: FC<{
   setUp?: boolean;
 }> = ({ list, item, onClose, gone, steps, setUp }) => {
   const gotIt = useGotIt(list.id);
+  const getSome = useGetSome(list.id);
+  // Saying which one you got some of: null until "I got some" is tapped
+  const [which, setWhich] = useState<string | null>(null);
+  // Stepped on to another thing, that's dropped
+  useEffect(() => {
+    setWhich(null);
+    getSome.reset();
+  }, [item.id]);
   const accept = useAcceptIdea(list.id);
   const edit = useEditItem(list.id);
   const play = useMoment();
@@ -785,6 +852,22 @@ export const ItemSheet: FC<{
 
   const yours = !!item.claim?.mine && !item.extra;
   const claimable = yours || (!item.claim && list.canClaim && !list.ended);
+  // Anyone who could get it can get some instead, leaving it open for others: one kind of
+  // coffee beans. Getting it already, you can turn that into some of it in one go.
+  const canGetSome = claimable && !item.extra && !list.ended;
+  const postSome = () => {
+    if (which === null || getSome.isPending) return;
+    getSome.mutate(
+      { itemId: item.id, which },
+      {
+        onSuccess: () => {
+          sound.bought();
+          note('posted · still open for others');
+          setWhich(null);
+        },
+      },
+    );
+  };
   const isIdea = !!item.suggestedBy && !item.extra && list.role === 'admin';
   // An Amazon thing goes straight into the giver's cart there. Only with a mouse: on a
   // phone Amazon's cart link opens a browser that asks you to sign in, so the link to the
@@ -909,6 +992,7 @@ export const ItemSheet: FC<{
         )}
 
         <ClaimLine item={item} />
+        <GotSomeLines list={list} item={item} />
 
         {item.note && (
           <p className="text-lg leading-snug italic break-words whitespace-pre-line">
@@ -1008,6 +1092,9 @@ export const ItemSheet: FC<{
             </p>
           )}
           {claimError && <Message error>{claimError.message}</Message>}
+          {getSome.isError && !isForbidden(getSome.error) && (
+            <Message error>{getSome.error.message}</Message>
+          )}
           {accept.isError && <Message error>{accept.error.message}</Message>}
           {edit.isError && <Message error>{edit.error.message}</Message>}
           {changing && (
@@ -1036,14 +1123,70 @@ export const ItemSheet: FC<{
           </div>
         )}
       </div>
-      {actions.length > 0 && (
+      {(actions.length > 0 || which !== null) && (
         <div
           className={cn(
-            'flex items-stretch gap-2 px-4 sm:px-5 pt-3 border-t border-(--w-line)/40',
+            'flex flex-col gap-2 px-4 sm:px-5 pt-3 border-t border-(--w-line)/40',
             steps ? 'pb-1' : 'pb-[max(1.25rem,env(safe-area-inset-bottom))]',
           )}
         >
-          {actions}
+          {which === null ? (
+            <>
+              <div className="flex items-stretch gap-2">{actions}</div>
+              {/* A giver can leave it open: they got one kind, and there's room for
+                  more. Getting it already, this swaps that for some of it. */}
+              {canGetSome && (
+                <button
+                  type="button"
+                  onClick={() => setWhich('')}
+                  className="self-center px-2 py-0.5 text-sm text-(--w-soft) underline underline-offset-2 hover:text-(--w-ink) cursor-pointer"
+                >
+                  got one kind? leave it open for others
+                </button>
+              )}
+            </>
+          ) : (
+            <form
+              className="animate-rise flex flex-col gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                postSome();
+              }}
+            >
+              <label
+                className="px-1 text-sm text-(--w-soft)"
+                htmlFor="wish-which"
+              >
+                which one did you get? so others pick another
+              </label>
+              <div className="flex items-stretch gap-2">
+                <input
+                  id="wish-which"
+                  autoFocus
+                  maxLength={120}
+                  placeholder="e.g. dark roast, Blue Bottle (optional)"
+                  value={which}
+                  onChange={(e) => setWhich(e.target.value)}
+                  className="wish-field flex-1 min-w-0 bg-(--w-banner) py-2 px-3.5 text-base"
+                />
+                <Button
+                  type="submit"
+                  data-sound="off"
+                  disabled={getSome.isPending}
+                  busy={getSome.isPending}
+                >
+                  I got some
+                </Button>
+              </div>
+              <button
+                type="button"
+                onClick={() => setWhich(null)}
+                className="self-center px-2 py-0.5 text-sm text-(--w-soft) hover:text-(--w-ink) cursor-pointer"
+              >
+                never mind
+              </button>
+            </form>
+          )}
         </div>
       )}
       {steps && (

@@ -21,6 +21,7 @@ const ItemSheet = (props: ComponentProps<typeof Sheet>) => (
 );
 
 const gets: Array<{ itemId: number; got: boolean }> = [];
+const somes: Array<{ itemId: number; which: string }> = [];
 const edits: Array<{ itemId: number; item: unknown }> = [];
 const played: Array<unknown> = [];
 vi.mock('../api', () => ({
@@ -35,6 +36,13 @@ vi.mock('../api', () => ({
     error: null,
   }),
   useAcceptIdea: () => ({ mutate: vi.fn(), isPending: false, isError: false }),
+  useGetSome: () => ({
+    mutate: (v: { itemId: number; which: string }) => somes.push(v),
+    reset: vi.fn(),
+    isPending: false,
+    isError: false,
+  }),
+  useRemoveItem: () => ({ mutate: vi.fn(), isPending: false }),
   useEditItem: () => ({
     mutate: (v: { itemId: number; item: unknown }) => edits.push(v),
     isPending: false,
@@ -84,6 +92,7 @@ const item = (changes: Partial<Item>): Item => ({
   note: 'the cozy kind',
   starred: true,
   quantity: 2,
+  ofItem: null,
   details: { size: 'M', color: 'navy', exact: 'anything like it' },
   category: 'clothing',
   suggestedBy: null,
@@ -106,6 +115,7 @@ const giverList = {
 
 beforeEach(() => {
   gets.length = 0;
+  somes.length = 0;
   edits.length = 0;
   asks.length = 0;
   played.length = 0;
@@ -305,8 +315,7 @@ describe('ItemSheet', () => {
       );
     };
     render(<Run />);
-    const name = () =>
-      screen.getByRole('textbox', { name: 'what is it?' });
+    const name = () => screen.getByRole('textbox', { name: 'what is it?' });
     expect(name().value).toBe('socks');
     expect(screen.getByText('1 of 2')).toBeTruthy();
     expect(
@@ -316,7 +325,10 @@ describe('ItemSheet', () => {
     fireEvent.change(name(), { target: { value: 'wool socks' } });
     fireEvent.click(screen.getByRole('button', { name: 'next' }));
     expect(edits).toEqual([
-      expect.objectContaining({ itemId: 1, item: expect.objectContaining({ name: 'wool socks' }) }),
+      expect.objectContaining({
+        itemId: 1,
+        item: expect.objectContaining({ name: 'wool socks' }),
+      }),
     ]);
     expect(name().value).toBe('a book');
     expect(screen.getByText('2 of 2')).toBeTruthy();
@@ -419,5 +431,53 @@ describe('ItemSheet', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'edit' }));
     expect(screen.queryByRole('group', { name: "who's it for?" })).toBeNull();
+  });
+
+  it('a giver can get some and leave it open, saying which one', () => {
+    render(<ItemSheet list={giverList} item={item({})} onClose={vi.fn()} />);
+    fireEvent.click(
+      screen.getByRole('button', { name: /leave it open for others/i }),
+    );
+    fireEvent.change(screen.getByLabelText(/which one did you get/i), {
+      target: { value: 'the grey one' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'I got some' }));
+    expect(somes).toEqual([{ itemId: 7, which: 'the grey one' }]);
+    expect(gets).toEqual([]);
+  });
+
+  it('getting it already, one tap leaves it open instead', () => {
+    const mine = item({ claim: { by: null, mine: true } } as Partial<Item>);
+    render(<ItemSheet list={giverList} item={mine} onClose={vi.fn()} />);
+    fireEvent.click(
+      screen.getByRole('button', { name: /leave it open for others/i }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'I got some' }));
+    expect(somes).toEqual([{ itemId: 7, which: '' }]);
+    expect(gets).toEqual([]);
+  });
+
+  it('shows who got some of it, and which', () => {
+    const socks = item({});
+    const list = {
+      ...giverList,
+      items: [
+        socks,
+        item({
+          id: 8,
+          name: 'grey merino',
+          extra: true,
+          ofItem: 7,
+          claim: {
+            by: { id: 'bo', username: 'bo', fullName: 'Bo Lee' },
+            mine: false,
+          },
+        } as Partial<Item>),
+      ],
+    } as WishList;
+    render(<ItemSheet list={list} item={socks} onClose={vi.fn()} />);
+    expect(screen.getByRole('dialog').textContent).toContain(
+      'Bo got some · grey merino',
+    );
   });
 });

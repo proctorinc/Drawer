@@ -66,6 +66,7 @@ import {
   useListTitle,
 } from './ui';
 import { byStore, storeOf } from './stores';
+import { gotSomeOf, isSomeOf } from './gotSome';
 import { countdown, countdownShort, occasionDay } from './words';
 import { boughtSeenBy, listFacts, recipient, startNote } from './seenBy';
 import {
@@ -272,8 +273,18 @@ const ListTools: FC<{ list: WishList }> = ({ list }) => {
  * Who's getting a thing, small on its card: the sheet it opens says more and has the
  * button
  */
-const CardClaim: FC<{ item: Item }> = ({ item }) => {
+const CardClaim: FC<{ item: Item; gets: Array<Item> }> = ({ item, gets }) => {
   const claim = item.claim;
+  // Open still, with givers' "I got some"s: who got some, the sheet says which
+  const first = gets[0]?.claim;
+  if (!claim && first)
+    return (
+      <span className="flex items-center gap-1.5 pt-1 text-sm text-(--w-soft)">
+        {first.by && <Avatar user={first.by} size="xs" />}
+        {first.mine ? 'you' : first.by ? firstName(first.by) : 'someone'}
+        {gets.length > 1 && ` + ${gets.length - 1} more`} got some
+      </span>
+    );
   if (!claim) return null;
   if (!claim.by)
     // One of its runners who only sees that it's taken
@@ -495,7 +506,7 @@ const ItemCard: FC<{ list: WishList; item: Item }> = ({ list, item }) => {
               {firstName(ideaOf)}'s idea
             </p>
           )}
-          <CardClaim item={item} />
+          <CardClaim item={item} gets={gotSomeOf(list, item)} />
           {remove.isError && <Message error>{remove.error.message}</Message>}
         </div>
       </div>
@@ -1155,7 +1166,9 @@ const ListView: FC<{ list: WishList; justMade: boolean }> = ({
   const shown = list.items.filter(
     (i) =>
       (store === null || storeOf(i.url).key === store) &&
-      (!onlyMine || i.claim?.mine),
+      (!onlyMine ||
+        i.claim?.mine ||
+        gotSomeOf(list, i).some((g) => g.claim?.mine)),
   );
   const own = shown.filter((i) => !i.suggestedBy);
   const musts = sorted(own.filter(stillMust), sort);
@@ -1167,7 +1180,8 @@ const ListView: FC<{ list: WishList; justMade: boolean }> = ({
     shown.filter((i) => i.suggestedBy && !i.extra),
     sort,
   );
-  const extras = shown.filter((i) => i.extra);
+  // "I got some"s show under the thing they're some of, not here
+  const extras = shown.filter((i) => i.extra && !isSomeOf(list, i));
   const canSort = list.items.filter((i) => !i.suggestedBy).length > 2;
   // Nothing of its own on it yet: its runners get a nudge to fill it in place of the list
   const empty = isAdmin && !list.items.some((i) => !i.suggestedBy && !i.extra);

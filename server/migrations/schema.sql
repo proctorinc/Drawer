@@ -256,7 +256,7 @@ CREATE TABLE wishlist_items (
     -- Who's getting it, and once they have it
     claimed_by TEXT,
     claimed_at TIMESTAMP,
-    bought_at TIMESTAMP, quantity INTEGER NOT NULL DEFAULT 1, details TEXT NOT NULL DEFAULT '{}', suggested_by TEXT REFERENCES users (id) ON DELETE SET NULL, for_whom TEXT, drawn INTEGER NOT NULL DEFAULT 0,
+    bought_at TIMESTAMP, quantity INTEGER NOT NULL DEFAULT 1, details TEXT NOT NULL DEFAULT '{}', suggested_by TEXT REFERENCES users (id) ON DELETE SET NULL, for_whom TEXT, drawn INTEGER NOT NULL DEFAULT 0, of_item INTEGER REFERENCES wishlist_items (id) ON DELETE SET NULL,
     FOREIGN KEY (wishlist_id) REFERENCES wishlists (id) ON DELETE CASCADE,
     FOREIGN KEY (added_by) REFERENCES users (id) ON DELETE CASCADE,
     FOREIGN KEY (claimed_by) REFERENCES users (id) ON DELETE SET NULL

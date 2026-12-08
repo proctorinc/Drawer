@@ -1034,3 +1034,74 @@ func TestTitleOf(t *testing.T) {
 		}
 	}
 }
+
+// "I got some": a giver gets one kind of a thing and leaves it open for the others
+func TestGetSome(t *testing.T) {
+	ctx := context.Background()
+	db := newDB(t)
+	id := mustCreate(t, db, NewList{Settings: settings(KindMe, VisibleLink), Items: []ItemInput{
+		{Name: "coffee beans", URL: "https://example.com/beans", Image: "https://example.com/beans.jpg"},
+		{Name: "socks"},
+	}})
+	items := mustGet(t, db, id, "bo").Items
+	beans, socks := items[0], items[1]
+
+	if _, err := GetSome(ctx, db, id, beans.ID, "bo", "  dark roast, Blue Bottle "); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := GetSome(ctx, db, id, beans.ID, "cy", ""); err != nil {
+		t.Fatal(err)
+	}
+	// Someone can still take the rest
+	if err := ClaimItem(ctx, db, id, beans.ID, "dee"); err != nil {
+		t.Errorf("dee taking the beans after others got some: %v", err)
+	}
+	if _, err := GetSome(ctx, db, id, beans.ID, "bo", ""); !errors.Is(err, ErrTaken) {
+		t.Errorf("bo getting some of beans dee's getting: %v", err)
+	}
+	// Getting it yourself, you can turn that into some of it, leaving it open
+	if err := ClaimItem(ctx, db, id, socks.ID, "cy"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := GetSome(ctx, db, id, socks.ID, "cy", "wool ones"); err != nil {
+		t.Errorf("cy leaving her socks open: %v", err)
+	}
+
+	list := mustGet(t, db, id, "dee")
+	if len(list.Items) != 5 {
+		t.Fatalf("dee sees %d items, want 5", len(list.Items))
+	}
+	if list.Items[1].Claim != nil {
+		t.Errorf("the socks are still claimed: %+v", list.Items[1].Claim)
+	}
+	got := list.Items[2:]
+	want := []struct {
+		name, by, url string
+		of            int64
+	}{
+		{"dark roast, Blue Bottle", "bo", "", beans.ID},
+		{"coffee beans", "cy", "https://example.com/beans", beans.ID},
+		{"wool ones", "cy", "", socks.ID},
+	}
+	for i, w := range want {
+		g := got[i]
+		if g.Name != w.name || !g.Extra || g.OfItem == nil || *g.OfItem != w.of || g.Claim == nil || g.Claim.By.ID != w.by || g.URL != w.url {
+			t.Errorf("got-some %d: %+v (claim %+v), want %+v", i, g, g.Claim, w)
+		}
+	}
+	if got[0].Image != "https://example.com/beans.jpg" {
+		t.Errorf("a kind of beans keeps the beans' picture: %q", got[0].Image)
+	}
+	// A got-some can't itself be got some of
+	if _, err := GetSome(ctx, db, id, got[0].ID, "dee", ""); !errors.Is(err, ErrForbidden) {
+		t.Errorf("getting some of a got-some: %v", err)
+	}
+	// Kept from ann like any gift posted on her surprise list
+	if items := mustGet(t, db, id, "ann").Items; len(items) != 2 {
+		t.Errorf("ann sees %d items on her surprise list, want her own 2", len(items))
+	}
+	// Bo takes his back as he would any gift he posted
+	if err := RemoveItem(ctx, db, id, got[0].ID, "bo"); err != nil {
+		t.Errorf("bo taking back his beans: %v", err)
+	}
+}

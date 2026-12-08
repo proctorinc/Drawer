@@ -183,6 +183,8 @@ const (
 	eventAdded = "added"
 	// A giver posted something they got that wasn't on the list
 	eventGot = "got"
+	// A giver got some of something open: one kind of it
+	eventGotSome = "gotSome"
 	// Someone's getting something on it
 	eventClaimed = "claimed"
 	// A giver asked about something
@@ -243,6 +245,12 @@ func notice(e event, a access, n Notify, userID, actor, listTitle string) (model
 		if e.count > 1 {
 			data.Body = fmt.Sprintf("%s got %d things that weren't on the list", actor, e.count)
 		}
+	case eventGotSome:
+		// A gift like one got off the list: only runners, and only when nothing's a surprise
+		if !n.Bought || !a.admin || a.shown() != SeeEverything {
+			return data, false
+		}
+		data.Body = fmt.Sprintf("%s got some: %s", actor, thing)
 	case eventClaimed:
 		if !n.Bought || !a.admin || (e.hidden && a.shown() != SeeEverything) {
 			return data, false

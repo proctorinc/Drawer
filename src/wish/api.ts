@@ -215,6 +215,18 @@ export const useGotIt = (id: string) =>
     ),
   );
 
+/**
+ * "I got some": one kind of a thing, leaving it open for the others. Which one they got
+ * ('' for the thing itself) is posted as a gift, under the thing. Taken back like any
+ * gift they posted: useRemoveItem.
+ */
+export const useGetSome = (id: string) =>
+  useListMutation(id, ({ itemId, which }: { itemId: number; which: string }) =>
+    call<WishList>('POST', `/wishlist/lists/${id}/items/${itemId}/some`, {
+      which,
+    }),
+  );
+
 /** A giver's question about a thing, for its runners to answer */
 export const useAskQuestion = (id: string) =>
   useListMutation(
