@@ -261,7 +261,7 @@ const MonoMark = () => {
     <svg
       viewBox="0 0 32 32"
       aria-hidden="true"
-      className="wish-mark-mono size-6 [grid-area:1/1]"
+      className="wish-mark-mono size-7 [grid-area:1/1]"
     >
       <mask id={mask}>
         <rect width="32" height="32" fill="white" />
@@ -335,6 +335,7 @@ const WishShell = () => {
                     icon={faChevronLeft}
                     label="back"
                     onClick={back}
+                    className="size-10 text-base"
                   />
                 )}
                 <Link
@@ -342,20 +343,24 @@ const WishShell = () => {
                   className="wish-brand flex items-center gap-1.5"
                 >
                   {/* The mark on its own, no circle: the name sits up beside it */}
-                  <span className="grid place-items-center h-9 ml-1.5">
+                  <span className="grid place-items-center h-10 ml-1.5">
                     <img
                       src={MARK}
                       alt=""
-                      className="wish-mark-color size-6 [grid-area:1/1]"
+                      className="wish-mark-color size-7 [grid-area:1/1]"
                     />
                     <MonoMark />
                   </span>
-                  <span className="text-xl font-medium">
+                  <span className="text-[22px] font-medium">
                     {BRAND.toLowerCase()}
                   </span>
                 </Link>
                 <div className="flex items-center gap-1.5 ml-auto">
-                  <div id={HEADER_ACTIONS} className="flex gap-1.5" />
+                  {/* Each page's buttons land here; sized here so they all match */}
+                  <div
+                    id={HEADER_ACTIONS}
+                    className="flex gap-1.5 *:size-10 *:text-base"
+                  />
                 </div>
               </header>
               <div id={HEADER_BELOW} />
