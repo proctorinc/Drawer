@@ -261,10 +261,16 @@ func TestNameFromLink(t *testing.T) {
 		"https://www.lowes.com/pd/CRAFTSMAN-V20-20-volt-Max-Cordless-Drill/5004861567":               "craftsman v20 20 volt max cordless drill",
 		"https://www.nordstrom.com/s/stanley-the-quencher-h2-0-flowstate-40-ounce-tumbler/7113392":   "stanley the quencher h2 0 flowstate 40 ounce tumbler",
 		"https://www.williams-sonoma.com/products/kitchenaid-artisan-stand-mixer/":                   "kitchenaid artisan stand mixer",
-		"https://www.dyson.com/vacuum-cleaners/cordless/v15/detect-yellow":                           "detect yellow",
-		"https://www.sephora.com/product/lip-sleeping-mask-P420652":                                  "lip sleeping mask",
-		"https://www.kohls.com/product/prd-8757628/nintendo-switch-2-gaming-console.jsp":             "nintendo switch 2 gaming console",
-		"https://www.amazon.com/dp/B0BDHWDR12":                                                       "",
+		"https://www.dyson.com/vacuum-cleaners/cordless/v15/detect-yellow":                           "dyson detect yellow",
+		// A maker's own site, past its departments, with the color it names by name
+		"https://www.hoka.com/en/us/mens-road/clifton-9/1127895.html?dwvar_1127895_color=BBLC": "hoka clifton 9",
+		"https://www.hoka.com/en/us/womens-road/bondi-9/1162012.html":                          "hoka bondi 9",
+		"https://www.hoka.com/en/us/mens-road/1127895.html":                                    "",
+		"https://www.zappos.com/p/hoka-clifton-9-black-black/product/9784993/color/3":          "hoka clifton 9 black",
+		"https://shop.example.com/products/clifton-9?color=Blue-Graphite":                      "example clifton 9 blue graphite",
+		"https://www.sephora.com/product/lip-sleeping-mask-P420652":                            "lip sleeping mask",
+		"https://www.kohls.com/product/prd-8757628/nintendo-switch-2-gaming-console.jsp":       "nintendo switch 2 gaming console",
+		"https://www.amazon.com/dp/B0BDHWDR12":                                                 "",
 	} {
 		if got := nameFromLink(mustURL(t, in)); got != want {
 			t.Errorf("%s: %q, want %q", in, got, want)
@@ -285,5 +291,126 @@ func TestPreviewNamesBlockedPageFromLink(t *testing.T) {
 	}
 	if got.Name != "dewalt 20v max drill driver" || got.Image != "" || got.URL != srv.URL+"/p/DEWALT-20V-MAX-Drill-Driver/204279858" {
 		t.Errorf("blocked page's preview: %+v", got)
+	}
+}
+
+// A shop's bot check isn't the thing: the link names it instead
+func TestPreviewSkipsBotChecks(t *testing.T) {
+	for _, page := range []string{
+		`<html><head><title>Human or robot?</title></head><body>Please verify</body></html>`,
+		`<html><head><title>Just a moment...</title></head></html>`,
+		`<html><head><title>Access Denied</title></head></html>`,
+		`<html><head><title>127.0.0.1</title></head></html>`,
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/html")
+			w.Write([]byte(page))
+		}))
+		got, err := newPreviewer(true).Preview(context.Background(), srv.URL+"/en/us/mens-road/clifton-9/1127895.html")
+		srv.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Name != "clifton 9" || got.Image != "" {
+			t.Errorf("%s: %+v", page, got)
+		}
+	}
+	// A product page whose title happens to say so is still a product page
+	got := parsePreview(`<title>Captcha the Card Game</title><meta property="og:title" content="Captcha the Card Game">`, mustURL(t, "https://shop.example.com/p"))
+	if got.Name != "Captcha the Card Game" {
+		t.Errorf("product named like a bot check: %+v", got)
+	}
+}
+
+// A shoe's link names its color; the page's JSON-LD has a variant for each
+func TestParsePreviewPicksLinkedVariant(t *testing.T) {
+	group := `<script type="application/ld+json">{"@context":"https://schema.org","@type":"ProductGroup",
+		"name":"Clifton 9","image":"https://cdn.example.com/black.jpg","productGroupID":"1127895",
+		"hasVariant":[
+			{"@type":"Product","sku":"BBLK-10","color":"Black","url":"https://www.hoka.com/clifton-9/1127895.html?dwvar_1127895_color=BBLK",
+			 "image":"https://cdn.example.com/black.jpg","offers":{"@type":"Offer","price":145,"priceCurrency":"USD"}},
+			{"@type":"Product","sku":"BBLC-10","color":"Blue Graphite","url":"https://www.hoka.com/clifton-9/1127895.html?dwvar_1127895_color=BBLC",
+			 "image":"https://cdn.example.com/blue.jpg","offers":{"@type":"Offer","price":129.99,"priceCurrency":"USD"}}]}</script>`
+	for at, want := range map[string]Preview{
+		"https://www.hoka.com/clifton-9/1127895.html?dwvar_1127895_color=BBLC": {Image: "https://cdn.example.com/blue.jpg", Price: "$129.99"},
+		"https://www.hoka.com/clifton-9/1127895.html?color=blue+graphite":      {Image: "https://cdn.example.com/blue.jpg", Price: "$129.99"},
+		"https://www.hoka.com/clifton-9/1127895.html?sku=BBLC-10":              {Image: "https://cdn.example.com/blue.jpg", Price: "$129.99"},
+		// No color named: the group's picture, and the first variant's price
+		"https://www.hoka.com/clifton-9/1127895.html": {Image: "https://cdn.example.com/black.jpg", Price: "$145"},
+	} {
+		got := parsePreview(group, mustURL(t, at))
+		if got.Name != "Clifton 9" || got.Image != want.Image || got.Price != want.Price {
+			t.Errorf("%s: %+v, want %+v", at, got, want)
+		}
+	}
+
+	// Shopify's offers, one per variant, each with its own link
+	shopify := `<script type="application/ld+json">{"@type":"Product","name":"Bondi 9","image":"https://cdn.example.com/bondi.jpg",
+		"offers":[{"@type":"Offer","url":"https://shop.example.com/products/bondi-9?variant=111","price":"165.00","priceCurrency":"USD"},
+		          {"@type":"Offer","url":"https://shop.example.com/products/bondi-9?variant=222","price":"132.00","priceCurrency":"USD"}]}</script>`
+	if got := parsePreview(shopify, mustURL(t, "https://shop.example.com/products/bondi-9?variant=222")); got.Price != "$132" {
+		t.Errorf("Shopify variant: %+v", got)
+	}
+}
+
+// Hoka lists its picture in sizes, smallest first, and shares the big one
+func TestParsePreviewTakesTheSharedSize(t *testing.T) {
+	body := `<meta property="og:image" content="https://cdn.example.com/upload/t_xlarge/1127952-ABSO_1.png">
+		<script type="application/ld+json">{"@type":"Product","name":"Women's Bondi 8","image":[
+			"https://cdn.example.com/upload/t_xsmall/1127952-ABSO_1.png","https://cdn.example.com/upload/t_large/1127952-ABSO_1.png"]}</script>`
+	if got := parsePreview(body, mustURL(t, "https://www.hoka.com/bondi-8/1127952.html")); got.Image != "https://cdn.example.com/upload/t_xlarge/1127952-ABSO_1.png" {
+		t.Errorf("image: %q", got.Image)
+	}
+	// A shared picture of something else (a banner) doesn't beat the product's own
+	body = `<meta property="og:image" content="https://cdn.example.com/banner.png">
+		<script type="application/ld+json">{"@type":"Product","name":"Bondi 8","image":["https://cdn.example.com/1127952-ABSO_1.png"]}</script>`
+	if got := parsePreview(body, mustURL(t, "https://www.hoka.com/bondi-8/1127952.html")); got.Image != "https://cdn.example.com/1127952-ABSO_1.png" {
+		t.Errorf("image: %q", got.Image)
+	}
+}
+
+func TestLinkedColorImage(t *testing.T) {
+	link := mustURL(t, "https://www.hoka.com/bondi-8/1127952.html?dwvar_1127952_color=BBLC&dwvar_1127952_size=10")
+	for img, want := range map[string]string{
+		"https://dms.example.com/upload/t_xlarge/v1683751053/1127952-ABSO_1.png?_s=RAABAB0": "https://dms.example.com/upload/t_xlarge/v1683751053/1127952-BBLC_1.png?_s=RAABAB0",
+		// Already the linked color, another style's picture, or not named for a color
+		"https://dms.example.com/upload/1127952-BBLC_1.png": "",
+		"https://dms.example.com/upload/1132210-MCN_1.png":  "",
+		"https://dms.example.com/upload/clifton.png":        "",
+	} {
+		if got := linkedColorImage(img, link); got != want {
+			t.Errorf("%s: %q, want %q", img, got, want)
+		}
+	}
+	if got := linkedColorImage("https://dms.example.com/1127952-ABSO_1.png", mustURL(t, "https://www.hoka.com/bondi-8/1127952.html")); got != "" {
+		t.Errorf("no color linked: %q", got)
+	}
+}
+
+// The linked color's picture is used only if the shop has it
+func TestPreviewSwapsInTheLinkedColor(t *testing.T) {
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/bondi-8/1127952.html":
+			w.Header().Set("Content-Type", "text/html")
+			w.Write([]byte(`<meta property="og:title" content="Bondi 8"><meta property="og:image" content="` + srv.URL + `/img/1127952-ABSO_1.png">`))
+		case "/img/1127952-BBLC_1.png", "/img/1127952-ABSO_1.png":
+			w.Header().Set("Content-Type", "image/png")
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	p := newPreviewer(true)
+	for code, want := range map[string]string{"BBLC": "/img/1127952-BBLC_1.png", "ZZZZ": "/img/1127952-ABSO_1.png"} {
+		got, err := p.Preview(context.Background(), srv.URL+"/bondi-8/1127952.html?dwvar_1127952_color="+code)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Image != srv.URL+want {
+			t.Errorf("%s: %q, want %q", code, got.Image, srv.URL+want)
+		}
 	}
 }

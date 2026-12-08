@@ -44,8 +44,18 @@ export const hostOf = (url: string) => {
   }
 };
 
+/** Words that name a shop's departments, not a thing (preview.go's departmentWords) */
+const DEPARTMENT_WORDS = new Set(
+  (
+    'men mens women womens kid kids boys girls baby unisex road trail running shoes shoe ' +
+    'clothing apparel accessories sale new arrivals shop all collections products product ' +
+    'category en us and the outdoor gear footwear sneakers hiking walking lifestyle'
+  ).split(' '),
+);
+
 /**
- * A name read off a link's path, for a shop that won't share its page:
+ * A name read off a link's path, for when the preview can't be had (preview.go's
+ * nameFromLink, which also adds a maker's name and the link's color):
  * rei.com/product/220359/rei-co-op-flash-22-pack → "rei co op flash 22 pack"
  */
 export const nameFromLink = (url: string) => {
@@ -65,11 +75,21 @@ export const nameFromLink = (url: string) => {
         .trim(),
     )
     // The words, not ids; the last part with them is the thing, and those before it
-    // the shop's departments (dyson.com/vacuum-cleaners/cordless/v15/detect-yellow)
-    .filter((seg) => /[a-z]{3,}.*\s.*[a-z]{2,}/i.test(seg))
+    // the shop's departments (dyson.com/vacuum-cleaners/cordless/v15/detect-yellow,
+    // hoka.com/en/us/mens-road/clifton-9)
+    .filter(
+      (seg) =>
+        /[a-z]{3,}.*\s.*([a-z]{2,}|\d)/i.test(seg) &&
+        !seg
+          .toLowerCase()
+          .split(/\s+/)
+          .every((w) => DEPARTMENT_WORDS.has(w)),
+    )
     .at(-1)
     // A product id on the end: Sephora's "… p420652"
-    ?.replace(/\s+[a-z]{0,3}\d{5,}$/i, '');
+    ?.replace(/\s+[a-z]{0,3}\d{5,}$/i, '')
+    // A word said twice: Zappos's "hoka-clifton-9-black-black"
+    .replace(/\b(\w+)(\s+\1\b)+/gi, '$1');
   return words ? words.toLowerCase().slice(0, 120) : '';
 };
 
@@ -159,16 +179,8 @@ const useLookups = (items: Array<ParsedItem>) => {
       set(item.key, { looking: true });
       queue.current.push(async () => {
         let name = item.name;
+        // preview.go reads the link's words when the page says nothing useful
         const preview = await fetchPreview(item.url).catch(() => null);
-        // A page with no picture and no price is the shop's front door talking
-        // ("Patagonia Outdoor Clothing & Gear"): the link's own words say more
-        if (
-          preview &&
-          !preview.image &&
-          !preview.price &&
-          nameFromLink(item.url)
-        )
-          preview.name = '';
         if (preview) {
           name ||= preview.name;
           set(item.key, {
@@ -178,7 +190,7 @@ const useLookups = (items: Array<ParsedItem>) => {
             images: preview.image ? [preview.image] : [],
           });
         }
-        // A shop that wouldn't say (REI, Amazon often) still names it in its link
+        // The preview didn't come back: the link still names it
         if (!name) {
           name = nameFromLink(item.url);
           if (name) set(item.key, { name });

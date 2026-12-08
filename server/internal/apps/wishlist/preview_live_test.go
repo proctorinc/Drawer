@@ -46,6 +46,9 @@ var liveShops = []struct{ shop, link string }{
 	{"Dyson", "https://www.dyson.com/vacuum-cleaners/cordless/v15/detect-yellow"},
 	{"eBay", "https://www.ebay.com/itm/125587683233"},
 	{"QVC", "https://www.qvc.com/qvc.product.V87336.html"},
+	{"Hoka", "https://www.hoka.com/en/us/mens-road/clifton-9/1127895.html?dwvar_1127895_color=BBLC"},
+	{"Hoka (Bondi)", "https://www.hoka.com/en/us/womens-road/bondi-8/1127952.html"},
+	{"Allbirds", "https://www.allbirds.com/products/mens-tree-runners"},
 	{"WeatherTech", "https://www.weathertech.com/seatback-cargo-liner-hp-ford-explorer.html?year=2026&wt_color=Black&wt_settype=Behind3rdRowSeating&ymmSearch=true"},
 }
 

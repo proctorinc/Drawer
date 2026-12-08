@@ -315,4 +315,21 @@ describe('nameFromLink', () => {
     ).toBe('detect yellow');
     expect(nameFromLink('amazon.com/dp/B0123ABC')).toBe('');
   });
+
+  it('reads a name with a number, past the departments', async () => {
+    const { nameFromLink } = await import('../AddThings');
+    expect(
+      nameFromLink(
+        'https://www.hoka.com/en/us/mens-road/clifton-9/1127895.html?dwvar_1127895_color=BBLC',
+      ),
+    ).toBe('clifton 9');
+    expect(
+      nameFromLink('https://www.hoka.com/en/us/mens-road/1127895.html'),
+    ).toBe('');
+    expect(
+      nameFromLink(
+        'https://www.zappos.com/p/hoka-clifton-9-black-black/product/9784993/color/3',
+      ),
+    ).toBe('hoka clifton 9 black');
+  });
 });

@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -186,8 +187,12 @@ func (p *previewer) Preview(ctx context.Context, raw string) (Preview, error) {
 	}
 	// Costco, Best Buy, Home Depot, Lowe's and others keep their pages from previewers,
 	// but name the thing in its link: that's enough for the image search to find a picture
-	if preview.Name == "" {
-		preview.Name = nameFromLink(u)
+	// A page with no picture and no price is the shop's front door talking ("Patagonia
+	// Outdoor Clothing & Gear") or a bot check: the link's own words say more
+	if preview.Name == "" || (preview.Image == "" && preview.Price == "") {
+		if name := nameFromLink(u); name != "" {
+			preview.Name = name
+		}
 	}
 
 	p.mu.Lock()
@@ -226,8 +231,56 @@ func (p *previewer) fetch(ctx context.Context, u *url.URL) (Preview, error) {
 	}
 	// Where the redirects ended up: relative pictures are relative to that
 	preview := parsePreview(string(page), res.Request.URL)
+	// A page that only has its default color's picture (Hoka's): the linked color's, if
+	// the shop has one at the address it'd be at
+	if colored := linkedColorImage(preview.Image, u); colored != "" && p.isImage(ctx, colored) {
+		preview.Image = colored
+	}
 	preview.URL = linkFor(u, res.Request.URL)
 	return preview, nil
+}
+
+// linkedColorImage is a picture's address with the color code a link names put in place of
+// the one it has, for shops on Salesforce Commerce that name their pictures for the style
+// and color: ?dwvar_1127952_color=BBLC on a page showing …/1127952-ABSO_1.png →
+// …/1127952-BBLC_1.png. "" if the link names no color or the picture isn't named so.
+func linkedColorImage(img string, link *url.URL) string {
+	if img == "" {
+		return ""
+	}
+	for k, vs := range link.Query() {
+		id, ok := strings.CutPrefix(strings.ToLower(k), "dwvar_")
+		if id, ok = strings.CutSuffix(id, "_color"); !ok || id == "" || len(vs) == 0 {
+			continue
+		}
+		code := strings.ToUpper(strings.TrimSpace(vs[0]))
+		if !colorCode.MatchString(code) {
+			continue
+		}
+		named := regexp.MustCompile(`(?i)/` + regexp.QuoteMeta(id) + `-([A-Z0-9]{2,6})_`)
+		m := named.FindStringSubmatchIndex(img)
+		if m == nil || strings.EqualFold(img[m[2]:m[3]], code) {
+			return ""
+		}
+		return img[:m[2]] + code + img[m[3]:]
+	}
+	return ""
+}
+
+var colorCode = regexp.MustCompile(`^[A-Z0-9]{2,6}$`)
+
+// isImage is a picture that's there: a shop's guessed-at address that answers with one
+func (p *previewer) isImage(ctx context.Context, img string) bool {
+	req, err := http.NewRequestWithContext(ctx, http.MethodHead, img, nil)
+	if err != nil {
+		return false
+	}
+	res, err := p.client.Do(req)
+	if err != nil {
+		return false
+	}
+	res.Body.Close()
+	return res.StatusCode == http.StatusOK && strings.HasPrefix(res.Header.Get("Content-Type"), "image/")
 }
 
 // asinPath finds an Amazon product's ID in the ways its links put it
@@ -268,18 +321,59 @@ var (
 	// linkPageSuffix is a page's file ending, and Costco's ".product.<id>" before it
 	linkPageSuffix = regexp.MustCompile(`(?i)(\.product\.\d+)?\.(html?|php|aspx?|jsp|p)$`)
 	linkSeparators = regexp.MustCompile(`[-_+]+`)
-	// linkWords is a segment that reads as words: a few letters, a space, a couple more
-	linkWords = regexp.MustCompile(`(?i)[a-z]{3,}.*\s.*[a-z]{2,}`)
+	// linkWords is a segment that reads as a name: a word, a space, then another word or
+	// a number (Hoka's "clifton-9")
+	linkWords = regexp.MustCompile(`(?i)[a-z]{3,}.*\s.*([a-z]{2,}|\d)`)
 	// linkTrailingID is a product id on the end of the words: Sephora's "… p420652"
 	linkTrailingID = regexp.MustCompile(`(?i)\s+[a-z]{0,3}\d{5,}$`)
+	// linkColor is a color's name in a link's ?color=, not a code like Hoka's "BBLC"
+	linkColor = regexp.MustCompile(`(?i)^[a-z][a-z ]{1,28}[a-z]$`)
+	vowel     = regexp.MustCompile(`(?i)[aeiouy]`)
 )
+
+// departmentWords name a shop's departments, not a thing: a segment of nothing else
+// ("mens-road") isn't the thing's name
+var departmentWords = map[string]bool{
+	"men": true, "mens": true, "women": true, "womens": true, "kid": true, "kids": true,
+	"boys": true, "girls": true, "baby": true, "unisex": true, "road": true, "trail": true,
+	"running": true, "shoes": true, "shoe": true, "clothing": true, "apparel": true,
+	"accessories": true, "sale": true, "new": true, "arrivals": true, "shop": true,
+	"all": true, "collections": true, "products": true, "product": true, "category": true,
+	"en": true, "us": true, "and": true, "the": true, "outdoor": true, "gear": true,
+	"footwear": true, "sneakers": true, "hiking": true, "walking": true, "lifestyle": true,
+}
+
+// retailers sell other makers' things, so their name isn't the thing's brand
+// (nameFromLink's brand from a shop's own site: hoka.com/…/clifton-9 → "hoka clifton 9")
+var retailers = map[string]bool{
+	"amazon": true, "amzn": true, "target": true, "walmart": true, "costco": true,
+	"bestbuy": true, "homedepot": true, "lowes": true, "rei": true, "dickssportinggoods": true,
+	"nordstrom": true, "nordstromrack": true, "zappos": true, "macys": true, "kohls": true,
+	"sephora": true, "ulta": true, "etsy": true, "ebay": true, "wayfair": true,
+	"crateandbarrel": true, "potterybarn": true, "westelm": true, "gamestop": true,
+	"newegg": true, "runningwarehouse": true, "fleetfeet": true, "backcountry": true,
+	"moosejaw": true, "footlocker": true, "finishline": true, "dsw": true,
+	"famousfootwear": true, "academy": true, "scheels": true, "jcpenney": true,
+	"bloomingdales": true, "saksfifthavenue": true, "neimanmarcus": true,
+	"urbanoutfitters": true, "anthropologie": true, "johnlewis": true, "selfridges": true,
+	"ssense": true, "farfetch": true, "shopbop": true, "revolve": true, "asos": true,
+	"zalando": true, "chewy": true, "michaels": true, "joann": true, "barnesandnoble": true,
+	"bookshop": true, "kickstarter": true, "aliexpress": true, "temu": true, "shein": true,
+	"overstock": true, "qvc": true, "hsn": true, "sierra": true, "tjmaxx": true,
+	"marshalls": true, "dillards": true, "belk": true, "academysports": true,
+	"runrepeat": true, "holabirdsports": true, "roadrunnersports": true, "jdsports": true,
+	"champssports": true, "shoecarnival": true, "rackroomshoes": true, "6pm": true,
+	"myshopify": true, "google": true,
+}
 
 // nameFromLink is the name a shop's link spells out, for when its page won't say:
 // rei.com/product/220359/rei-co-op-flash-22-pack → "rei co op flash 22 pack". Ids and
 // codes aren't words, so a link without any (amazon.com/dp/B0…) gives "". The thing is
 // the last part with words: those before it are the shop's departments
-// (dyson.com/vacuum-cleaners/cordless/v15/detect-yellow). AddThings.tsx's nameFromLink
-// reads links the same way.
+// (dyson.com/vacuum-cleaners/cordless/v15/detect-yellow). A short name on a maker's own
+// site gets the maker's name (hoka.com/en/us/mens-road/clifton-9 → "hoka clifton 9"),
+// and a color the link names goes on the end, for the picture search to find that one.
+// AddThings.tsx's nameFromLink reads links the same way.
 func nameFromLink(u *url.URL) string {
 	best := ""
 	for seg := range strings.SplitSeq(u.Path, "/") {
@@ -288,16 +382,93 @@ func nameFromLink(u *url.URL) string {
 		}
 		seg = linkPageSuffix.ReplaceAllString(seg, "")
 		seg = strings.TrimSpace(linkSeparators.ReplaceAllString(seg, " "))
-		if linkWords.MatchString(seg) {
+		if linkWords.MatchString(seg) && !onlyDepartments(seg) {
 			best = seg
 		}
 	}
 	best = linkTrailingID.ReplaceAllString(best, "")
-	best = strings.ToLower(cleanText(best))
-	if utf8.RuneCountInString(best) > 120 {
-		best = strings.TrimSpace(string([]rune(best)[:120]))
+	words := strings.Fields(strings.ToLower(best))
+	if len(words) == 0 {
+		return ""
 	}
-	return best
+	// Zappos's "hoka-clifton-9-black-black"
+	words = slicesCompact(words)
+
+	if brand := hostBrand(u.Hostname()); brand != "" && len(words) <= 3 && !slices.Contains(words, brand) {
+		words = append([]string{brand}, words...)
+	}
+	for _, c := range linkColors(u) {
+		if !strings.Contains(" "+strings.Join(words, " ")+" ", " "+c+" ") {
+			words = append(words, strings.Fields(c)...)
+		}
+	}
+
+	name := strings.Join(words, " ")
+	if utf8.RuneCountInString(name) > 120 {
+		name = strings.TrimSpace(string([]rune(name)[:120]))
+	}
+	return name
+}
+
+func onlyDepartments(seg string) bool {
+	for w := range strings.FieldsSeq(strings.ToLower(seg)) {
+		if !departmentWords[w] {
+			return false
+		}
+	}
+	return true
+}
+
+// slicesCompact drops a word repeated right after itself
+func slicesCompact(words []string) []string {
+	out := words[:1]
+	for _, w := range words[1:] {
+		if w != out[len(out)-1] {
+			out = append(out, w)
+		}
+	}
+	return out
+}
+
+// hostBrand is the maker a shop's own site is named for (www.hoka.com → "hoka"), or ""
+// for a shop that sells others' things, or a name that isn't a word
+func hostBrand(host string) string {
+	labels := strings.Split(strings.ToLower(host), ".")
+	if len(labels) < 2 {
+		return ""
+	}
+	brand := labels[len(labels)-2]
+	// shop.example.co.uk
+	if len(labels) >= 3 && (brand == "co" || brand == "com") && len(labels[len(labels)-1]) == 2 {
+		brand = labels[len(labels)-3]
+	}
+	if len(brand) < 3 || retailers[brand] {
+		return ""
+	}
+	for _, r := range brand {
+		if r < 'a' || r > 'z' {
+			return ""
+		}
+	}
+	return brand
+}
+
+// linkColors are the colors a link names by name (?color=black), lowercased
+func linkColors(u *url.URL) []string {
+	var colors []string
+	for k, vs := range u.Query() {
+		k = strings.ToLower(k)
+		if k != "color" && k != "colour" && !(strings.HasPrefix(k, "dwvar_") && strings.HasSuffix(k, "_color")) {
+			continue
+		}
+		for _, v := range vs {
+			v = strings.ToLower(cleanText(linkSeparators.ReplaceAllString(v, " ")))
+			if linkColor.MatchString(v) && vowel.MatchString(v) {
+				colors = append(colors, v)
+			}
+		}
+	}
+	return colors
 }
 
 // page is what the walk over a page collected
@@ -319,8 +490,12 @@ func parsePreview(body string, at *url.URL) Preview {
 	}
 	pg := page{meta: map[string]string{}}
 	walk(doc, &pg)
+	// A shop's bot check ("Human or robot?") says nothing about the thing
+	if isBlockPage(pg) {
+		return preview
+	}
 
-	product := findProduct(pg.jsonLD)
+	product := findProduct(pg.jsonLD, at)
 	meta := func(keys ...string) string {
 		for _, k := range keys {
 			if v := strings.TrimSpace(pg.meta[k]); v != "" {
@@ -335,7 +510,9 @@ func parsePreview(body string, at *url.URL) Preview {
 	preview.Name = trimSiteName(cleanText(preview.Name), site)
 	// A page that only names its shop (a store's home page, an app that draws itself
 	// later) hasn't said what the thing is
-	if site != "" && strings.EqualFold(preview.Name, site) {
+	if (site != "" && strings.EqualFold(preview.Name, site)) ||
+		// or only its address: Amazon's robot check is "Amazon.com"
+		strings.EqualFold(preview.Name, strings.TrimPrefix(at.Hostname(), "www.")) {
 		preview.Name = ""
 	}
 	preview.Name = shortName(preview.Name)
@@ -343,6 +520,11 @@ func parsePreview(body string, at *url.URL) Preview {
 		preview.Name = string([]rune(preview.Name)[:maxName-1]) + "…"
 	}
 
+	// A shop that lists its picture in sizes, smallest first (Hoka's), shares a big one
+	ogImage := meta("og:image:secure_url", "og:image", "og:image:url")
+	if ogImage != "" && slices.ContainsFunc(product.images, func(img string) bool { return sameFile(img, ogImage) }) {
+		product.image = ogImage
+	}
 	for _, img := range []string{product.image, meta("og:image:secure_url", "og:image", "og:image:url", "twitter:image", "twitter:image:src"), pg.amzImage} {
 		// A shop's logo, standing in when a page has no picture of its own, isn't the thing
 		if abs := absolute(at, img); abs != "" && !isLogo(abs) {
@@ -357,6 +539,32 @@ func parsePreview(body string, at *url.URL) Preview {
 		preview.Price = formatPrice(amount, meta("product:price:currency", "og:price:currency", "itemprop:priceCurrency"))
 	}
 	return preview
+}
+
+// blockTitles are the titles of the pages shops' bot checks put in front of their own,
+// often with a 200: Akamai's "Access Denied", PerimeterX's "Human or robot?",
+// Cloudflare's "Just a moment...", Imperva's "Pardon Our Interruption"
+var blockTitles = []string{
+	"human or robot", "are you a robot", "are you a human", "verify you are human",
+	"verifying you are human", "access denied", "access to this page has been denied",
+	"just a moment", "attention required", "pardon our interruption", "site unavailable",
+	"request blocked", "robot check", "security check", "bot detection", "captcha",
+	"please enable js", "please enable javascript", "one more step",
+}
+
+// isBlockPage is a bot check standing where a shop's page should be. Its title gives it
+// away; a real product page has its name in its tags or JSON-LD, whatever its title says.
+func isBlockPage(pg page) bool {
+	if pg.meta["og:title"] != "" || len(pg.jsonLD) > 0 || pg.amzTitle != "" {
+		return false
+	}
+	title := strings.ToLower(cleanText(pg.title))
+	for _, b := range blockTitles {
+		if strings.Contains(title, b) {
+			return true
+		}
+	}
+	return false
 }
 
 func firstOf(values ...string) string {
@@ -526,15 +734,22 @@ func formatPrice(amount, currency string) string {
 }
 
 // product is what a page's JSON-LD says about the Product on it
-type product struct{ name, image, price, currency string }
+type product struct {
+	name, image, price, currency string
+	// images are all the pictures it lists
+	images []string
+}
 
-func findProduct(scripts []string) product {
+// findProduct reads the first Product (or ProductGroup) in a page's JSON-LD, as the
+// variant the link at picked if it picked one: the color in a shoe's link
+func findProduct(scripts []string, at *url.URL) product {
+	keys := variantKeys(at)
 	for _, script := range scripts {
 		var data any
 		if json.Unmarshal([]byte(strings.TrimSpace(script)), &data) != nil {
 			continue
 		}
-		if p, ok := searchProduct(data, 0); ok {
+		if p, ok := searchProduct(data, keys, 0); ok {
 			return p
 		}
 	}
@@ -542,28 +757,135 @@ func findProduct(scripts []string) product {
 }
 
 // searchProduct finds the first object typed Product, in a list or an @graph
-func searchProduct(v any, depth int) (product, bool) {
+func searchProduct(v any, keys map[string]bool, depth int) (product, bool) {
 	if depth > 6 {
 		return product{}, false
 	}
 	switch v := v.(type) {
 	case []any:
 		for _, item := range v {
-			if p, ok := searchProduct(item, depth+1); ok {
+			if p, ok := searchProduct(item, keys, depth+1); ok {
 				return p, true
 			}
 		}
 	case map[string]any:
 		if isType(v["@type"], "Product") || isType(v["@type"], "ProductGroup") {
-			p := product{name: str(v["name"]), image: imageOf(v["image"])}
-			p.price, p.currency = priceOf(v["offers"], 0)
-			return p, true
+			return productOf(v, keys), true
 		}
 		if graph, ok := v["@graph"]; ok {
-			return searchProduct(graph, depth+1)
+			return searchProduct(graph, keys, depth+1)
 		}
 	}
 	return product{}, false
+}
+
+// productOf reads a Product. One with variants (a ProductGroup's hasVariant: each color
+// and size of a shoe) takes the picture and price of the one its link names, else
+// fills what it lacks from the first that has it. A list of offers (Shopify's, one per
+// variant) gives the price of the one its link names.
+func productOf(v map[string]any, keys map[string]bool) product {
+	p := product{name: str(v["name"]), image: imageOf(v["image"]), images: imagesOf(v["image"])}
+	offers := v["offers"]
+	if list, ok := offers.([]any); ok && len(keys) > 0 {
+		for _, o := range list {
+			if o, ok := o.(map[string]any); ok && matchesLink(o, keys) {
+				offers = o
+				break
+			}
+		}
+	}
+	p.price, p.currency = priceOf(offers, 0)
+
+	var variants []map[string]any
+	if list, ok := v["hasVariant"].([]any); ok {
+		for _, item := range list {
+			if item, ok := item.(map[string]any); ok {
+				variants = append(variants, item)
+			}
+		}
+	}
+	for _, vr := range variants {
+		if len(keys) > 0 && matchesLink(vr, keys) {
+			if img := imageOf(vr["image"]); img != "" {
+				p.image = img
+			}
+			if price, currency := priceOf(vr["offers"], 0); price != "" {
+				p.price, p.currency = price, currency
+			}
+			break
+		}
+	}
+	for _, vr := range variants {
+		if p.image == "" {
+			p.image = imageOf(vr["image"])
+		}
+		if p.price == "" {
+			p.price, p.currency = priceOf(vr["offers"], 0)
+		}
+	}
+	if p.name == "" && len(variants) > 0 {
+		p.name = str(variants[0]["name"])
+	}
+	return p
+}
+
+// variantParams are the query parameters shops name a variant with:
+// ?color=black, ?variant=4012 (Shopify), ?sku=…, and Salesforce shops' (Hoka's)
+// ?dwvar_1127895_color=BBLC
+var variantParams = map[string]bool{
+	"color": true, "colour": true, "colorcode": true, "color_code": true, "colorid": true,
+	"color_id": true, "variant": true, "variantid": true, "variant_id": true, "sku": true,
+	"skuid": true, "style": true,
+}
+
+// variantKeys are the values a link names its variant by, lowercased: its variant
+// parameters', and the part after /color/ in its path (Zappos's /product/…/color/3)
+func variantKeys(u *url.URL) map[string]bool {
+	keys := map[string]bool{}
+	if u == nil {
+		return keys
+	}
+	for k, vs := range u.Query() {
+		k = strings.ToLower(k)
+		if variantParams[k] || (strings.HasPrefix(k, "dwvar_") && strings.HasSuffix(k, "_color")) {
+			for _, v := range vs {
+				if v = strings.ToLower(strings.TrimSpace(v)); v != "" {
+					keys[v] = true
+				}
+			}
+		}
+	}
+	segs := strings.Split(u.Path, "/")
+	for i, seg := range segs[:max(len(segs)-1, 0)] {
+		if seg = strings.ToLower(seg); seg == "color" || seg == "colour" || seg == "variant" {
+			if v := strings.ToLower(segs[i+1]); v != "" {
+				keys[v] = true
+			}
+		}
+	}
+	return keys
+}
+
+// matchesLink is a variant (or an offer) that's the one a link's keys name: by its own
+// link's keys, or an id or color equal to one
+func matchesLink(v map[string]any, keys map[string]bool) bool {
+	for _, field := range []string{"sku", "productID", "color", "mpn", "gtin", "gtin12", "gtin13", "gtin14", "identifier"} {
+		if s := strings.ToLower(strings.TrimSpace(str(v[field]))); s != "" && keys[s] {
+			return true
+		}
+	}
+	for _, field := range []string{"url", "@id"} {
+		if s := str(v[field]); s != "" {
+			if u, err := url.Parse(s); err == nil {
+				for k := range variantKeys(u) {
+					if keys[k] {
+						return true
+					}
+				}
+			}
+		}
+	}
+	return false
 }
 
 func isType(v any, want string) bool {
@@ -606,6 +928,30 @@ func imageOf(v any) string {
 		return firstOf(str(v["url"]), str(v["contentUrl"]))
 	}
 	return ""
+}
+
+// imagesOf is every picture a JSON-LD image lists
+func imagesOf(v any) []string {
+	if list, ok := v.([]any); ok {
+		var images []string
+		for _, item := range list {
+			if img := imageOf(item); img != "" {
+				images = append(images, img)
+			}
+		}
+		return images
+	}
+	if img := imageOf(v); img != "" {
+		return []string{img}
+	}
+	return nil
+}
+
+// sameFile is two pictures' addresses ending in the same file: one picture in two sizes
+func sameFile(a, b string) bool {
+	ua, errA := url.Parse(a)
+	ub, errB := url.Parse(b)
+	return errA == nil && errB == nil && path.Base(ua.Path) != "/" && path.Base(ua.Path) == path.Base(ub.Path)
 }
 
 // priceOf is an Offer's (or AggregateOffer's, or the first of a list's) price and currency
