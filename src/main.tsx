@@ -237,7 +237,7 @@ const redoDeskRoute = createRoute({
     return (
       <AuthRoute>
         <MyProfilePageProvider>
-          <RedoDeskPage day={day} backTo={backTo} />
+          <RedoDeskPage key={day} day={day} backTo={backTo} />
         </MyProfilePageProvider>
       </AuthRoute>
     );

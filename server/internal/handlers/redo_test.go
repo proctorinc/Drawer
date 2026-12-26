@@ -431,3 +431,27 @@ func TestRedoResets(t *testing.T) {
 		t.Errorf("amy's streak: %d %v, want 1", n, err)
 	}
 }
+
+// The countdown's last day is still a free redo the day after it, even for someone who started
+// it and never pinned it, and with no prompt today: it isn't left to the device they started on.
+func TestFreeRedoOfAStartedDay(t *testing.T) {
+	rig := newDailyRig(t)
+	d := rig.days
+	// A 5-day countdown ending yesterday
+	dbtest.Exec(t, rig.repo, `INSERT INTO events (id, slug, name, theme, starts_at, ends_at, countdown_days)
+		VALUES ('xmas', 'doodlemas', 'Doodlemas', 'christmas', ?, '2999-01-01T00:00:00Z', 5)`, d[5]+"T00:00:00Z")
+	dbtest.Exec(t, rig.repo, `DELETE FROM daily_prompts WHERE day = ?`, d[0])
+	dbtest.Exec(t, rig.repo, `INSERT INTO drawing_starts (user_id, day) VALUES ('amy', ?)`, d[1])
+
+	for _, who := range []string{"amy", "bo"} { // amy started it, bo never did
+		_, body := requestAs(t, rig.router, who, "GET", "/submission/redos", nil)
+		if free := body["freeDays"].([]any); len(free) != 5 || free[0] != d[1] {
+			t.Errorf("%s's free redos: %v, want 5 from %s", who, free, d[1])
+		}
+		started := who == "amy"
+		code, body := rig.submit(t, who, d[1])
+		if code != http.StatusCreated || body["day"] != d[1] || body["late"] != started || body["redo"] == started {
+			t.Errorf("%s drawing yesterday: %d %v", who, code, body)
+		}
+	}
+}

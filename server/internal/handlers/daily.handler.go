@@ -378,6 +378,11 @@ func HandleGetRedos(c *gin.Context) {
 	if err != nil {
 		log.Printf("HandleGetRedos: %v", err)
 	}
+	// Except on a free event day: finishing late needs the device it was started on, and
+	// everyone gets a way back to these. Pinned from here it still counts as late, not a redo.
+	if free.Covers(lateDay) {
+		lateDay = ""
+	}
 	days, err := queries.RedoableDays(appCtx.DB, ctx, user.ID, today, lateDay, free)
 	if err != nil {
 		log.Printf("HandleGetRedos: %v", err)

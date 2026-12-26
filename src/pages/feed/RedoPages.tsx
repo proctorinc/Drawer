@@ -12,7 +12,13 @@ import { useAlert, useConfirm } from '@/components/Confirm';
 import Layout from '@/components/Layout';
 import LoadingScreen from '@/components/LoadingScreen';
 import { useDailyPrompt } from '@/daily/DailyPromptContext';
-import { clearRedoDraft, redoDraftKey } from '@/daily/drafts';
+import {
+  clearDraft,
+  clearRedoDraft,
+  draftKey,
+  hasDraft,
+  redoDraftKey,
+} from '@/daily/drafts';
 import { isSameDay, parseDay } from '@/days';
 import { DrawingProvider } from '@/drawing/DrawingContext';
 import { cn, highlightColor } from '@/utils';
@@ -252,6 +258,7 @@ const RedoDesk: FC<{
       onSuccess: (submission) => {
         // Pinned: the redo is spent and its draft has nothing left to wait for
         clearRedoDraft(prompt.day);
+        clearDraft(prompt.day);
         onDone();
         navigate({
           to: '/draw/submission/$submissionId',
@@ -289,13 +296,16 @@ export const RedoDeskPage: FC<{ day: string; backTo: ToOptions }> = ({
   const { data, isLoading } = useGetRedos();
   // Once it's pinned the prompt leaves the list; don't bounce on the way out
   const [done, setDone] = useState(false);
+  // Started on its own day on this device: pick that doodle up, not a blank page
+  const [key] = useState(() =>
+    hasDraft(day) ? draftKey(day) : redoDraftKey(day),
+  );
 
   if (isLoading) return <LoadingScreen />;
   if (done) return null;
   const prompt = data?.prompts.find((p) => isSameDay(p.day, day));
   if (!prompt) return <Navigate {...backTo} replace />;
 
-  const key = redoDraftKey(day);
   return (
     <DrawingProvider key={key} localStorageKey={key}>
       <RedoDesk prompt={prompt} backTo={backTo} onDone={() => setDone(true)} />
