@@ -124,6 +124,20 @@ func DayNumber(startsAt, now time.Time) int {
 	return int(startOfUTCDay(now).Sub(startOfUTCDay(startsAt))/(24*time.Hour)) + 1
 }
 
+// LastChanceDays is how long an event's catch-up week is (client: LAST_CHANCE_DAYS).
+const LastChanceDays = 7
+
+// LastChanceStart is when an event's last-chance week begins: its final LastChanceDays days,
+// with the countdown over but its missed days still open to draw. False if the event has no
+// countdown, or ends too soon after it to fit the week.
+func LastChanceStart(event models.Event) (time.Time, bool) {
+	if event.CountdownDays == nil {
+		return time.Time{}, false
+	}
+	start := event.EndsAt.AddDate(0, 0, -LastChanceDays)
+	return start, !start.Before(event.StartsAt.AddDate(0, 0, *event.CountdownDays))
+}
+
 func startOfUTCDay(t time.Time) time.Time {
 	t = t.UTC()
 	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)

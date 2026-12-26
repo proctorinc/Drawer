@@ -7,6 +7,8 @@ type Props = {
   bulbs?: number;
   /** Shifts the color order, so stacked strands don't line up */
   offset?: number;
+  /** How many bulbs still work, from the left; all of them unless given */
+  lit?: number;
   className?: string;
 };
 
@@ -14,7 +16,12 @@ type Props = {
  * A sagging doodled wire with blinking bulbs. The wire dips once per bulb,
  * so each bulb hangs from the bottom of a dip at any width.
  */
-const Lights: FC<Props> = ({ bulbs = 9, offset = 0, className }) => {
+const Lights: FC<Props> = ({
+  bulbs = 9,
+  offset = 0,
+  lit = bulbs,
+  className,
+}) => {
   const wave = Array.from({ length: bulbs }, () => 'q5 16 10 0').join(' ');
 
   return (
@@ -35,14 +42,18 @@ const Lights: FC<Props> = ({ bulbs = 9, offset = 0, className }) => {
       </svg>
       {Array.from({ length: bulbs }, (_, i) => {
         const color = XMAS_COLORS[(i + offset) % XMAS_COLORS.length];
+        const isLit = i < lit;
         return (
           <span
             key={i}
-            className="absolute top-3 w-2.5 h-[15px] box-border border-[1.5px] border-ink rounded-[50%_50%_45%_45%/60%_60%_40%_40%] animate-blink"
+            className={cn(
+              'absolute top-3 w-2.5 h-[15px] box-border border-[1.5px] border-ink rounded-[50%_50%_45%_45%/60%_60%_40%_40%]',
+              isLit && 'animate-blink',
+            )}
             style={{
               left: `calc(${((i + 0.5) / bulbs) * 100}% - 5px)`,
-              backgroundColor: color,
-              boxShadow: `0 2px 10px 1px ${color}`,
+              backgroundColor: isLit ? color : 'var(--color-line)',
+              boxShadow: isLit ? `0 2px 10px 1px ${color}` : undefined,
               rotate: i % 2 ? '12deg' : '-12deg',
               animationDelay: `${((i + offset) % 3) * 0.6}s`,
             }}

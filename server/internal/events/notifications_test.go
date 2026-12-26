@@ -24,11 +24,28 @@ func TestDueNotifications(t *testing.T) {
 	}
 }
 
+func TestLastChanceNotification(t *testing.T) {
+	event := christmasEvent()
+	event.EndsAt = utc("2027-01-08T00:00:00Z")
+	for now, want := range map[string]NotificationKind{
+		"2026-12-31T23:30:00Z": "",
+		"2027-01-01T00:30:00Z": NotificationLastChance,
+		"2027-01-02T00:30:00Z": "",
+		"2027-01-08T00:30:00Z": NotificationEnd,
+	} {
+		got := DueNotifications(event, utc(now))
+		if (want == "" && len(got) != 0) || (want != "" && (len(got) != 1 || got[0] != want)) {
+			t.Errorf("DueNotifications(%s) = %v, want %q", now, got, want)
+		}
+	}
+}
+
 func TestChristmasNotificationMessages(t *testing.T) {
 	event := christmasEvent()
 	want := map[NotificationKind]string{
 		NotificationStart:        "Doodlemas starts today 🎄 — day 1 of 29",
 		NotificationCountdownEnd: "Day 29: merry christmas! Hang your last ornament",
+		NotificationLastChance:   "Last chance! 🎄 One more week to fill the gaps in your tree",
 		NotificationEnd:          "That's a wrap on Doodlemas — see your recap",
 	}
 	for kind, wantBody := range want {

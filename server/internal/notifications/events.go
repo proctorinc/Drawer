@@ -90,7 +90,7 @@ func SendDueEventNotifications(ctx context.Context, repo *sql.DB, now time.Time,
 			title, body := events.NotificationMessage(event, kind)
 			log.Printf("Sending event notification %s/%s: %s", event.Slug, kind, body)
 			url := "/draw"
-			if kind == events.NotificationEnd {
+			if kind == events.NotificationEnd || kind == events.NotificationLastChance {
 				url = "/draw/event/" + event.Slug
 			}
 			err = broadcast(ctx, models.NotificationData{

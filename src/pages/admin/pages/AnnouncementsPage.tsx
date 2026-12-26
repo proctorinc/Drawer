@@ -32,6 +32,7 @@ const ART_LABELS: Record<AnnouncementArt, string> = {
   none: 'the logo',
   ai_judges: "today's AI judge",
   christmas: 'christmas lights & tree',
+  last_chance: 'a tree and a week to go',
   image: 'an image (URL below)',
 };
 

@@ -158,10 +158,11 @@ func initializeDevData(db *sql.DB, devUserEmail string) error {
 		VALUES
 			('CUSTOM_PROFILE_PIC', 'Custom Profile Picture', 'You can now draw your own profile picture', date('now'), 'achievement4');
 
-		-- Insert events (mirrors the seed in migrations/1795032990_add_events.up.sql)
+		-- Insert events (mirrors the seed in migrations/1795032990_add_events.up.sql
+		-- and 1796502500_doodlemas_last_chance.up.sql)
 		INSERT OR IGNORE INTO events (id, slug, name, theme, starts_at, ends_at, countdown_days)
 		VALUES
-			('event1', 'christmas-2026', 'Doodlemas', 'christmas', '2026-11-27T00:00:00Z', '2027-01-01T00:00:00Z', 29);
+			('event1', 'christmas-2026', 'Doodlemas', 'christmas', '2026-11-27T00:00:00Z', '2027-01-08T00:00:00Z', 29);
 
 		-- Event reactions, stickers and prompts (mirror migrations/1795035100_add_event_features.up.sql
 		-- and 1795035200_seed_christmas_prompts.up.sql)

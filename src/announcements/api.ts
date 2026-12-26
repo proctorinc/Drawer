@@ -6,6 +6,7 @@ export const ANNOUNCEMENT_ARTS = [
   'none',
   'ai_judges',
   'christmas',
+  'last_chance',
   'image',
 ] as const;
 export type AnnouncementArt = (typeof ANNOUNCEMENT_ARTS)[number];

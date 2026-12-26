@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router';
-import { useChristmas } from '../useChristmas';
+import { ornamentsHung, useChristmas } from '../useChristmas';
 import { TreeIcon } from './Decorations';
 import OrnamentTally from './OrnamentTally';
 import type { FC } from 'react';
@@ -37,7 +37,7 @@ const FriendEventLink: FC<Props> = ({ user }) => {
           </span>
           <span className="text-pencil">
             {countdownDays
-              ? `${progress.count} of ${countdownDays} ornaments`
+              ? `${ornamentsHung(recap.event)} of ${countdownDays} ornaments`
               : `${progress.count} doodles this event`}
             {recap.stats.longestStreak > 1 &&
               ` · best streak ${recap.stats.longestStreak}`}

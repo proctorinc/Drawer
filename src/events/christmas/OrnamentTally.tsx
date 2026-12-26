@@ -1,4 +1,4 @@
-import { XMAS_COLORS, countdownDates } from '../useChristmas';
+import { XMAS_COLORS, countdownDates, ornamentsHung } from '../useChristmas';
 import type { FC } from 'react';
 import type { ActiveEvent } from '@/api/events';
 import { cn } from '@/utils';
@@ -38,7 +38,7 @@ const OrnamentTally: FC<Props> = ({ event, className }) => {
   return (
     <div
       role="img"
-      aria-label={`${event.progress.count} of ${dates.length} doodles done`}
+      aria-label={`${ornamentsHung(event)} of ${dates.length} doodles done`}
       className={cn(
         'relative flex items-center justify-between w-full h-4',
         className,
@@ -65,9 +65,7 @@ const OrnamentTally: FC<Props> = ({ event, className }) => {
               'relative flex-none box-border',
               BEAD_LOOK[state],
               state !== 'today' && 'animate-in zoom-in-0 fill-mode-both',
-              isLast
-                ? 'size-2.5 rotate-45 rounded-[2px]'
-                : 'rounded-full',
+              isLast ? 'size-2.5 rotate-45 rounded-[2px]' : 'rounded-full',
               isLast &&
                 state === 'upcoming' &&
                 'bg-white border-[1.5px] border-xmas-gold',

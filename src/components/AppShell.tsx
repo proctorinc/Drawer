@@ -14,7 +14,7 @@ import useAuth from '@/auth/hooks/useAuth';
 import { ChristmasIntroOnce } from '@/events/christmas/ChristmasIntro';
 import Lights from '@/events/christmas/Lights';
 import Snowfall from '@/events/christmas/Snowfall';
-import { useChristmas } from '@/events/useChristmas';
+import { lastChanceDaysLeft, useChristmas } from '@/events/useChristmas';
 
 /** What the current page wants from the app's chrome */
 export type ShellConfig = {
@@ -75,6 +75,7 @@ export const useFullscreenPage = (fullscreen = true) =>
 const AppShell: FC = () => {
   const { isAuthenticated } = useAuth();
   const christmas = useChristmas();
+  const lastDays = christmas && lastChanceDaysLeft(christmas);
   const [config, setConfig] = useState<ShellConfig>(DEFAULT_CONFIG);
   const [mastheadSlot, setMastheadSlot] = useState<HTMLElement | null>(null);
 
@@ -115,7 +116,14 @@ const AppShell: FC = () => {
           <div className={chromeClass}>
             {!config.customMasthead && <Masthead back={config.back} />}
             <div ref={setMastheadSlot} className="contents" />
-            {christmas && <Lights className="-mt-1.5 -mb-3" />}
+            {christmas && (
+              // In the last week there's a bulb a day, and they go out one by one
+              <Lights
+                bulbs={lastDays ? 7 : undefined}
+                lit={lastDays ?? undefined}
+                className="-mt-1.5 -mb-3"
+              />
+            )}
           </div>
           <Outlet />
         </div>

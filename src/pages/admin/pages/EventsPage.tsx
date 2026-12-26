@@ -27,7 +27,11 @@ import EventBadge from '@/events/christmas/EventBadge';
 import Lights from '@/events/christmas/Lights';
 import OrnamentTally from '@/events/christmas/OrnamentTally';
 import Snowfall from '@/events/christmas/Snowfall';
-import { countdownCopy, countdownDates } from '@/events/useChristmas';
+import {
+  countdownCopy,
+  countdownDates,
+  lastChanceDaysLeft,
+} from '@/events/useChristmas';
 import { ReactionSticker } from '@/reactions/ReactionSticker';
 import Badge from '@/pages/trophies/components/Badge';
 
@@ -141,7 +145,10 @@ const ChristmasDemo: FC<{ event: AdminEvent }> = ({ event }) => {
           </div>
           <div className="flex flex-wrap items-start gap-x-8 gap-y-4">
             {event.countdownDays !== null && (
-              <EventBadge days={event.countdownDays} />
+              <EventBadge
+                days={event.countdownDays}
+                lastChance={lastChanceDaysLeft(simulated) !== null}
+              />
             )}
             <OrnamentTally event={simulated} className="flex-1 min-w-[240px]" />
           </div>

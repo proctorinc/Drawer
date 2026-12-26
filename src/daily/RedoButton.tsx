@@ -2,21 +2,26 @@ import { Link } from '@tanstack/react-router';
 import type { FC } from 'react';
 import { useGetRedos } from '@/api/Api';
 import { RedoIcon } from '@/components/icons';
+import { lastChanceDaysLeft, useChristmas } from '@/events/useChristmas';
 import { cn } from '@/utils';
 
 /**
  * The way to your redos: shown only while there's a missed prompt you can
  * redo, with a redo you hold or a free one for a missed event day, or a redo
- * for a day you drew that you can start over.
+ * for a day you drew that you can start over. In an event's last week its free
+ * days are left to the LastChanceCard.
  */
 export const RedoButton: FC<{ className?: string }> = ({ className }) => {
   const { data } = useGetRedos();
+  const christmas = useChristmas();
   if (!data || (data.prompts.length === 0 && data.resets.length === 0)) {
     return null;
   }
-  const missed =
-    data.prompts.length > 0 ? data.grants.length + data.freeDays.length : 0;
+  const freeDays =
+    christmas && lastChanceDaysLeft(christmas) ? 0 : data.freeDays.length;
+  const missed = data.prompts.length > 0 ? data.grants.length + freeDays : 0;
   const count = missed + data.resets.length;
+  if (count === 0) return null;
 
   return (
     <Link

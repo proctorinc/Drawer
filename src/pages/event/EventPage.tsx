@@ -16,9 +16,14 @@ import EventBadge from '@/events/christmas/EventBadge';
 import EventLeaderboard from '@/events/christmas/EventLeaderboard';
 import EventStickers from '@/events/christmas/EventStickers';
 import GrinchDays from '@/events/christmas/GrinchDays';
+import LastChanceCard from '@/events/christmas/LastChance';
 import { splitEventAchievements } from '@/events/christmas/eventAchievements';
 import { EventXPInfo } from '@/events/EventXPCard';
-import { countdownCopy } from '@/events/useChristmas';
+import {
+  countdownCopy,
+  lastChanceDaysLeft,
+  ornamentsHung,
+} from '@/events/useChristmas';
 import { UserProfileIcon } from '@/pages/profile/components/profile-icons/UserProfileIcon';
 import QuestList, {
   weekResetLabel,
@@ -106,6 +111,7 @@ const EventPage = () => {
   const stickersEarned = [...stickers, ...extras].filter(
     (s) => s.achievedAt,
   ).length;
+  const lastChance = isLive && lastChanceDaysLeft(event) !== null;
   const [day, left] = status(event, isLive);
   // Your missed days that can still be drawn, tapped open from their ornaments
   const redoDays =
@@ -142,6 +148,7 @@ const EventPage = () => {
           />
           <EventBadge
             days={event.countdownDays}
+            lastChance={lastChance}
             flyIn
             className="absolute top-1 left-0 scale-[0.65] origin-top-left"
           />
@@ -153,21 +160,29 @@ const EventPage = () => {
               {left}
             </span>
             <span>
-              {event.progress.count} of {event.countdownDays} hung
+              {ornamentsHung(event)} of {event.countdownDays} hung
             </span>
             <EventXPInfo xp={xp} title="christmas XP" />
           </div>
           {liveEvent && isLive && !viewingFriend && (
-            <div className="flex flex-col items-center gap-2">
-              <p className="text-center text-pencil">
-                every doodle you draw hangs on the tree
-                {!!redos?.freeDays.length && (
-                  <>
-                    <br />
-                    missed a day? tap its ornament to draw it now
-                  </>
-                )}
-              </p>
+            <div className="flex flex-col items-center gap-2 w-full">
+              {ornamentsHung(event) === event.countdownDays ? (
+                <p className="text-center text-pencil">
+                  every ornament's up. what a tree!
+                </p>
+              ) : lastChance ? (
+                <LastChanceCard />
+              ) : (
+                <p className="text-center text-pencil">
+                  every doodle you draw hangs on the tree
+                  {!!redos?.freeDays.length && (
+                    <>
+                      <br />
+                      missed a day? tap its ornament to draw it now
+                    </>
+                  )}
+                </p>
+              )}
               <ChristmasIntroButton event={liveEvent} />
             </div>
           )}

@@ -6,6 +6,7 @@ import { SuggestionCards } from './components/SuggestionCards';
 import DrawingDesk from './components/DrawingDesk';
 import type { Pinning } from './components/DrawingDesk';
 import Layout from '@/components/Layout';
+import LastChanceCard from '@/events/christmas/LastChance';
 import LoadingScreen from '@/components/LoadingScreen';
 import { useDrawing } from '@/drawing/DrawingContext';
 import { ClockIcon, SendIcon } from '@/components/icons';
@@ -194,6 +195,7 @@ const Feed = () => {
   return (
     <Layout>
       <UnfinishedDoodleButton className="self-center" />
+      <LastChanceCard />
       <RedoButton className="self-center" />
       <EventPreviewRow
         aside={(compact) => <NextPromptCountdown compact={compact} />}

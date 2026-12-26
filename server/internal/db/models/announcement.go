@@ -4,13 +4,14 @@ import "time"
 
 // The pictures an announcement can show; the app knows how to draw each one.
 const (
-	AnnouncementArtNone      = "none"
-	AnnouncementArtAIJudges  = "ai_judges"
-	AnnouncementArtChristmas = "christmas"
-	AnnouncementArtImage     = "image"
+	AnnouncementArtNone       = "none"
+	AnnouncementArtAIJudges   = "ai_judges"
+	AnnouncementArtChristmas  = "christmas"
+	AnnouncementArtLastChance = "last_chance"
+	AnnouncementArtImage      = "image"
 )
 
-var AnnouncementArts = []string{AnnouncementArtNone, AnnouncementArtAIJudges, AnnouncementArtChristmas, AnnouncementArtImage}
+var AnnouncementArts = []string{AnnouncementArtNone, AnnouncementArtAIJudges, AnnouncementArtChristmas, AnnouncementArtLastChance, AnnouncementArtImage}
 
 // Announcement is a full-screen "what's new" page. Players see the active ones whose
 // window covers now; ExpiresAt is exclusive.

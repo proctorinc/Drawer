@@ -6,6 +6,8 @@ import { PushPin } from '@/components/PushPin';
 type Props = {
   /** Days in the countdown, e.g. 29 */
   days: number;
+  /** The catch-up week: a red band in place of the day count */
+  lastChance?: boolean;
   /** Open big in the middle of the screen, then settle into its place */
   flyIn?: boolean;
   className?: string;
@@ -62,14 +64,23 @@ function useFlyIn(enabled: boolean) {
 }
 
 /** The "Doodlemas" sticker, with how many days of doodles it runs */
-const EventBadge: FC<Props> = ({ days, flyIn = false, className }) => {
+const EventBadge: FC<Props> = ({
+  days,
+  lastChance = false,
+  flyIn = false,
+  className,
+}) => {
   const ref = useFlyIn(flyIn);
 
   return (
     <div
       ref={ref}
       role="img"
-      aria-label={`Doodlemas, ${days} days of doodles`}
+      aria-label={
+        lastChance
+          ? 'Doodlemas, last chance'
+          : `Doodlemas, ${days} days of doodles`
+      }
       className={cn(
         'relative flex flex-col items-center px-5 pt-4 pb-3 bg-white border-[2.5px] border-ink rounded-[20px_14px_22px_16px/16px_22px_14px_20px] -rotate-2',
         flyIn ? 'z-20' : 'animate-drop [--tilt:-2deg]',
@@ -87,9 +98,15 @@ const EventBadge: FC<Props> = ({ days, flyIn = false, className }) => {
       <span className="font-accent font-bold text-[46px] leading-[0.8] text-xmas-red">
         mas
       </span>
-      <span className="mt-1.5 text-base tracking-[2px] uppercase text-xmas-green">
-        {days} days of doodles
-      </span>
+      {lastChance ? (
+        <span className="mt-2 -mx-8 px-5 py-1 bg-xmas-red border-[2.5px] border-ink rounded-[4px] -rotate-3 font-accent font-bold text-[28px] leading-none text-white whitespace-nowrap">
+          last chance!
+        </span>
+      ) : (
+        <span className="mt-1.5 text-base tracking-[2px] uppercase text-xmas-green">
+          {days} days of doodles
+        </span>
+      )}
     </div>
   );
 };

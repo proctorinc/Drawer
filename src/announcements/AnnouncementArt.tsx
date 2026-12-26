@@ -5,6 +5,7 @@ import { AIJudgeAvatar } from '@/ai/AIJudgeAvatar';
 import { useTodaysJudge } from '@/ai/TodaysJudge';
 import LogoIcon from '@/components/logo/LogoIcon';
 import { SantaHatIcon, TreeIcon } from '@/events/christmas/Decorations';
+import { TearOffPad } from '@/events/christmas/LastChance';
 import Lights from '@/events/christmas/Lights';
 
 /** Today's judge, a scorecard and a word bubble: flat, with ink outlines */
@@ -47,6 +48,17 @@ const ChristmasArt: FC = () => (
   </span>
 );
 
+/** Lights burning out over the tree, beside a calendar with a week left on it */
+const LastChanceArt: FC = () => (
+  <span className="flex flex-col items-center w-64">
+    <Lights bulbs={9} lit={6} className="w-full" />
+    <span className="flex items-center gap-6 mt-5">
+      <TreeIcon size={96} className="text-ink" />
+      <TearOffPad days={7} className="scale-125 rotate-6" />
+    </span>
+  </span>
+);
+
 const ImageArt: FC<{ url: string }> = ({ url }) => {
   const [broken, setBroken] = useState(false);
   if (broken) return <LogoIcon theme={null} size={120} />;
@@ -69,6 +81,8 @@ const AnnouncementArt: FC<{ announcement: Announcement }> = ({
       return <AIJudgesArt />;
     case 'christmas':
       return <ChristmasArt />;
+    case 'last_chance':
+      return <LastChanceArt />;
     case 'image':
       return <ImageArt url={announcement.imageUrl} />;
     default:
